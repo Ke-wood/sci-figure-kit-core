@@ -7,7 +7,7 @@
 | 代号 | 环境 | 位置 | 装了什么 |
 |---|---|---|---|
 | **figkit** | Python 3.14 venv | `{root}/envs/figkit` | cnsplots、SciencePlots、cmcrameri、marsilea（+ 被 cnsplots 带进来的 scanpy/anndata/gseapy/lifelines/statannotations/pycomplexheatmap/upsetplot/matplotlib-venn/adjustText/umap-learn） |
-| **R** | **官方 CRAN 安装**（直调 `Rscript.exe`，无需激活） | `{root}/R` | ggplot2、ggsci、gggenomes、SCpubr、Seurat、ComplexHeatmap、中文字体包 |
+| **R** | **官方 CRAN 安装**（直调 `Rscript.exe`，无需激活） | `{root}/R` | ggplot2、ggsci、gggenomes、SCpubr、Seurat、ComplexHeatmap、enrichplot、fgsea、circlize、ggalluvial、corrplot、igraph、survival、中文字体包 |
 | **omicverse** | conda prefix | `{root}/envs/omicverse` | omicverse（组学分析全流程） |
 
 三者互不可见，只通过**文件**交换数据（TSV / h5ad / PNG / PDF）。
@@ -32,6 +32,11 @@
 | 「给我 R 代码」「写段 ggplot 代码」（不要求出图） | **不调用环境**，只交付代码 | 代码交付模式 | — |
 | 「给我 Python 代码」 | **不调用环境**，只交付代码 | 同上 | — |
 | 不确定 / 只要一张通用图 | **figkit**（cnsplots 默认主题） | 默认落 figkit，再按上表升级 | — |
+| 富集结果可视化（ridgeplot/dotplot/emapplot/cnetplot/gseaplot2） | **enrichplot**（R，已装） | clusterProfiler 官方绘图层，ORA 与 GSEA 两套图 | cnsplots 富集条形图 |
+| 环状图 / Chord / Circos 基因组环 | **circlize**（R，已装） | `chordDiagram` / circos 实现最成熟 | matplotlib 手绘（差） |
+| 冲积图 / 桑基流向 | **ggalluvial**（R，已装） | `geom_alluvium` + `geom_stratum` | icarus-figures 的 sankey（已装） |
+| 相关性矩阵（半相关 + 数值 + 聚类） | **corrplot**（R，已装） | 一步到位 | ComplexHeatmap 的 cor 热图 |
+| 网络图（PPI / 共表达 / 通路） | **igraph**（R，已装） | 图论布局齐全（FR/KK 等） | ggraph（未装）美化版 |
 
 ## 单向升级原则
 

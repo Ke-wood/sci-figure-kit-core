@@ -259,6 +259,77 @@ ggsave("violin_R.png", p, width = 89, height = 70, units = "mm", dpi = 300, devi
 
 ---
 
+## 8 富集结果可视化（enrichplot，R，已装）
+
+> `clusterProfiler` 的官方绘图层。**分工记牢**：ORA（`enrichGO` → `enrichResult`）用
+> `dotplot / cnetplot / emapplot`；GSEA（`gseGO` → `gseaResult`）才用 `ridgeplot / gseaplot2`。
+> 把 `enrichResult` 直接喂 `ridgeplot` 会报 `unable to find an inherited method`（实测踩过）；
+> `emapplot` 必须先 `pairwise_termsim()`。
+
+```r
+suppressMessages({library(clusterProfiler); library(org.Hs.eg.db); library(enrichplot)})
+genes <- c("TP53","BRCA1","EGFR","MYC","CDK1","CCNB1","AURKA","PLK1","BUB1","MAD2L1")
+
+# ORA
+e  <- enrichGO(genes, OrgDb = org.Hs.eg.db, keyType = "SYMBOL", ont = "BP")
+dotplot(e, showCategory = 10)
+cnetplot(e, showCategory = 5)
+emapplot(pairwise_termsim(e), showCategory = 20)
+
+# GSEA（gl 要用真实 logFC 排序，别用随机数）
+gl <- sort(setNames(rnorm(length(genes)), genes), decreasing = TRUE)
+g  <- gseGO(gl, OrgDb = org.Hs.eg.db, keyType = "SYMBOL", ont = "BP")
+ridgeplot(g, showCategory = 12)
+gseaplot2(g, geneSetID = 1)
+```
+
+## 9 环状图 / Chord（circlize，R，已装）
+
+```r
+library(circlize)
+M <- matrix(runif(25, 1, 20), 5, 5,
+            dimnames = list(paste0("A", 1:5), paste0("B", 1:5)))
+chordDiagram(M, transparency = 0.4)
+# 基因组环用 circos.initialize() + circos.track()，详见 circlize vignette
+```
+
+## 10 冲积图 / 桑基流向（ggalluvial，R，已装）
+
+```r
+suppressMessages({library(ggplot2); library(ggalluvial)})
+agg <- aggregate(val ~ grp + stage, data, sum)   # 长表列：grp, stage, val
+ggplot(agg, aes(y = val, axis1 = grp, axis2 = stage)) +
+  geom_alluvium(aes(fill = grp), width = 1/3) +
+  geom_stratum(width = 1/3) +
+  geom_label(stat = "stratum", aes(label = after_stat(stratum))) +
+  theme_bw()
+```
+
+## 11 相关性矩阵（corrplot，R，已装）
+
+```r
+library(corrplot)
+M <- cor(mtcars[, 1:6])
+corrplot(M, method = "color", type = "lower",
+         addCoef.col = "black", tl.col = "black")
+# 聚类排序加 order = "hclust"；显著性加 p.mat + sig.level
+```
+
+## 12 网络图（igraph，R，已装）
+
+```r
+library(igraph)
+edges <- data.frame(from = c("A","A","B","C","D","E"),
+                    to   = c("B","C","C","D","E","A"))
+nodes <- data.frame(name = c("A","B","C","D","E"))
+g <- graph_from_data_frame(edges, directed = FALSE, vertices = nodes)
+plot(g, layout = layout_with_fr(g), vertex.size = 14,
+     vertex.label.color = "white", edge.color = "grey70")
+# 出版级美化用 ggraph（未装，需 ggraph mod）
+```
+
+---
+
 ## 图型 → 后端速查
 
 | 图型 | 首选 | 备选 |
@@ -270,3 +341,8 @@ ggsave("violin_R.png", p, width = 89, height = 70, units = "mm", dpi = 300, devi
 | 时间序列 + 误差带 | Python（fill_between） | R `geom_ribbon` |
 | 火山 / 森林 / ROC / 生存 | cnsplots | ggplot2 |
 | 多面板拼图 | marsilea | patchwork |
+| 富集可视化（dotplot/emap/cnet/ridge/gseaplot2） | R **enrichplot** | cnsplots 富集条形 |
+| 环状图 / Chord / Circos | R **circlize** | — |
+| 冲积图 / 桑基 | R **ggalluvial** | icarus 的 sankey |
+| 相关性矩阵 | R **corrplot** | Python imshow |
+| 网络图 | R **igraph** | ggraph（需装） |

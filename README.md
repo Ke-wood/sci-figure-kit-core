@@ -158,3 +158,26 @@ Bioconductor 更新检查按本机 BiocVersion 系列与配置镜像查询，未
 模拟不能保证无障碍，灰度相近时还应增加点形或线型。Colorcet 色图来源 https://github.com/holoviz/colorcet （CC BY 4.0）。
 脚本路径加入 Python 搜索路径后，布局完成时调用 visual_qc.place_labels(ax, texts) 可选用 adjustText，
 返回调整前后相交标签对数。未安装时保留原位置。不要用此函数移动误差线、数据点或坐标轴。
+
+## P1 独立依赖入口
+
+组装后优先使用同一运行目录下的 scripts/run_layer.py 调用以下四个扩展。它只给对应子进程设置搜索路径，启动前核对版本和实际加载位置。裸解释器和旧项目继续使用原配置。未准备独立库时先说明状态，不把基础库的结果当作新版本的输出。
+
+|后端|增量库|本机对照|
+|---|---|---|
+|figkit|gseapy 1.3.2|离线集合数值对照，统一成员输出顺序|
+|omicverse|pydeseq2 0.7.0、scverse-misc 0.1.8|两组合成数据六列对照，含同一拟合回退，检查依赖和 omicverse 导入|
+|r|rms 8.3-0、Hmisc 5.3-2、paletteer 1.7.1|系数与校准表，2545 套离散色板|
+
+首次准备时在运行目录的同级新建 p1-libs。基于现有通过环境检查的 Windows 后端，分别用对应解释器执行以下命令。独立库仅存增量，与基础环境共享其余依赖。先检查各自的 pip check，旧环境与候选环境都应通过。R 使用 4.6 的 CRAN Windows 二进制包，安装到 p1-libs/r，三个版本须符合上表。若镜像已更新请使用对应的历史二进制包。安装后逐项运行不带脚本的版本检查。
+
+~~~text
+<figkit-python> -m pip install --target ../p1-libs/figkit --only-binary=:all: --no-deps gseapy==1.3.2
+<omicverse-python> -m pip install --target ../p1-libs/omicverse --only-binary=:all: --no-deps pydeseq2==0.7.0 scverse-misc==0.1.8
+python scripts/run_layer.py figkit
+python scripts/run_layer.py omicverse
+python scripts/run_layer.py r
+python scripts/run_layer.py r mods/rms/templates/nomogram.R --demo --boot 30 --seed 37 --out demo
+~~~
+
+自定义目录在后端名之前传 --root。只运行可信脚本。该入口隔离依赖搜索路径，不能隔离脚本的文件权限。回退时使用原解释器或 run_r.py，保留项目结果与增量库。

@@ -149,3 +149,12 @@ python scripts/mod.py discover visual environment 同时列出绘图与环境领
 其他可用领域为 omics、model、software 和 literature。加 --all 可查看手选、实验和目录中未启用项，
 加 --json 可获得各项的 ID、摘要、模式和启用状态。分组只整理入口，不自动选择分析方法或修改环境。
 Bioconductor 更新检查按本机 BiocVersion 系列与配置镜像查询，未知版本不推断升级。
+
+### 配色与标签检查
+
+在装配目录用 figkit 的 Python 运行 scripts/visual_qc.py --out palettes-v1，输出到新目录。
+每组从上到下为原色、线性化 sRGB 相对亮度生成的灰度、R colorspace 的 deutan 模拟。
+只比较内置和启用扩展中的代表性色板。仅合并用途、顺序和取样色值完全一致的条目，记录全部来源。
+模拟不能保证无障碍，灰度相近时还应增加点形或线型。Colorcet 色图来源 https://github.com/holoviz/colorcet （CC BY 4.0）。
+脚本路径加入 Python 搜索路径后，布局完成时调用 visual_qc.place_labels(ax, texts) 可选用 adjustText，
+返回调整前后相交标签对数。未安装时保留原位置。不要用此函数移动误差线、数据点或坐标轴。

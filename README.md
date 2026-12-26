@@ -142,3 +142,10 @@ MIT（见 `LICENSE`）。mod 与其指向的第三方库保留各自许可证。
 可追加 --only drc shap 选择扩展。保留旧目录即可回滚。assembly.json 记录双库提交和装配时文件摘要。
 装配只复制代码，不安装依赖。配置好 SCI_FIG_ROOT 后使用 scripts/mod.py doctor 只读检查已装项，
 用 index 和 routes 刷新本机视图。独立测试命令为 python scripts/check_assembly.py ../mods。
+
+### 按领域发现扩展
+
+python scripts/mod.py discover visual environment 同时列出绘图与环境领域已启用的常用方案。
+其他可用领域为 omics、model、software 和 literature。加 --all 可查看手选、实验和目录中未启用项，
+加 --json 可获得各项的 ID、摘要、模式和启用状态。分组只整理入口，不自动选择分析方法或修改环境。
+Bioconductor 更新检查按本机 BiocVersion 系列与配置镜像查询，未知版本不推断升级。

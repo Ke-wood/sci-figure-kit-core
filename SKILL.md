@@ -13,7 +13,7 @@ allowed-tools: [Bash, Read, Write, Glob, Grep]
 
 1. **本文件** —— 内置能力与工作流。
 2. **`mods/INDEX.md`** —— 已装载 mod 的一页索引（每条 1–2 句）。
-   有命中就先读它的 `docs.md`；**没有命中才用下面的内置表**。
+   按任务先看常用入口。可用 python scripts/mod.py discover visual environment --json 跨领域筛选，--all 包含未装载和仅手选项。用户点名时保留原 ID。外部服务和商业软件不自动启动。
 3. **`mods/<id>/docs.md`** —— 该 mod 的实测调用方式。
 4. **`references/<backend>-api.md`** —— 选定后端后再读，只读一个。
 

@@ -135,3 +135,10 @@ install/              跨机器安装器（自选安装根目录）
 ## 许可
 
 MIT（见 `LICENSE`）。mod 与其指向的第三方库保留各自许可证。
+
+## 双库装配
+
+两个干净 Git 检出可用 python scripts/assemble.py ../mods ../runtime-v1 装配到新目录。
+可追加 --only drc shap 选择扩展。保留旧目录即可回滚。assembly.json 记录双库提交和装配时文件摘要。
+装配只复制代码，不安装依赖。配置好 SCI_FIG_ROOT 后使用 scripts/mod.py doctor 只读检查已装项，
+用 index 和 routes 刷新本机视图。独立测试命令为 python scripts/check_assembly.py ../mods。

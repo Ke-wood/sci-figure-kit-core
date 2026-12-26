@@ -138,7 +138,7 @@ def probe_conda(cfg):
     rc, out = run([cfg["conda_exe"], "--version"], timeout=120)
     if rc == 0:
         return True, f"{first_line(out)} @ {cfg['conda_exe']}", None
-    return False, "conda 不可用", f"检查 {cfg['conda_exe']} 是否存在；conda 装在 {root}/ana"
+    return False, "conda 不可用", f"检查 {cfg['conda_exe']} 是否存在；conda 装在 {ROOT}/ana"
 
 
 def probe_figkit_import(cfg):
@@ -328,7 +328,7 @@ def probe_mods(cfg):
     """已装载 mod 的一致性。
 
     装了但坏掉的 mod 必须在这里暴露出来 —— 否则 AI 会在 Step 1 的路由表里
-    选中它，然后在 Step 5 才炸。探针走 mod.py verify 的子进程，
+    选中它，然后在 Step 5 才炸。探针走 mod.py doctor 的子进程，
     绝不在本进程 import 被诊断对象（和本文件其它探针同一条纪律）。
     """
     state_p = os.path.join(cfg.get("mods_vendor") or f"{ROOT}/envs/_mods",
@@ -338,7 +338,7 @@ def probe_mods(cfg):
     modpy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mod.py")
     if not os.path.isfile(modpy):
         return None, "找不到 scripts/mod.py", None
-    rc, out = run([sys.executable, modpy, "verify"], timeout=900)
+    rc, out = run([sys.executable, modpy, "doctor"], timeout=900)
     summary = ""
     for line in (out or "").splitlines():
         if line.startswith("RESULT:"):
@@ -346,7 +346,7 @@ def probe_mods(cfg):
     if rc == 0:
         return True, summary or "全部通过", None
     return False, summary or first_line(out), \
-        "python scripts/mod.py verify  看是哪个 mod 坏了"
+        "python scripts/mod.py doctor  看是哪个 mod 坏了"
 
 
 PROBES = [

@@ -1852,7 +1852,7 @@ def _introspect(mod, cfg, state):
     return ("代码在位（实测列目录，相对 vendor/src）", "\n".join(lines[:80]))
 
 
-def cmd_verify(cfg, args, write_docs=False, strict=False):
+def cmd_verify(cfg, args, write_docs=False, strict=False, readonly=False):
     state = load_state(cfg)
     ids = [v_id(a) for a in args if not a.startswith("--")] or list_mod_ids()
     if not ids:
@@ -1912,7 +1912,8 @@ def cmd_verify(cfg, args, write_docs=False, strict=False):
                              f"**{title}**（{now_stamp()} 由 `mod.py verify --write-docs` "
                              f"实测写入，非凭记忆）\n\n```\n{blob}\n```\n")
                 print(f"{'':<30}已写入 {d}")
-    save_state(cfg, state)
+    if not readonly:
+        save_state(cfg, state)
     n_pass = sum(1 for r in results if r["ok"] is True)
     n_fail = sum(1 for r in results if r["ok"] is False)
     n_skip = sum(1 for r in results if r["ok"] is None)
@@ -2289,16 +2290,7 @@ def cmd_routes(cfg, args):
     """
     state = load_state(cfg)
     rows = []
-    # 已禁用的 mod 不止从 INDEX.md 消失，它贡献的路由行也必须离开
-    # routing-mods.md —— 否则 AI 会照着路由表选中一个用户明确关掉的后端。
-    # 只加这一条过滤，其余口径保持原样（清单在、状态有就出行）。
-    live = {mid for mid in list_mod_ids() if mod_enabled(state, mid)}
-    for mid in list_mod_ids():
-        st = state["mods"].get(mid)
-        if not st:
-            continue
-        if mid not in live:
-            continue
+    for mid in _installed_ids(cfg):
         mod = load_mod(mid) or {}
         for r in mod.get("routes") or []:
             if not isinstance(r, dict):
@@ -2707,6 +2699,16 @@ def main():
             return cmd_install(cfg, rest, assume_yes="--yes" in flags,
                                dry_run="--dry-run" in flags,
                                full_fetch="--full-fetch" in flags)
+        if cmd == "doctor":
+            state = load_state(cfg)["mods"]
+            active = {k for k, v in state.items() if any(
+                v.get("phase", {}).get(x) for x in ("activated", "fetched"))}
+            missing = active - set(list_mod_ids())
+            if missing:
+                print("Missing manifests:", sorted(missing))
+            ids = rest or sorted(active - missing)
+            rc = cmd_verify(cfg, ids, strict=True, readonly=True) if ids else 0
+            return int(bool(rc or missing))
         if cmd == "verify":
             return cmd_verify(cfg, rest, write_docs="--write-docs" in flags,
                               strict="--strict" in flags)

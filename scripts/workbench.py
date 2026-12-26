@@ -970,7 +970,14 @@ def studio_summary(project, audit):
     if design.get("experimental_unit"):
         out.append("实验单位    "+design["experimental_unit"])
     for d in audit["diagnostics"]:
-        if "effective_doses" in d:
+        if "subjects" in d:
+            out.append(f"按 {design['subject']} 对齐    {d['subjects']} 个实验单位 × {d['levels']} 个条件    完整配对")
+        elif "anova" in d:
+            out.append("平衡双因素固定效应方差分析    三项 F 检验 P 值未作多重校正，先看交互作用")
+            for term in d["anova"]:
+                out.append(f"{term['term']}    F({term['df']}, {term['residual_df']}) = {term['F']:.5g}    "
+                           f"P = {term['p']:.5g}    偏 η² = {term['partial_eta2']:.5g}")
+        elif "effective_doses" in d:
             out.append("相对有效剂量    ·    95% Delta 区间")
             for level,item in zip((10,50,90),d["effective_doses"]):
                 out.append(f"ED{level}    {item['Estimate']:.5g}    [{item['Lower']:.5g}, {item['Upper']:.5g}]  {design.get('xunit') or ''}")
@@ -983,13 +990,14 @@ def studio_summary(project, audit):
             out.append(f"训练 RMSE {d['training_rmse']:.5g}    留一 RMSE "+
                        ("不可估计，部分训练折横坐标恒定" if cv is None else f"{cv:.5g}"))
     if audit["comparison"]:
-        out.append("双侧 Welch 检验    ·    全部两两比较 Holm 校正    ·    差值的 95% 区间未作多重校正")
+        test = "双侧配对 t 检验" if audit["comparison"]["method"]=="two-sided paired t" else "双侧 Welch 检验"
+        out.append(test+"    ·    全部两两比较 Holm 校正    ·    差值的 95% 区间未作多重校正")
         with (project/"comparisons.csv").open(encoding="utf-8-sig") as f:
             for item in csv.DictReader(f):
                 out.append(f"{item['first']} - {item['second']}    {float(item['difference']):.5g}    "
                            f"[{float(item['lower95']):.5g}, {float(item['upper95']):.5g}]    "
                            f"校正 P = {float(item['p_holm']):.5g}")
-    if not audit["diagnostics"]:
+    if audit["method"] not in ("OLS","LL.4"):
         out.append("各组均值及误差范围")
         with (project/"estimates.csv").open(encoding="utf-8-sig") as f:
             for i,row in enumerate(csv.DictReader(f)):

@@ -78,6 +78,65 @@ def axis_title(opt, axis):
     return f"{title} ({unit})" if unit else title
 
 
+def cells(fig, ax, stats, opt, desc, colors):
+    series = list(stats.series.unique())
+    columns = list(stats.x.unique())
+    if len(series)<2 or len(columns)<2:
+        raise ValueError("双因素图至少需要两行两列不同的类别")
+    if opt.get("annotation","none")!="none" or opt.get("identity"):
+        raise ValueError("双因素图不能应用两两比较标注或 1:1 线")
+    if opt["chart"]=="heat":
+        if len(series)>7 or len(columns)>(5 if opt.get("single") else 10):
+            raise ValueError("格子过多，误差标注将重叠。请用双栏或筛选数据")
+        matrix = stats.pivot(index="series",columns="x",values="mean").reindex(index=series,columns=columns)
+        cmap = "Greys" if opt.get("mono") else "cividis" if opt.get("palette")=="okabe" else "viridis"
+        image = ax.imshow(matrix.to_numpy(),cmap=cmap,aspect="auto",interpolation="none")
+        ax.set_xticks(range(len(columns)),columns)
+        ax.set_yticks(range(len(series)),series)
+        ax.set(xlabel=axis_title(opt,"x"),ylabel=opt["group"])
+        ax.grid(False)
+        if opt.get("heat_lines"):
+            ax.set_xticks(np.arange(len(columns)-1)+.5,minor=True)
+            ax.set_yticks(np.arange(len(series)-1)+.5,minor=True)
+            ax.grid(which="minor",color="white",linewidth=.7)
+            ax.tick_params(which="minor",length=0)
+        for r in stats.itertuples():
+            rgb = np.array(image.cmap(image.norm(r.mean))[:3])
+            lum = np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4) @ [.2126,.7152,.0722]
+            err = f" ± {(r.upper-r.lower)/2:.2g}" if pd.notna(r.upper) else ""
+            n = str(int(r.n)) if pd.notna(r.n) else "?"
+            ax.text(columns.index(r.x),series.index(r.series),f"{r.mean:.3g}{err}\nn={n}",
+                    ha="center",va="center",fontsize=6.5,color="black" if lum>.18 else "white")
+        fig.colorbar(image,ax=ax,pad=.02,label=axis_title(opt,"y"))
+        if matrix.isna().any().any():
+            desc += "   blank = missing" if opt.get("english") else "   空白为缺测"
+        ax.set_title(desc,loc="left",fontsize=8)
+    else:
+        if len(series)>(2 if opt.get("single") else 4) or len(columns)>6:
+            raise ValueError("分面布局最多四个系列，单栏两个，每个系列最多六个条件")
+        ax.remove()
+        axes = fig.subplots(1,len(series),sharey=True)
+        for i,(panel,label) in enumerate(zip(axes,series)):
+            sub = stats[stats.series==label].set_index("x").reindex(columns)
+            panel.errorbar(range(len(columns)),sub["mean"],yerr=(sub.upper-sub.lower)/2,
+                           fmt="o",capsize=2,lw=1,ms=4,color="#222222" if opt.get("mono") else colors[i])
+            labels = [str(c)+(f"\nn={int(n)}" if pd.notna(n) else "") for c,n in zip(columns,sub.n)]
+            panel.set_xticks(range(len(columns)),labels,fontsize=7,rotation=25 if len(columns)>4 else 0)
+            panel.set_xlim(-.5,len(columns)-.5)
+            panel.set_title(str(label),fontsize=8)
+            if opt.get("grid",True):
+                panel.grid(axis="y",color="#e4e4e4",lw=.5)
+        axes[0].set_ylabel(axis_title(opt,"y"))
+        fig.supxlabel(axis_title(opt,"x"),fontsize=8)
+        fig.suptitle(desc,fontsize=8)
+
+
+def export(fig):
+    for ext in ("png","pdf","svg"):
+        fig.savefig("out."+ext)
+    plt.close(fig)
+
+
 def draw(df, stats, opt, audit):
     kind, group, x, y = (opt[k] for k in ("chart","group","x","y"))
     colors = ["#126D83","#C4562A","#6252A2","#168469","#A33762","#947122"]
@@ -121,6 +180,9 @@ def draw(df, stats, opt, audit):
                           ("未提供","unreported"),("无法估计误差","error unavailable"),
                           ("残差近零","near-zero residuals")]:
             desc = desc.replace(key,value)
+    if kind in ("heat","panels"):
+        cells(fig,ax,stats,opt,desc,colors)
+        return export(fig)
     if group and stats.series.nunique() > len(colors):
         raise ValueError("系列超过 6 组，请分面或筛选后再绘图")
     for i,(label, s) in enumerate(stats.groupby("series", sort=False)):
@@ -131,7 +193,10 @@ def draw(df, stats, opt, audit):
             pos = np.arange(len(s))
             if kind=="bar":
                 ax.bar(pos, s["mean"], width=.62, color="none", edgecolor=c, linewidth=.9)
-            if not opt.get("spread"):
+            if opt.get("design") in ("paired","repeated"):
+                linked = raw.pivot(index=opt["subject"],columns=x,values=y).reindex(columns=s.x)
+                ax.plot(pos,linked.to_numpy().T,marker=".",ms=3,lw=.6,alpha=.45,color=c)
+            elif not opt.get("spread"):
                 for j,key in enumerate(s.x):
                     vals = raw.loc[raw[x]==key,y]
                     ax.scatter(j+np.linspace(-.18,.18,len(vals)+2)[1:-1], vals,
@@ -177,9 +242,7 @@ def draw(df, stats, opt, audit):
         fig.suptitle(note,fontsize=7,color=dark,x=.5)
     ax.set(xlabel=axis_title(opt,"x"),ylabel=axis_title(opt,"y"))
     ax.set_title(desc,fontsize=8,color=dark,loc="left")
-    for ext in ("png","pdf","svg"):
-        fig.savefig("out."+ext)
-    plt.close(fig)
+    export(fig)
 
 
 if __name__ == "__main__":

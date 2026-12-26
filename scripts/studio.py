@@ -2,12 +2,19 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
+import json
+from tkinter.scrolledtext import ScrolledText
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from PIL import Image, ImageTk
 import studio_data as sd
 
 CHARTS = {"分组点图":"dot","分组柱图":"bar","时间 / 剂量折线":"line","线性回归":"fit"}
+if (sd.HERE.parent/"mods/drc/templates/dose_response.R").is_file():
+    CHARTS["剂量反应 LL.4"] = "dose"
+ANNOTATIONS = {"不标注":"none","共享字母":"letters","显著括号":"brackets"}
+PALETTES = {"深青 / 暖橙":"teal","Okabe-Ito":"okabe"}
+CHOICES = {"chart":CHARTS,"annotation":ANNOTATIONS,"palette":PALETTES}
 DEMO = """组别,测量值,时间
 对照,1.1,1
 对照,1.4,2
@@ -59,37 +66,56 @@ class Studio:
                  fg="#184950").pack(side="bottom",fill="x")
         pane = ttk.Frame(win,padding=14)
         pane.pack(fill="both",expand=True)
-        left = ttk.Frame(pane,padding=(0,0,14,0))
-        left.pack(side="left",fill="y")
-        left.columnconfigure(1,weight=1)
-        self.fields, self.boxes = {}, {}
-        for i,(key,title,values) in enumerate([
-            ("chart","图型",list(CHARTS)),("x","X / 组别",[]),("y","Y / 测量值",[]),
-            ("group","系列（可选）",[]),("spread","误差列",[]),("n","样本量列",[]),
-            ("error","误差类型",["SEM","SD","95% CI"]),("xlabel","横轴及单位",None),
-            ("ylabel","纵轴及单位",None)]):
-            ttk.Label(left,text=title).grid(row=i,column=0,sticky="w",pady=5,padx=(0,8))
-            var = self.fields[key] = tk.StringVar(value=values[0] if values else "")
-            if values is None:
-                box = ttk.Entry(left,textvariable=var,width=18)
+        panel = ttk.Frame(pane,padding=(0,0,14,0))
+        panel.pack(side="left",fill="y")
+        self.go = ttk.Button(panel,text="生成预览    Ctrl + Enter",style="Go.TButton",command=self.render)
+        self.export = ttk.Button(panel,text="保存新版本及全部图件",command=self.save,state="disabled")
+        self.export.pack(side="bottom",fill="x",pady=4)
+        self.go.pack(side="bottom",fill="x",pady=4)
+        controls = ttk.Notebook(panel)
+        controls.pack(fill="both",expand=True)
+        self.fields, self.boxes, self.toggles = {}, {}, {}
+        self.cache = None
+        for title,items in [
+                ("数据", [("chart","图型",list(CHARTS)),("x","X / 组别",[]),("y","Y / 测量值",[]),
+                         ("group","系列",[]),("spread","误差列",[]),("n","样本量列",[]),
+                         ("error","误差类型",["SEM","SD","95% CI"]),("independent","每行是独立实验单位",False)]),
+                ("分析", [("experimental_unit","实验单位",None),("xunit","X 单位",None),("yunit","Y 单位",None),
+                         ("compare","两两 Welch 检验 + Holm 校正",False),
+                         ("annotation","比较标注",list(ANNOTATIONS)),("comparable","X 和 Y 是同一可比量",False),
+                         ("identity","显示 1:1 参考线",False)]),
+                ("样式", [("xlabel","横轴标题",None),("ylabel","纵轴标题",None),("palette","配色",list(PALETTES)),
+                         ("mono","黑白印刷",False),("single","单栏 89 mm（默认双栏 183 mm）",False),
+                         ("grid","水平参考网格",True),("english","英文统计标注",False)])]:
+            tab = ttk.Frame(controls,padding=10)
+            controls.add(tab,text="  "+title+"  ")
+            tab.columnconfigure(1,weight=1)
+            for i,(key,label,values) in enumerate(items):
+                if isinstance(values,bool):
+                    var = tk.BooleanVar(value=values)
+                    box = ttk.Checkbutton(tab,variable=var,text=label,command=self.sync)
+                    box.grid(row=i,columnspan=2,sticky="w",pady=5)
+                    self.toggles[key] = box
+                else:
+                    ttk.Label(tab,text=label).grid(row=i,column=0,sticky="w",pady=5,padx=(0,8))
+                    var = tk.StringVar(value=values[0] if values else "")
+                    if values is None:
+                        box = ttk.Entry(tab,textvariable=var,width=18)
+                    else:
+                        box = ttk.Combobox(tab,textvariable=var,values=values,width=18,state="readonly")
+                    box.grid(row=i,column=1,sticky="ew",pady=4)
+                    self.boxes[key] = box
+                self.fields[key] = var
+                var.trace_add("write",self.dirty)
+            if title=="数据":
+                self.hint = tk.StringVar(value="原始值留空误差列。汇总表选择已有 SD 或 SEM。")
+                help_label = ttk.Label(tab,textvariable=self.hint)
             else:
-                box = ttk.Combobox(left,textvariable=var,values=values,width=18,state="readonly")
-            box.grid(row=i,column=1,sticky="ew",pady=4)
-            self.boxes[key] = box
-            var.trace_add("write",self.dirty)
-        for i,(key,title) in enumerate([("independent","原始数据每行是独立实验单位"),("mono","黑白印刷"),("single","单栏 89 mm（默认双栏 183 mm）")],9):
-            var = self.fields[key] = tk.BooleanVar()
-            toggle = ttk.Checkbutton(left,variable=var,text=title)
-            toggle.grid(row=i,columnspan=2,sticky="w",pady=4)
-            if key=="independent":
-                self.indep_box = toggle
-            var.trace_add("write",self.dirty)
-        ttk.Label(left,text="原始数据请留空误差列。汇总表请选择已有的 SD 或 SEM 列。回归使用逐点 95% 置信带。",
-                  wraplength=265,foreground="#516b77").grid(row=12,columnspan=2,sticky="w",pady=7)
-        self.go = ttk.Button(left,text="生成预览",style="Go.TButton",command=self.render)
-        self.go.grid(row=13,columnspan=2,sticky="ew",pady=4)
-        self.export = ttk.Button(left,text="保存新版本及全部图件",command=self.save,state="disabled")
-        self.export.grid(row=14,columnspan=2,sticky="ew",pady=4)
+                help_label = ttk.Label(tab,text=("组间比较仅用于独立原始观测。共享字母表示未检出差异。回归显示逐点均值区间。"
+                    if title=="分析" else "切换样式会复用已核验的结果。英文标注不翻译列名和组名，请按需另填轴标题。"))
+            help_label.configure(wraplength=268,foreground="#516b77")
+            help_label.grid(row=len(items),columnspan=2,sticky="w",pady=5)
+        self.indep_box = self.toggles["independent"]
         right = ttk.Panedwindow(pane,orient="vertical")
         right.pack(fill="both",expand=True)
         top = tk.Frame(right,bg="white",height=330)
@@ -98,7 +124,12 @@ class Studio:
         self.canvas.pack(fill="both",expand=True)
         self.canvas.bind("<Configure>",self.resize)
         right.add(top,weight=3)
-        bottom = ttk.Frame(right,height=240)
+        self.views = ttk.Notebook(right)
+        bottom = ttk.Frame(self.views,height=240)
+        self.views.add(bottom,text="  数据副本  ")
+        self.results = ScrolledText(self.views,height=7,wrap="word",state="disabled",bg="white",
+                                    relief="flat",padx=14,pady=10,fg="#143846",font=("Microsoft YaHei UI",10))
+        self.views.add(self.results,text="  统计结果与诊断  ")
         self.info = ttk.Label(bottom,text="数据预览     双击单元格可编辑副本",padding=(2,7))
         self.info.pack(anchor="w")
         table = ttk.Frame(bottom)
@@ -115,12 +146,13 @@ class Studio:
         self.grid.bind("<Double-1>",self.edit)
         win.bind("<Control-z>",self.undo)
         win.bind("<Control-Return>",lambda e:self.go.invoke())
-        right.add(bottom,weight=2)
+        right.add(self.views,weight=2)
         win.protocol("WM_DELETE_WINDOW",self.close)
         win.report_callback_exception = lambda cls,exc,tb: messagebox.showerror("请检查输入",str(exc))
 
     def dirty(self,*_):
         self.revision += 1
+        self.show_text("预览通过后显示本次分析结果。")
         self.project = self.image = None
         self.export.configure(state="disabled")
         self.canvas.configure(image="",text="参数已更改，请重新生成预览")
@@ -131,15 +163,21 @@ class Studio:
         if self.history and not messagebox.askyesno("切换数据","放弃未保存的单元格编辑？"):
             return
         opts = opts or sd.suggest(rows[0])
+        if opts.get("chart")=="dose" and "dose" not in CHARTS.values():
+            raise ValueError("此项目需要包含 drc 的组装版，请使用正式入口")
         self.rows = rows
         self.history.clear()
+        self.views.select(0)
         names = rows[0]
         for key in ("x","y","group","spread","n"):
             self.boxes[key].configure(values=names if key in ("x","y") else [""]+names)
         for k,v in self.fields.items():
             default = {"x":names[0],"y":names[1],"error":"SEM","mono":False,"single":False,"independent":False}.get(k,"")
-            if k=="chart":
-                v.set(next((a for a,b in CHARTS.items() if b==opts.get(k)),next(iter(CHARTS))))
+            if k in CHOICES:
+                choices = CHOICES[k]
+                v.set(next((a for a,b in choices.items() if b==opts.get(k)),next(iter(choices))))
+            elif k in self.toggles:
+                v.set(opts.get(k,k=="grid"))
             else:
                 v.set(opts.get(k,default))
         self.grid.delete(*self.grid.get_children())
@@ -171,13 +209,40 @@ class Studio:
 
     def sync(self,event=None):
         chart = CHARTS[self.fields["chart"].get()]
-        fit = chart=="fit"
-        if chart in ("bar","dot"):
+        fit = chart in ("fit","dose")
+        if chart in ("bar","dot","dose"):
             self.fields["group"].set("")
         if fit:
+            if self.fields["spread"].get():
+                self.fields["independent"].set(False)
             self.fields["spread"].set("")
             self.fields["error"].set("95% CI")
         spread = self.fields["spread"].get()
+        if chart=="dose":
+            hint="单系列正剂量，至少 5 个不同水平。LL.4 使用对数横轴，不自动剔除零剂量。"
+        elif chart=="fit":
+            hint="数值 X 和 Y。各系列独立拟合，报告训练误差与留一验证误差。"
+        elif spread:
+            hint="使用原表给出的误差。请核对 SD 或 SEM，不做原始观测检验。"
+        elif chart=="line":
+            hint="按 X 分别计算均值和误差。同一样本的纵向重复测量请另行建模。"
+        else:
+            hint="每行一个独立单位。分析页可选择组间比较，样式页可调整图幅与配色。"
+        self.hint.set(hint)
+        can_compare = not spread and chart in ("bar","dot")
+        if not can_compare:
+            self.fields["compare"].set(False)
+        compare = self.fields["compare"].get()
+        if not compare:
+            self.fields["annotation"].set("不标注")
+        self.boxes["annotation"].configure(state="readonly" if compare else "disabled")
+        if chart!="fit":
+            self.fields["comparable"].set(False)
+        identity = chart=="fit" and self.fields["comparable"].get()
+        if not identity:
+            self.fields["identity"].set(False)
+        for k,enabled in {"compare":can_compare,"comparable":chart=="fit","identity":identity}.items():
+            self.toggles[k].configure(state="normal" if enabled else "disabled")
         self.indep_box.configure(state="disabled" if spread else "normal")
         if spread:
             self.fields["independent"].set(False)
@@ -216,34 +281,46 @@ class Studio:
         if not self.rows:
             return self.browse()
         opts = {k:v.get() for k,v in self.fields.items()}
-        opts["chart"] = CHARTS[opts["chart"]]
+        for k, choices in CHOICES.items():
+            opts[k] = choices[opts[k]]
         self.dirty()
         rev = self.revision
         self.go.configure(state="disabled")
         self.status.set("正在计算并核验 PNG、PDF 和 SVG…")
-        if self.previous:
-            self.previous.cleanup()
-        self.previous = tempfile.TemporaryDirectory(dir=self.tmp.name)
-        tmp = self.previous.name
-        future = self.pool.submit(sd.preview,[r.copy() for r in self.rows],opts,tmp)
+        candidate = tempfile.TemporaryDirectory(dir=self.tmp.name)
+        future = self.pool.submit(sd.preview,[r.copy() for r in self.rows],opts,candidate.name,self.cache)
         def done():
             if not future.done():
                 self.win.after(100,done)
                 return
             self.go.configure(state="normal")
             if self.revision != rev:
+                candidate.cleanup()
                 return
             try:
                 self.project = future.result()
+                if self.previous:
+                    self.previous.cleanup()
+                self.previous, self.cache = candidate, self.project
+                audit = json.loads((self.project/"analysis.json").read_text("utf8"))
+                self.show_text(sd.wb.studio_summary(self.project,audit))
+                self.views.select(1)
+                state = "复用原结果" if audit["reused"] else "已计算"
                 with Image.open(self.project/"out.png") as im:
                     self.image = im.copy()
                 self.resize()
                 self.export.configure(state="normal")
-                self.status.set(f"校验通过    /    {89 if opts['single'] else 183} × 60 mm    ·    300 dpi    ·    PNG、PDF、SVG、估计值表及 HTML 报告")
+                self.status.set(f"{state}  校验通过    /    {89 if opts['single'] else 183} × 60 mm    ·    300 dpi    ·    PNG、PDF、SVG、估计值表及 HTML 报告")
             except Exception as exc:
                 self.status.set("无法生成，请核对数据与设置")
                 messagebox.showerror("未通过校验",str(exc))
         done()
+
+    def show_text(self,text):
+        self.results.configure(state="normal")
+        self.results.delete("1.0","end")
+        self.results.insert("1.0",text)
+        self.results.configure(state="disabled")
 
     def resize(self,event=None):
         if self.image:

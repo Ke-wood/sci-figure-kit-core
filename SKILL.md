@@ -11,7 +11,7 @@ allowed-tools: [Bash, Read, Write, Glob, Grep]
 
 ## 本地工作台入口
 
-希望自行操作时，优先使用组装目录 FigureStudio.cmd 或 figkit 运行 scripts/studio.py。支持粘贴、Excel、CSV、TSV、点图、柱图、折线与线性拟合。批量操作使用 scripts/studio_data.py 和同一 settings.json。自定义脚本仍走 workbench.py。读入已有项目时保留旧版本，核对实验单位和现有误差列。
+希望自行操作时，优先使用组装目录 FigureStudio.cmd 或 figkit 运行 scripts/studio.py。支持粘贴、Excel、CSV、TSV、点图、柱图、折线、线性拟合及带 drc 的 LL.4。独立原始分组可显式选择 Welch 与 Holm。比较标注只读取 comparisons.csv。区分个别差值区间与校正 P，检查 analysis.json 中的假设、估计和验证误差。批量操作使用 scripts/studio_data.py 和同一 settings.json。自定义脚本仍走 workbench.py。读入已有项目时保留旧版本，核对实验单位和现有误差列。
 
 ## 数据图默认标注误差
 

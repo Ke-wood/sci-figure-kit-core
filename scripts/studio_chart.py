@@ -53,11 +53,12 @@ def annotate(ax, stats, df, opt):
         raise ValueError("比较表不完整")
     bottom,top = ax.get_ylim()
     step = (top-bottom)*.085
+    backdrop = dict(facecolor="white",edgecolor="none",pad=.35)
     if style=="letters":
         marks = compact_letters(labels,pairs)
         for i,key in enumerate(labels):
             pos = max(stats.upper.iloc[i],df.loc[df[opt["x"]]==key,opt["y"]].max())
-            ax.text(i,pos+step*.4,marks[key],ha="center",va="bottom",weight="bold")
+            ax.text(i,pos+step*.4,marks[key],ha="center",va="bottom",weight="bold",bbox=backdrop)
         ax.set_ylim(bottom,top+step*1.4)
         return "Holm 0.05 · shared letters = not significant"
     sig = [(labels.index(a),labels.index(b),p) for a,b,p in pairs if p<.05]
@@ -66,7 +67,7 @@ def annotate(ax, stats, df, opt):
     for i,(a,b,p) in enumerate(sorted(sig,key=lambda ab:ab[1]-ab[0])):
         h = top+i*step*1.65
         ax.plot([a,a,b,b],[h-step*.24,h,h,h-step*.24],lw=.65,color="#333333")
-        ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7)
+        ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7,bbox=backdrop)
     ax.set_ylim(bottom,top+step*1.65*len(sig))
     return "Holm P < 0.05 only" if sig else "No Holm P < 0.05"
 
@@ -158,6 +159,10 @@ def draw(df, stats, opt, audit):
         d = audit["diagnostics"][0]
         cv = d["loocv_rmse"]
         note = f"RMSE  fit {d['training_rmse']:.3g}   LOOCV " + ("NA" if cv is None else f"{cv:.3g}")
+    if not english:
+        note = note.replace("Holm 0.05 · shared letters = not significant","Holm 校正后共享字母表示未检出差异")
+        note = note.replace("Holm P < 0.05 only","仅显示 Holm 校正 P < 0.05 的比较")
+        note = note.replace("No Holm P < 0.05","Holm 校正后未检出差异")
     if note:
         fig.suptitle(note,fontsize=7,color=dark,x=.5)
     ax.set(xlabel=axis_title(opt,"x"),ylabel=axis_title(opt,"y"))

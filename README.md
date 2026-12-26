@@ -17,6 +17,15 @@ Windows 在组装目录双击 FigureStudio.cmd，或用 figkit 解释器运行 s
 4. Ctrl+Enter 生成预览。切换黑白、单栏或双栏后重新预览。校验通过再保存，每次输出新的 projects/Figure-* 目录，含 PNG、PDF、可编辑 SVG、HTML、输入快照、绘图脚本、settings.json、analysis.json 和 estimates.csv。报告包含数据，分享前核查敏感字段。
 5. 通过 project.json 重开副本。旧项目读取当前数据，不执行原项目中的自定义代码。旧命令行可继续编辑和重渲染可信项目。用 scripts/studio_data.py 表格路径 settings.json 输出目录 可批量复用同一配置。用 scripts/check_studio.py 回归测试。
 
+### 数据、分析与样式
+
+- 数据页选择原始观测或汇总列。分析页可填实验单位、X 和 Y 单位。配对、纵向相关及聚类观测需专用模型。请勿勾选独立观测来绕过限制。
+- 独立原始分组可选两两双侧 Welch 检验。比较表记录前组减后组、未多重校正的 95% 区间、自由度、原始 P 和全体两两比较的 Holm 校正 P。显著阈值为 0.05。共享字母表示未检出差异，不表示等效。括号只标显著比较。组数较多请看 comparisons.csv。
+- 普通线性回归报告斜率区间、训练 RMSE 和留一交叉验证 RMSE。某折无法估计时验证误差留空。只有勾选两轴为同一可比量并填入一致单位才能显示 1:1 线。置信带针对均值，不能用于单个新观测的预测。
+- 含 drc 的组装版可选单系列 LL.4。需要至少五个不同正剂量，连续响应、独立同方差误差和适合的曲线形状。R 进程返回曲线均值、逐点 95% 区间、相对 ED10/50/90 与 Delta 区间。图上保留输入点。检查是否存在外推，不能把 ED 当作安全阈值。
+- 样式页可换黑白、色板、网格、英文统计标注和栏宽。会话内只改样式或点图与柱图互换时复用上次核验的结果。输入、方法、结果表或分析代码变化时重算。项目中的 analysis.json 记录设计、假设、版本、诊断与结果摘要。工作台与离线报告都显示统计结果。
+- 复核可运行 scripts/check_analysis.py --dose、scripts/check_restyle.py、scripts/check_studio_ui.py 和 scripts/check_workbench.py。前者需双库组装及 R 后端，桌面测试需 Excel 组件。
+
 ## 为什么分两个仓库
 
 | 仓库 | 内容 | 为什么分开 |

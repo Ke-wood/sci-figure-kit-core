@@ -962,6 +962,45 @@ def _check_glyphs(code, render_out, spec):
 
 # ---------------------------------------------------------------- 静态报告（P2）
 
+def studio_summary(project, audit):
+    """Summarise the numerical files without rerunning an analysis."""
+    out = [f"{audit['rows']} 行    ·    {audit['method']}    ·    {audit['interval']}"]
+    design = audit["design"]
+    out.append(f"X  {design['x']}  {design.get('xunit') or ''}       Y  {design['y']}  {design.get('yunit') or ''}")
+    if design.get("experimental_unit"):
+        out.append("实验单位    "+design["experimental_unit"])
+    for d in audit["diagnostics"]:
+        if "effective_doses" in d:
+            out.append("相对有效剂量    ·    95% Delta 区间")
+            for level,item in zip((10,50,90),d["effective_doses"]):
+                out.append(f"ED{level}    {item['Estimate']:.5g}    [{item['Lower']:.5g}, {item['Upper']:.5g}]  {design.get('xunit') or ''}")
+            if d.get("messages"):
+                out.append(d["messages"].strip())
+        else:
+            lo,hi=d["slope_ci"]
+            cv = d["loocv_rmse"]
+            out.append(f"{d['series']}    n={d['n']}    斜率 {d['slope']:.5g}    95% CI [{lo:.5g}, {hi:.5g}]")
+            out.append(f"训练 RMSE {d['training_rmse']:.5g}    留一 RMSE "+
+                       ("不可估计，部分训练折横坐标恒定" if cv is None else f"{cv:.5g}"))
+    if audit["comparison"]:
+        out.append("双侧 Welch 检验    ·    全部两两比较 Holm 校正    ·    差值的 95% 区间未作多重校正")
+        with (project/"comparisons.csv").open(encoding="utf-8-sig") as f:
+            for item in csv.DictReader(f):
+                out.append(f"{item['first']} - {item['second']}    {float(item['difference']):.5g}    "
+                           f"[{float(item['lower95']):.5g}, {float(item['upper95']):.5g}]    "
+                           f"校正 P = {float(item['p_holm']):.5g}")
+    if not audit["diagnostics"]:
+        out.append("各组均值及误差范围")
+        with (project/"estimates.csv").open(encoding="utf-8-sig") as f:
+            for i,row in enumerate(csv.DictReader(f)):
+                if i>=100:
+                    out.append("其余结果见 estimates.csv")
+                    break
+                limits = f"[{float(row['lower']):.5g}, {float(row['upper']):.5g}]" if row["lower"] else "误差不可估计"
+                out.append(f"{row['series']} {row['x']}    n={row['n'] or '未提供'}    {float(row['mean']):.5g}    {limits}")
+    return "\n".join(out)
+
+
 def write_report(cfg, pdir, anon=False, out_dir=None):
     """一份自包含 HTML：表格 + 代码 + 内嵌图。零 JS、零端口、零攻击面。"""
     prj = load_project(pdir)
@@ -1025,6 +1064,14 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
     def esc(x):
         return html.escape(str(x))
 
+    studio_html = ""
+    if not stale and "comparisons.csv" in lr.get("studio",{}):
+        audit = read_json(os.path.join(pdir,"analysis.json"))
+        if anon:
+            for item in audit["diagnostics"]:
+                item.pop("messages",None)
+        result = studio_summary(Path(pdir), audit)
+        studio_html = "<section><h2>统计结果与诊断</h2><pre>" + esc(result) + "</pre></section>"
     rows_html = "".join(
         "<tr>" + "".join(f"<td>{esc(c)}</td>" for c in r) + "</tr>" for r in body[:400])
     if len(body) > 400:
@@ -1100,6 +1147,7 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
   {f'<img src="{svg_uri or png_uri}" alt="figure">' if (svg_uri or png_uri)
      else '<p class="empty">还没有产物 —— 跑一次 workbench.py render</p>'}
  </section>
+ {studio_html}
  <section><h2>数据（{len(body)} 行 × {len(header)} 列，编码 {esc(meta.get('encoding','—'))}{'，工作副本' if is_working else ''}）</h2>
   <div class="scroll"><table><thead><tr>{head_html}</tr></thead>
   <tbody>{rows_html}</tbody></table></div>

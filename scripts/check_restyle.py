@@ -33,6 +33,13 @@ def run(tmp):
     rows[-1][-1]="25"
     _,changed=make("edit",c)
     assert not changed["reused"] and changed["comparisons_sha256"]!=first["comparisons_sha256"]
+    for opts in (dict(paired=True),dict(repeated=True),dict(design="paired")):
+        try:
+            make("bad-"+next(iter(opts)),c,**opts)
+        except ValueError as e:
+            assert "配对" in str(e)
+        else:
+            raise AssertionError("correlated design accepted")
     try:
         make("invalid",a,identity=True)
     except ValueError as e:

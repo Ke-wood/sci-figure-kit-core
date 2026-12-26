@@ -1,7 +1,6 @@
 """Independent reference checks for numerical contracts. Use --dose in assembled runtimes."""
 from pathlib import Path
 import json
-import os
 import sys
 import tempfile
 
@@ -45,7 +44,11 @@ def main():
             audit=json.loads((p/"analysis.json").read_text("utf8"))
             assert abs(audit["diagnostics"][0]["effective_doses"][1]["Estimate"]-3)<.01
             assert len(pd.read_csv(p/"estimates.csv"))==150
-            print("LL.4 R to Python project OK")
+            with tempfile.TemporaryDirectory() as other:
+                right = sd.preview(rows,dict(opt,chart="dose",compare=False,mono=True),other,p)
+                assert (p/"estimates.csv").read_bytes()==(right/"estimates.csv").read_bytes()
+                assert json.loads((right/"analysis.json").read_text("utf8"))["reused"]
+            print("LL.4 R to Python project and reuse OK")
 
 
 if __name__=="__main__":

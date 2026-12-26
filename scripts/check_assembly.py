@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
     before = state.read_bytes()
     run("doctor")
     assert state.read_bytes() == before
-    assert len(json.loads(run("status", "--json"))["items"]) == len(lock["selected"]) + 2
+    assert len(json.loads(run("status", "--json"))["mods"]) == len(lock["selected"]) + 2
     run("routes")
     routes = out / "references/routing-mods.md"
     assert "mixture-tox" in routes.read_text("utf8") and "mods/shap/" not in routes.read_text("utf8")

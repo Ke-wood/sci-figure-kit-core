@@ -123,6 +123,7 @@ Annotator(ax, pairs, data=data, x="组别", y="值", order=groups) \
     .configure(test="t-test_ind", text_format="star", loc="inside") \
     .apply_and_annotate()
 ax.set_ylabel("测量值")
+ax.set_title("均值 ± SEM（每组 n=8）", fontsize=8)
 fig.tight_layout()
 fig.savefig("bar_sig.png", dpi=300)
 ```
@@ -218,6 +219,7 @@ for g, color in [("对照组", "#4DBBD5"), ("处理组", "#E64B35")]:
                     color=color, alpha=0.22, lw=0)
 ax.set_xlabel("时间 (d)")
 ax.set_ylabel("生物量 (OD600)")
+ax.set_title("均值 ± SEM（每组每时间点 n=4）", fontsize=8)
 ax.legend(frameon=False, fontsize=7)
 fig.tight_layout()
 fig.savefig("growth.png", dpi=300)

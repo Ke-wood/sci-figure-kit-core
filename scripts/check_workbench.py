@@ -313,6 +313,47 @@ def main():
         return True, "revert 后 diverged=false，工作副本已删，源文件未动"
     add("W6b revert 回到源副本", w6b)
 
+    def w24():
+        pd = os.path.join(ROOT, "projects", "edit")
+        code = """# figwork: data=data.csv
+# figwork: size=89x60mm
+import csv, hashlib, pathlib, matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+p = pathlib.Path('data.csv')
+v = float(next(csv.DictReader(p.open(encoding='utf-8-sig')))['value'])
+print('actual:', v)
+pathlib.Path('input.sha256').write_text(hashlib.sha256(p.read_bytes()).hexdigest())
+fig, ax = plt.subplots(figsize=(89/25.4,60/25.4))
+ax.plot([0,1], [0,v])
+ax.set_ylim(0, 12)
+fig.savefig('out.png',dpi=300)
+"""
+        write_script("edit", code)
+        images = []
+        for expected in ("1.0", "9.99", "1.0"):
+            if len(images) == 1:
+                assert wb("edit", "edit", "--row", "0", "--col", "value", "--value", expected)[0] == 0
+            if len(images) == 2:
+                assert wb("revert", "edit")[0] == 0
+            rc, result = render_json("edit")
+            assert rc == 0, result
+            assert "actual: " + expected in W.read_text(os.path.join(pd, "render.log"))
+            lr = W.load_project(pd)["last_render"]
+            assert lr["input_check"] == "script-hash"
+            images.append(lr["png_sha256"])
+        assert images[0] == images[2] != images[1]
+        assert sha(os.path.join(pd, "data.csv")) == state["src_sha"]
+        write_script("edit", code.replace("hashlib.sha256(p.read_bytes()).hexdigest()", "'bad'"))
+        assert render_json("edit")[0] != 0
+        write_script("edit", "print('no output')")
+        assert render_json("edit")[0] != 0
+        assert sha(os.path.join(pd, "out.png")) == images[0]
+        assert wb("report", "edit", "--no-open")[0] == 0
+        assert "data:image/" not in W.read_text(os.path.join(pd, "报告_edit.html"))
+        return True, "实读值、哈希、出图、撤销、错误回执与旧图隔离"
+    add("W24 输入快照与实读值", w24)
+
     # ---- W8：GBK 源往返不掉编码 ----
     def w8():
         rc, _ = wb("new", "gbk", "--data", os.path.join(SRC, "bar_gbk.csv"))

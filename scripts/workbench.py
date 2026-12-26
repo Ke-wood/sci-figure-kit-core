@@ -40,6 +40,9 @@ import os
 import re
 import sys
 import zlib
+from pathlib import Path
+import shutil
+import tempfile
 
 # 注意 import codecs 刻意不用：编码往返靠 str 的 encode/decode 就够，
 # 多一层 codecs 只会让 utf-8-sig 的 BOM 处理多一个出错的地方。
@@ -638,6 +641,96 @@ def revert(cfg, pdir):
 # ---------------------------------------------------------------- 渲染
 
 def run_render(cfg, pdir, timeout=900):
+    """Run trusted project code on a private snapshot, never on project inputs."""
+    root = Path(pdir).resolve()
+    prj = load_project(pdir)
+    script = find_script(pdir, prj.get("script"))
+    if not script:
+        return _render_snapshot(cfg, pdir, timeout)
+    spec = resolve_spec(parse_frontmatter(read_text(script)), pdir)
+    output = Path(mod.v_relpath(spec["out"], (".png",)))
+    products = {output, *(output.with_suffix(ext) for ext in VECTOR_EXTS)}
+    data = prj.get("data") or {}
+    active, working = active_data(pdir, prj)
+    source = Path(mod.v_relpath(data.get("source") or "data.csv"))
+    required = bool(data or spec["data"])
+    if data and (not (root / source).is_file() or sha256(root / source) != data["source_sha256"]):
+        raise VError("项目源副本已变化，请从原始文件新建项目")
+    if data.get("working"):
+        mod.v_relpath(data["working"])
+        if not working:
+            raise VError("缺少工作副本，拒绝静默回退到源数据")
+    if required and not os.path.isfile(active):
+        raise VError("缺少活动数据")
+    digest = sha256(active) if required else None
+    protected = {source, Path(active).relative_to(pdir), Path(script).relative_to(pdir),
+                 Path("data.edits.jsonl"), Path("project.json")}
+    previous = (prj.get("last_render") or {}).get("vector") or {}
+    touched = [rel for rel in products if rel.as_posix() in previous
+               and (root / rel).is_file() and sha256(root / rel) != previous[rel.as_posix()]]
+    before = sha256(root / "project.json")
+    with tempfile.TemporaryDirectory(dir=root.parent, prefix=".figwork-") as tmp:
+        stage = Path(tmp)
+        for path in root.rglob("*"):
+            rel = path.relative_to(root)
+            if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+                raise VError(f"项目含链接，无法建立独立快照 {rel}")
+            if rel in products or rel.name in ("render.log", "input.sha256"):
+                continue
+            dest = stage / rel
+            if path.is_dir():
+                dest.mkdir(exist_ok=True)
+            elif path.is_file():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+        if working:
+            shutil.copyfile(active, stage / source)
+        output_dir = (stage / output).parent
+        output_dir.mkdir(parents=True, exist_ok=True)
+        results = _render_snapshot(cfg, str(stage), timeout)
+        if (stage / "render.log").is_file():
+            shutil.copyfile(stage / "render.log", root / "render.log")
+        if sha256(root / "project.json") != before or sha256(script) != sha256(stage / Path(script).name):
+            raise VError("渲染时项目或脚本已变更，请重试")
+        receipt = stage / "input.sha256"
+        if required:
+            paths = [Path(active), stage / source, stage / Path(active).name]
+            if any(not p.is_file() or sha256(p) != digest for p in paths):
+                results.append(dict(probe="输入校验", ok=False, core=True,
+                                    detail="渲染中输入发生变化", fix="检查脚本和并发编辑"))
+            if receipt.exists() and receipt.read_text("utf-8-sig").strip().lower() != digest:
+                results.append(dict(probe="读取回执", ok=False, core=True,
+                                    detail="实读哈希与活动数据不符", fix="读取活动数据后计算哈希"))
+        if any(r["ok"] is False and r["core"] for r in results):
+            prj["render_failed"] = True
+            write_json(str(root / "project.json"), prj)
+            return [r for r in results if r["probe"] != "记账"]
+        record = load_project(str(stage))["last_render"]
+        record["input_check"] = ("no-data" if not required else
+                                 "script-hash" if receipt.exists() else "snapshot-only")
+        record["png_sha256"] = sha256(stage / output)
+        if touched:
+            backup = Path(tempfile.mkdtemp(prefix="manual-", dir=root))
+            for rel in touched:
+                shutil.copy2(root / rel, backup / rel.name)
+            results.append(dict(probe="手工改动", ok=None, core=False,
+                                detail=f"{touched} 已备份到 {backup.name}", fix=None))
+        for path in stage.rglob("*"):
+            rel = path.relative_to(stage)
+            if rel in protected or rel.name in ("input.sha256", "render.log") or not path.is_file():
+                continue
+            dest = root / rel
+            if dest.is_file() and sha256(dest) == sha256(path):
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest)
+        prj.update(last_render=record, render_failed=False, script=record["script"])
+        write_json(str(root / "project.json"), prj)
+        return results
+
+
+
+def _render_snapshot(cfg, pdir, timeout=900):
     """跑脚本、收日志、做出图后的各项闸门。返回 results（房屋风格的列表）。"""
     prj = load_project(pdir)
     results = []
@@ -686,23 +779,7 @@ def run_render(cfg, pdir, timeout=900):
     results.append({"probe": "U+2212", "ok": True, "core": True,
                     "detail": "无字面量 U+2212", "fix": None})
 
-    # ---- 2b. 上一轮的矢量产物是不是被手工改过（本次渲染会盖掉它）
-    # 矢量文件是唯一「你会拿去手工编辑」的产物，所以它也是唯一会被渲染静默
-    # 覆盖掉成果的地方。这里在动手**之前**说一声。
     stem = os.path.splitext(spec["out"])[0]
-    prev_vec = (prj.get("last_render") or {}).get("vector") or {}
-    clobbered = [stem + e for e in spec["vector"]
-                 if os.path.isfile(os.path.join(pdir, stem + e))
-                 and prev_vec.get(stem + e)
-                 and sha256(os.path.join(pdir, stem + e)) != prev_vec[stem + e]]
-    if clobbered:
-        results.append({"probe": "手工改动", "ok": None, "core": False,
-                        "detail": f"{'、'.join(clobbered)} 与上次渲染的哈希不符"
-                                  f"（手改过），本次渲染会覆盖",
-                        "fix": "要留住手改的那版，先把它另存一份再 render。"
-                               "矢量文件是脚本的产物，改它就等于与脚本分叉 —— "
-                               "工作台不禁止，但会一直告诉你"})
-
     # ---- 3. 执行
     if ext == ".r":
         # 走 r_script 的临时 .R 文件路径，**永不 -e**：Windows 上 Rscript 会把
@@ -909,6 +986,16 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
                        + base64.b64encode(fh.read()).decode())
 
     lr = prj.get("last_render") or {}
+    stale = (prj.get("render_failed") or not lr
+             or (lr.get("data_sha256") and
+                 (not os.path.isfile(data_path) or sha256(data_path) != lr["data_sha256"]))
+             or (lr.get("script_sha256") and (not script or sha256(script) != lr["script_sha256"])))
+    if lr.get("png_sha256") and (not os.path.isfile(png) or sha256(png) != lr["png_sha256"]):
+        stale = True
+    if stale:
+        png_uri = svg_uri = ""
+    elif "input_check" in lr and ".svg" not in lr.get("vector_declared", []):
+        svg_uri = ""
     dims = lr.get("dims")
     title = prj.get("name") or os.path.basename(pdir)
     log = ""
@@ -934,6 +1021,10 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
                   f'已改动 {dmeta.get("edits", 0)} 处'
                   f'（data.edits.jsonl 有逐条记录）。</div>')
 
+    if stale:
+        banner = '<div class="warn">无匹配当前数据和脚本的成功渲染，请重新渲染。</div>'
+    elif lr.get("input_check") == "snapshot-only":
+        banner += '<div class="warn">已提供活动快照，脚本未返回实读哈希。</div>'
     prov = []
     if dmeta:
         prov.append(f"数据：{esc(path_for(dmeta.get('source')))}")

@@ -122,3 +122,12 @@ python "<skill>/scripts/workbench.py" revert <项目>
 | 表头变成 `X1`/带点 | R 的 `read.csv` 默认 `check.names=TRUE` | 加 `check.names = FALSE` |
 | `unused argument` | 猜了 API | `args()` 实测；ggpubfigs 的主题函数**不接受任何参数** |
 | 中文乱码 | 源是 GBK，按 utf-8 读了 | 工作台会嗅探并记进 `project.json`；手写脚本要显式指定 |
+
+## 活动输入快照
+
+渲染先将项目复制到独立运行目录。工作副本存在时，运行目录中的 data.csv 或 data.tsv
+指向本次活动内容，原项目的源副本保持不变。脚本请按相对路径读数据。
+可信模板可将实际读取字节的 SHA-256 写入 input.sha256。工作台校验回执并记录
+script-hash。未返回回执的脚本记录 snapshot-only，报告标明未核验实读。
+快照无法限制任意脚本访问外部绝对路径。只运行受信任的项目脚本。
+渲染失败保留上次图形文件，报告隐藏过期图。手工调整过的已登记矢量文件会备份到 manual- 目录。

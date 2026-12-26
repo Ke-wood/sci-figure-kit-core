@@ -256,8 +256,11 @@ def main():
     state = {}
 
     def w6():
+        # The scatter template needs x/y/group. bar.csv has group/value.
+        template = ("sci-figure:templates/bar-with-points.py"
+                    if _has_mod("sci-figure") else _PY_TPL)
         rc, _ = wb("new", "edit", "--data", os.path.join(SRC, "bar.csv"),
-                   "--from", _PY_TPL)
+                   "--from", template)
         if rc != 0:
             return False, "建项目失败"
         pd = os.path.join(ROOT, "projects", "edit")
@@ -288,11 +291,18 @@ def main():
         if os.path.getmtime(src) != state.get("src_mtime"):
             return False, "源文件 mtime 变了"
         rc, d = render_json("edit")
+        if rc:
+            return False, f"渲染失败 {d}"
+        if sha(src) != state["src_sha"] or os.path.getmtime(src) != state["src_mtime"]:
+            return False, "渲染写入了源副本"
         g = gate(d, "数据")
         if not g or "工作副本" not in g["detail"]:
             return False, f"渲染应记录用的是工作副本：{g}"
         prj = json.load(open(os.path.join(pd, "project.json"), encoding="utf-8"))
-        if not prj["last_render"].get("diverged_at_render"):
+        lr = prj.get("last_render") or {}
+        if _has_mod("sci-figure") and lr.get("input_check") != "script-hash":
+            return False, "真实模板未提供活动输入回执"
+        if not lr.get("diverged_at_render"):
             return False, "last_render 未记录 diverged_at_render"
         return True, "源文件 sha 与 mtime 全程未变；渲染记录了用的是工作副本"
     add("W7 源文件不被写", w7)

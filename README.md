@@ -7,6 +7,16 @@
 
 **不碰你的全局 Python，不改 PATH。**
 
+## 桌面工作台
+
+Windows 在组装目录双击 FigureStudio.cmd，或用 figkit 解释器运行 scripts/studio.py。无需浏览器、API 密钥或 AI 客户端。旧命令行工作台继续可用。
+
+1. 点击“示例”和“生成预览”检查安装。导入带列名的 CSV、TSV、xlsx，或从 Excel / WPS 复制单块区域后点“粘贴数据”。xlsx 读取当前活动工作表，公式与错误值需先在表格软件中核对并粘贴为值。可选 Excel 组件用 figkit 的 pip 安装 openpyxl==3.1.5、defusedxml==0.7.1 和 et-xmlfile==2.0.0 到同级 ../p1-libs/table。
+2. 分组点图和柱图选择分类 X 与数值 Y。折线和线性拟合选数值 X、Y，可加系列列。表格显示前 500 行，双击编辑，Ctrl+Z 撤销。计算使用整表，文件原件保持不变。
+3. 独立原始观测留空误差列，确认实验单位，选择 SD、SEM 或双侧 95% t 区间。折线按每个 X 分别计算。汇总数据用均值作 Y，直接指定 SD 或 SEM 列，可附 n。不会倒推样本量。线性回归要求独立、同方差、正态残差，显示均值逐点 95% 区间。配对、纵向相关或聚类设计请单独建模。
+4. Ctrl+Enter 生成预览。切换黑白、单栏或双栏后重新预览。校验通过再保存，每次输出新的 projects/Figure-* 目录，含 PNG、PDF、可编辑 SVG、HTML、输入快照、绘图脚本、settings.json、analysis.json 和 estimates.csv。报告包含数据，分享前核查敏感字段。
+5. 通过 project.json 重开副本。旧项目读取当前数据，不执行原项目中的自定义代码。旧命令行可继续编辑和重渲染可信项目。用 scripts/studio_data.py 表格路径 settings.json 输出目录 可批量复用同一配置。用 scripts/check_studio.py 回归测试。
+
 ## 为什么分两个仓库
 
 | 仓库 | 内容 | 为什么分开 |

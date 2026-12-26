@@ -9,6 +9,10 @@ allowed-tools: [Bash, Read, Write, Glob, Grep]
 三套**互相隔离**的绘图/分析后端 + 一层路由 + 一套可装载的 mod。
 不碰全局 Python，不改 PATH。
 
+## 本地工作台入口
+
+希望自行操作时，优先使用组装目录 FigureStudio.cmd 或 figkit 运行 scripts/studio.py。支持粘贴、Excel、CSV、TSV、点图、柱图、折线与线性拟合。批量操作使用 scripts/studio_data.py 和同一 settings.json。自定义脚本仍走 workbench.py。读入已有项目时保留旧版本，核对实验单位和现有误差列。
+
 ## 数据图默认标注误差
 
 - 出图前逐面板核对实验单位、独立重复数 n、配对或重复测量结构，以及输入给出的误差类型。技术重复先按独立单位汇总。已给 SD、SEM 或区间上下界时保留原定义，来源不明时先核实。

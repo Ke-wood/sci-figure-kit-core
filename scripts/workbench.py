@@ -709,6 +709,11 @@ def run_render(cfg, pdir, timeout=900):
         record["input_check"] = ("no-data" if not required else
                                  "script-hash" if receipt.exists() else "snapshot-only")
         record["png_sha256"] = sha256(stage / output)
+        if Path(script).name == "studio_chart.py":
+            files = ("settings.json", "analysis.json", "estimates.csv")
+            if not all((stage / name).is_file() for name in files):
+                raise VError("工作台缺少参数或估计值")
+            record["studio"] = {name: sha256(stage/name) for name in files}
         if touched:
             backup = Path(tempfile.mkdtemp(prefix="manual-", dir=root))
             for rel in touched:
@@ -992,6 +997,11 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
              or (lr.get("script_sha256") and (not script or sha256(script) != lr["script_sha256"])))
     if lr.get("png_sha256") and (not os.path.isfile(png) or sha256(png) != lr["png_sha256"]):
         stale = True
+    for name in ("settings.json", "analysis.json", "estimates.csv"):
+        digest = lr.get("studio", {}).get(name)
+        path = Path(pdir) / name
+        if digest and (not path.is_file() or sha256(path) != digest):
+            stale = True
     if stale:
         png_uri = svg_uri = ""
     elif "input_check" in lr and ".svg" not in lr.get("vector_declared", []):

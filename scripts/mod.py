@@ -804,7 +804,7 @@ def site_packages(py):
     return f"{env_prefix(py)}/Lib/site-packages"
 
 
-def build_commands(mod, cfg, pkg_root):
+def build_commands(mod, cfg, pkg_root, upgrade=False):
     """由 (type, env) 生成规范命令。**mod 本身不参与命令构造**，只提供名字。
 
     每一步是 {'phase', 'kind', 'why'} 加上 'argv'（kind=py）或 'code'（kind=r）。
@@ -820,7 +820,7 @@ def build_commands(mod, cfg, pkg_root):
         cmds.append({
             "phase": "activate", "kind": "py",
             "argv": [py, "-m", "pip", "install", *sources.pip_args(_src(cfg)),
-                     inst["spec"]],
+                     *(["--upgrade"] if upgrade else []), inst["spec"]],
             "why": f"PyPI 包 {inst['spec']} -> {env}",
         })
     elif t == "pysrc":
@@ -913,7 +913,7 @@ def run_step(step, cfg, timeout=1800):
     return run(step["argv"], timeout=timeout)
 
 
-def build_plan(mid, mod, cfg, state, full_fetch=False):
+def build_plan(mid, mod, cfg, state, full_fetch=False, upgrade=False):
     """把要发生的事说清楚，供 --dry-run 打印与 --yes 前确认。"""
     t = mod["type"]
     s = TYPES[t]
@@ -926,7 +926,7 @@ def build_plan(mid, mod, cfg, state, full_fetch=False):
         how = "整包 tarball（慢）" if full_fetch else "稀疏：只取包需要的文件（快）"
         lines.append(f"拉取  {source_url(mod)} @ {mod['source'].get('ref')}  [{how}]")
         lines.append(f"    ->  {v}")
-    for c in build_commands(mod, cfg, src_dir(cfg, mid)):
+    for c in build_commands(mod, cfg, src_dir(cfg, mid), upgrade=upgrade):
         lines.append(f"执行  {step_display(c, cfg)}")
         lines.append(f"    ->  {c['why']}")
     if not s["fetch"] and not build_commands(mod, cfg, src_dir(cfg, mid)):
@@ -1716,7 +1716,7 @@ def install_templates(mod, cfg, mid, pkg_root, prev, dest_root=None):
     return copied, kept, missing
 
 
-def cmd_install(cfg, args, assume_yes=False, dry_run=False, full_fetch=False):
+def cmd_install(cfg, args, assume_yes=False, dry_run=False, full_fetch=False, upgrade=False):
     if not args:
         print("用法：mod.py install <id> [--yes] [--dry-run]", file=sys.stderr)
         return 2
@@ -1738,7 +1738,7 @@ def cmd_install(cfg, args, assume_yes=False, dry_run=False, full_fetch=False):
     print(f"license {mod.get('license', '?')}")
     print()
     print("将要发生：")
-    for line in build_plan(mid, mod, cfg, state, full_fetch=full_fetch):
+    for line in build_plan(mid, mod, cfg, state, full_fetch=full_fetch, upgrade=upgrade):
         print("  " + line)
     print()
     if mod["type"] == "rstyle":
@@ -1770,13 +1770,13 @@ def cmd_install(cfg, args, assume_yes=False, dry_run=False, full_fetch=False):
         pkg_root = root
 
     # ---- activate
-    cmds = build_commands(mod, cfg, pkg_root)
+    cmds = build_commands(mod, cfg, pkg_root, upgrade=upgrade)
     for c in cmds:
         print(f"[{c['phase']}] {step_display(c, cfg)}")
         rc, out = run_step(c, cfg, timeout=1800)
         if rc != 0:
             print(tail(out, 2500))
-            print(f"\n失败（退出码 {rc}）。mod 未装载，环境保持原样。", file=sys.stderr)
+            print(f"\n失败（退出码 {rc}）。安装未完成，请运行 doctor 检查现有依赖。", file=sys.stderr)
             return 1
         print("        ok")
 
@@ -2385,6 +2385,15 @@ def cmd_routes(cfg, args):
 
 # ---- update
 
+def reached_target(cfg, mod, remote):
+    if remote["kind"] == "gh":
+        return True  # GitHub installs are checked via their fetch and verify phases.
+    get = _installed_py_version if remote["kind"] == "pypi" else _installed_r_version
+    actual = get(cfg, mod)
+    target = remote.get("latest")
+    return bool(actual and target and _ver_tuple(actual) == _ver_tuple(target))
+
+
 def _ver_tuple(text):
     return tuple(int(p) if p.isdigit() else p
                  for p in re.split(r"[.\-_+ ]", str(text or "")) if p)
@@ -2605,7 +2614,10 @@ def cmd_update(cfg, args, check_only=False, assume_yes=False):
             mod["source"]["ref"] = r["ref"]
             mod["source"]["sha"] = r.get("sha")
             save_mod(mid, mod)
-        rc = cmd_install(cfg, [mid], assume_yes=True)
+        rc = cmd_install(cfg, [mid], assume_yes=True, upgrade=True)
+        if not rc and not reached_target(cfg, mod, r):
+            print(f"{mid} 复核未达到目标版本 {r.get('latest')}，请检查镜像、二进制供应与版本约束")
+            rc = 1
         if rc != 0:
             failed.append(mid)
     cmd_routes(cfg, [])

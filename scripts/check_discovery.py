@@ -28,3 +28,15 @@ with patch.object(mod, "_installed_r_version", return_value="3.23.1"), patch(
 with patch.object(mod, "_installed_r_version", return_value=None):
     assert not mod._remote_info(mod.load_mod("limma"), cfg)["latest"]
 print("23 extensions, 11 groups, 9 default groups, domain union, switches and Bioc series OK")
+
+# Only an explicitly requested update may ask pip to upgrade.
+pkg = mod.load_mod("shap")
+plain = mod.build_commands(pkg,cfg,".")[0]["argv"]
+up = mod.build_commands(pkg,cfg,".",upgrade=True)[0]["argv"]
+assert "--upgrade" not in plain and "--upgrade" in up
+with patch.object(mod,"_installed_py_version",return_value="0.54.1"):
+    assert not mod.reached_target(cfg,pkg,{"kind":"pypi","latest":"0.55.0"})
+    assert mod.reached_target(cfg,pkg,{"kind":"pypi","latest":"0.54.1"})
+with patch.object(mod,"_installed_r_version",return_value="8.3-0"):
+    assert mod.reached_target(cfg,{},{"kind":"cran","latest":"8.3.0"})
+print("Upgrade flags and post-install verification OK")

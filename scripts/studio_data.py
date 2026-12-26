@@ -92,7 +92,7 @@ def reopen(project):
     return open_table(root/name)[0], settings
 
 
-def preview(rows, settings, base):
+def preview(rows, settings, base, previous=None):
     rows = validated(rows)
     cfg, _ = wb.mod.load_config()
     base = Path(base)
@@ -113,7 +113,11 @@ def preview(rows, settings, base):
     meta["data"]["source_origin"] = "data.csv"
     wb.write_json(str(p/"project.json"),meta)
     wb.write_json(str(p/"settings.json"),settings)
+    if previous is not None:
+        for name in ("estimates.csv","comparisons.csv","analysis.json"):
+            shutil.copyfile(previous/name,p/(".studio-reuse" if name=="analysis.json" else name))
     results = wb.run_render(cfg,project)
+    (p/".studio-reuse").unlink(missing_ok=True)
     errors = [r["detail"] for r in results if r["core"] and r["ok"] is False]
     if errors:
         log = p/"render.log"

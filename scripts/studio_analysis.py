@@ -37,7 +37,7 @@ def calculate(df, opt, diagnostics):
         raise ValueError("原始数据自动计算 n，请清空样本量列")
     if summary and (kind in ("fit","dose") or error == "95% CI"):
         raise ValueError("汇总表支持已知 SD 或 SEM。拟合和计算置信区间需要原始观测")
-    if not summary and not opt.get("independent"):
+    if not summary and opt.get("independent") is not True:
         raise ValueError("请确认每行代表独立实验单位。配对或重复测量数据需另行建模")
     if group and kind in ("dot", "bar"):
         raise ValueError("分组图请把组别放入 X 列，系列留空")
@@ -164,6 +164,8 @@ def analyse(raw, opt):
     if opt.get("design","independent")!="independent" or opt.get("paired") or opt.get("repeated"):
         raise ValueError("配对或相关观测不能使用独立样本模型")
     kind = opt["chart"]
+    if kind not in ("dot","bar","line","dose","fit"):
+        raise ValueError("未知图型")
     method = {"fit":"OLS","dose":"LL.4","line":"series"}.get(kind,"groups")
     interval = "pointwise mean 95% CI" if kind in ("fit","dose") else opt["error"]
     design = {k:opt.get(k) for k in ("x","y","group","spread","n","xunit","yunit",
@@ -172,18 +174,41 @@ def analyse(raw, opt):
                   source="summary" if opt.get("spread") else "raw",
                   structure="independent" if not opt.get("spread") else "supplied")
     data = pd.read_csv(io.BytesIO(raw), dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    import matplotlib
+    versions=dict(numpy=np.__version__,pandas=pd.__version__,
+                  scipy=scipy.__version__,matplotlib=matplotlib.__version__)
+    engine = digest(Path(__file__).read_bytes())
+    if kind=="dose":
+        engine += digest(Path("dose_response.R").read_bytes())
+    key = digest(json.dumps([digest(raw),design,versions,engine],sort_keys=True).encode())
+    # Only a private copy of this session's last verified preview can supply a cache.
+    cache = Path(".studio-reuse")
+    if cache.exists():
+        audit = json.loads(cache.read_text("utf8"))
+        cache.unlink()
+        if (audit.get("key")==key and all(
+                digest(Path(name+".csv").read_bytes())==audit[name+"_sha256"]
+                for name in ("estimates","comparisons"))):
+            types = {"series":str}
+            if method=="groups":
+                types["x"]=str
+            stats = pd.read_csv("estimates.csv",dtype=types,keep_default_na=False,
+                                na_values={"n":[""],"lower":[""],"upper":[""]},float_precision="round_trip")
+            for c in [opt["y"]] + ([] if method=="groups" else [opt["x"]]):
+                data[c] = pd.to_numeric(data[c]).astype(float)
+            audit.update(settings_sha256=digest(Path("settings.json").read_bytes()),reused=True)
+            Path("analysis.json").write_text(json.dumps(audit,indent=2),encoding="utf8")
+            return data, stats, audit
     diagnostics = []
     frame, stats = calculate(data,opt,diagnostics)
     pairs = comparisons(frame,opt)
     stats.to_csv("estimates.csv",index=False,encoding="utf-8-sig")
     pairs.to_csv("comparisons.csv",index=False,encoding="utf-8-sig")
-    import matplotlib
-    audit = dict(schema=2, input_sha256=digest(raw), design=design, rows=len(data),
+    audit = dict(schema=2, key=key, reused=False, input_sha256=digest(raw), design=design, rows=len(data),
                  settings_sha256=digest(Path("settings.json").read_bytes()),
                  estimates_sha256=digest(Path("estimates.csv").read_bytes()),
                  comparisons_sha256=digest(Path("comparisons.csv").read_bytes()),
-                 versions=dict(numpy=np.__version__,pandas=pd.__version__,
-                               scipy=scipy.__version__,matplotlib=matplotlib.__version__),
+                 versions=versions,
                  interval=interval,method=method,diagnostics=diagnostics,
                  assumptions={"OLS":"independent homoscedastic normal errors and linear mean",
                               "LL.4":"independent homoscedastic normal errors, log-logistic mean"

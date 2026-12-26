@@ -44,6 +44,10 @@ def main():
             audit=json.loads((p/"analysis.json").read_text("utf8"))
             assert abs(audit["diagnostics"][0]["effective_doses"][1]["Estimate"]-3)<.01
             assert len(pd.read_csv(p/"estimates.csv"))==150
+            import xml.etree.ElementTree as ET
+            ticks = {e.text for e in ET.parse(p/"out.svg").iter("{http://www.w3.org/2000/svg}text")}
+            assert {"0.01","0.1","1","10","100"} <= ticks
+            assert "mathdefault" not in (p/"out.svg").read_text("utf8")
             with tempfile.TemporaryDirectory() as other:
                 right = sd.preview(rows,dict(opt,chart="dose",compare=False,mono=True),other,p)
                 assert (p/"estimates.csv").read_bytes()==(right/"estimates.csv").read_bytes()

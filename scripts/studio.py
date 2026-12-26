@@ -116,6 +116,7 @@ class Studio:
             help_label.configure(wraplength=268,foreground="#516b77")
             help_label.grid(row=len(items),columnspan=2,sticky="w",pady=5)
         self.indep_box = self.toggles["independent"]
+        self.toggles["identity"].configure(command=self.identity_layout)
         right = ttk.Panedwindow(pane,orient="vertical")
         right.pack(fill="both",expand=True)
         top = tk.Frame(right,bg="white",height=330)
@@ -206,6 +207,11 @@ class Studio:
             root = Path(path).parent
             rows, settings = sd.reopen(root)
             self.load(rows,root.name,settings)
+
+    def identity_layout(self):
+        if self.fields["identity"].get():
+            self.fields["single"].set(True)
+        self.sync()
 
     def sync(self,event=None):
         chart = CHARTS[self.fields["chart"].get()]

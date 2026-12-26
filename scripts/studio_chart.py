@@ -99,6 +99,16 @@ def draw(df, stats, opt, audit):
         desc = "均值及 95% t CI"
     if kind=="dose":
         ax.set_xscale("log")
+        # Math parsing stays off for arbitrary user labels, including currency.
+        from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
+        low,high = stats.x.min(),stats.x.max()
+        decades = np.arange(np.ceil(np.log10(low)-1e-10),np.floor(np.log10(high)+1e-10)+1)
+        limit = 5 if width==89 else 8
+        ticks = (10.**decades[::int(np.ceil(len(decades)/limit))] if len(decades)>=3
+                 else np.geomspace(low,high,4))
+        ax.xaxis.set_major_locator(FixedLocator(ticks))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda value,_: f"{value:.5g}"))
+        ax.xaxis.set_minor_formatter(NullFormatter())
         desc = "LL.4  均值逐点 95% CI"
     if stats.n.isna().any():
         desc += "   n 未提供"

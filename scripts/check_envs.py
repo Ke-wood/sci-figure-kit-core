@@ -110,6 +110,9 @@ def run(cmd, timeout=180, env_extra=None):
     env.setdefault("PYTHONIOENCODING", "utf-8")
     if env_extra:
         env.update(env_extra)
+        if "R_LIBS" in env_extra:
+            from run_r import child_env
+            env = child_env(env)
     try:
         p = subprocess.run(
             cmd, capture_output=True, timeout=timeout,

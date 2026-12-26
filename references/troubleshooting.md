@@ -234,3 +234,10 @@ PYTHONIOENCODING=utf-8 {root}/envs/omicverse/python.exe script.py
 ### 4.3 为什么分享的 zip 里没有环境
 
 环境是**绝对路径的机器本地资产**（`D:\app\...`），不是可携带的东西。zip 里只有 skill 本体（SKILL.md / references / scripts / requirements），目标 2 MB 以内。别人拿到 zip 后要自己跑 `install_all.sh` 建环境。
+
+### Windows 子进程运行 R
+
+使用 python scripts/run_r.py path/to/script.R 启动隔离的 Rscript，可在脚本路径后加参数。
+部分宿主会丢失 PROCESSOR_ARCHITECTURE，导致 cli 3.6.6 在脚本完成后异常退出。
+启动器仅给子进程补上缺失的架构并清理不兼容的 C.UTF-8 区域设置。
+运行 python scripts/check_r_child.py 可同时验证正常退出和脚本错误的退出码。

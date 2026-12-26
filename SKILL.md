@@ -25,7 +25,7 @@ allowed-tools: [Bash, Read, Write, Glob, Grep]
 | 后端 | 入口 | 装了什么 |
 |---|---|---|
 | figkit | `{root}/envs/figkit/Scripts/python.exe` | cnsplots · SciencePlots · cmcrameri · marsilea · scanpy · gseapy · lifelines · statannotations |
-| R | `{root}/R/bin/Rscript.exe` | ggplot2 · ComplexHeatmap · SCpubr · ggenomes · Seurat |
+| R | `python "<skill>/scripts/run_r.py"` | ggplot2 · ComplexHeatmap · SCpubr · ggenomes · Seurat |
 | omicverse | `{root}/envs/omicverse/python.exe` | omicverse（单细胞 / 组学流程） |
 
 三者互不可见，只通过文件交换（TSV / h5ad / PNG / PDF）。

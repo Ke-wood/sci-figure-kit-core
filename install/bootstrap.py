@@ -34,6 +34,7 @@ SCRIPTS = os.path.join(SKILL, "scripts")
 REQUIREMENTS = os.path.join(SKILL, "requirements-figkit.txt")
 
 sys.path.insert(0, SCRIPTS)
+from run_r import child_env
 import sources  # noqa: E402  （本地模块：先把 scripts/ 放进 sys.path）
 
 # 版本号不再写死：CRAN 的 base/ 目录只留最新一版，写死会隔几周就 404。
@@ -49,7 +50,7 @@ def say(msg: str) -> None:
 
 def run(argv: list[str], timeout: int | None = None, check: bool = True) -> int:
     say("  $ " + " ".join(argv))
-    proc = subprocess.run(argv, timeout=timeout)
+    proc = subprocess.run(argv, timeout=timeout, env=child_env() if os.path.basename(argv[0]).lower() in ("rscript", "rscript.exe") else None)
     if check and proc.returncode != 0:
         raise SystemExit(f"命令失败（{proc.returncode}）：{' '.join(argv)}")
     return proc.returncode

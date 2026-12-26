@@ -374,6 +374,9 @@ def run(cmd, timeout=900, cwd=None, env_extra=None):
     env = _child_env()
     if env_extra:
         env.update(env_extra)
+        if "R_LIBS" in env_extra:
+            from run_r import child_env
+            env = child_env(env)
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=timeout,
                            encoding="utf-8", errors="replace", env=env,

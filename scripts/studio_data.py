@@ -104,6 +104,12 @@ def preview(rows, settings, base):
     project, meta = wb.new_project(cfg, "Figure", str(src), str(script),
                                    preset=preset, root=str(base))
     p = Path(project)
+    shutil.copyfile(HERE/"studio_analysis.py",p/"studio_analysis.py")
+    if settings["chart"]=="dose":
+        adapter = HERE.parent/"mods/drc/templates/dose_response.R"
+        if not adapter.is_file():
+            raise ValueError("剂量拟合需要组装版 drc 扩展")
+        shutil.copyfile(adapter,p/"dose_response.R")
     meta["data"]["source_origin"] = "data.csv"
     wb.write_json(str(p/"project.json"),meta)
     wb.write_json(str(p/"settings.json"),settings)

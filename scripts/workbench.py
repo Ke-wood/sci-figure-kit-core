@@ -711,6 +711,10 @@ def run_render(cfg, pdir, timeout=900):
         record["png_sha256"] = sha256(stage / output)
         if Path(script).name == "studio_chart.py":
             files = ("settings.json", "analysis.json", "estimates.csv")
+            if (stage/"studio_analysis.py").is_file():
+                files += ("studio_analysis.py","comparisons.csv")
+                if (stage/"dose_response.R").is_file():
+                    files += ("dose_response.R",)
             if not all((stage / name).is_file() for name in files):
                 raise VError("工作台缺少参数或估计值")
             record["studio"] = {name: sha256(stage/name) for name in files}
@@ -796,7 +800,10 @@ def _render_snapshot(cfg, pdir, timeout=900):
             py = mod.env_python(cfg, env)
         except VError:
             py = cfg["figkit_python"]
-        rc, out = mod.run([py, os.path.basename(script)], timeout=timeout, cwd=pdir)
+        extra = None
+        if Path(script).name == "studio_chart.py" and (Path(pdir)/"dose_response.R").is_file():
+            extra = {"STUDIO_RSCRIPT": cfg["rscript"], "R_LIBS": cfg["r_lib"]}
+        rc, out = mod.run([py, os.path.basename(script)], timeout=timeout, cwd=pdir, env_extra=extra)
     write_text(os.path.join(pdir, "render.log"),
                f"# {now_stamp()}\n# {os.path.basename(script)}  rc={rc}\n\n{out}")
     if rc != 0:
@@ -997,7 +1004,7 @@ def write_report(cfg, pdir, anon=False, out_dir=None):
              or (lr.get("script_sha256") and (not script or sha256(script) != lr["script_sha256"])))
     if lr.get("png_sha256") and (not os.path.isfile(png) or sha256(png) != lr["png_sha256"]):
         stale = True
-    for name in ("settings.json", "analysis.json", "estimates.csv"):
+    for name in ("settings.json", "analysis.json", "estimates.csv", "studio_analysis.py", "comparisons.csv", "dose_response.R"):
         digest = lr.get("studio", {}).get(name)
         path = Path(pdir) / name
         if digest and (not path.is_file() or sha256(path) != digest):

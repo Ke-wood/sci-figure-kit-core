@@ -28,7 +28,8 @@ def compare(local,disk):
 
 class LiveProject(QObject):
     def __init__(self,host,doc,identity):
-        super().__init__(doc)
+        super().__init__(host)
+        self.closed = False
         self.host,self.doc,self.identity = host,doc,identity
         self.path = doc.folder/NAME
         self.conflict = ""
@@ -45,7 +46,16 @@ class LiveProject(QObject):
         self.queue()
 
     def queue(self,*args):
-        self.delay.start(320)
+        if not self.closed:
+            self.delay.start(320)
+
+    def stop(self):
+        self.closed = True
+        self.delay.stop()
+        self.poll.stop()
+        paths = self.watcher.files()+self.watcher.directories()
+        if paths:
+            self.watcher.removePaths(paths)
 
     def stat(self):
         try:
@@ -75,6 +85,8 @@ class LiveProject(QObject):
         return obj["data"],rev
 
     def check(self,force=False):
+        if self.closed:
+            return
         d = self.doc
         self.delay.stop()
         if QApplication.activeModalWidget() and not force:

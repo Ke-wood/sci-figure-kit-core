@@ -590,6 +590,9 @@ class Studio(QMainWindow):
                         pending.timer.start(3000)
                 event.ignore()
                 return
+        for doc in self.projects.values():
+            if doc.live:
+                doc.live.stop()
         event.accept()
 
 

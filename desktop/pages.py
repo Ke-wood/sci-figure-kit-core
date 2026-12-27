@@ -96,6 +96,10 @@ class Pages(QWidget):
                             ("更改来源…","link"), ("移除当前对象…","remove")]:
             self.actions.addAction(caption, lambda checked=False, key=op: self.manage(key))
         self.sheet_hint = text(layout,"")
+        self.preview_button = QPushButton("粘贴预览   Ctrl+Shift+V")
+        self.preview_button.clicked.connect(lambda:self.table.safe(self.table.preview_paste))
+        layout.addWidget(self.preview_button)
+        self.selection_info = text(layout,"")
         self.path_label = text(layout, "")
         self.related = QComboBox()
         self.related.setMinimumContentsLength(10)
@@ -167,6 +171,7 @@ class Pages(QWidget):
         if obj["kind"] == "table":
             page = Grid(obj)
             page.edited.connect(lambda: self.edit_table(uid))
+            page.itemSelectionChanged.connect(lambda: self.update_selection(page))
         elif obj["kind"] == "adjustment":
             page = Followup()
         elif obj["kind"] == "analysis":
@@ -183,6 +188,10 @@ class Pages(QWidget):
         cols,rows = table.state
         self.book.change(uid, rows=rows,layout=table.kind,headers=cols)
         self.update_branch(uid)
+
+    def update_selection(self,page):
+        if page is self.tabs.currentWidget():
+            self.selection_info.setText("选区速览（含数值标签）\n"+page.summary())
 
     def update_branch(self, uid):
         self.mark()
@@ -227,6 +236,9 @@ class Pages(QWidget):
         self.table = self.pages[chain[0]]
         kind = self.table.kind
         self.sheet_hint.setVisible(len(chain)==1)
+        self.preview_button.setVisible(len(chain)==1)
+        self.selection_info.setVisible(len(chain)==1)
+        self.update_selection(self.table)
         self.sheet_hint.setText(kind + "  ·  " + FORMATS[kind][1]+"\n右键编辑行列或含表头粘贴。")
         self.context.setText("@ " + book.items[uid]["name"])
         self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))

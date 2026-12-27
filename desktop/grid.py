@@ -1,12 +1,85 @@
 import csv
 import io
+import math
+import statistics
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDialogButtonBox, QComboBox, QFormLayout, QInputDialog,
     QLabel, QLineEdit, QMenu, QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView,
+    QCheckBox, QVBoxLayout, QTableWidgetSelectionRange,
 )
-from sheet_formats import FORMATS, WIDE, check_grid, headers, layout
+from sheet_formats import FORMATS, WIDE, check_grid, headers, layout, observations
+
+
+def parse_block(text,delimiter="\t"):
+    if len(text)>16*1024*1024:
+        raise ValueError("剪贴板数据超过 16 MiB")
+    block = []
+    for row in csv.reader(io.StringIO(text.lstrip("\ufeff")),delimiter=delimiter,strict=True):
+        if len(row)>64 or len(block)>=5001:
+            raise ValueError("最多 5000 行数据、64 列")
+        block.append(row)
+    return block
+
+
+class PastePreview(QDialog):
+    def __init__(self, grid, text):
+        super().__init__(grid)
+        self.resize(650,440)
+        self.setWindowTitle("粘贴预览")
+        self.grid, self.text = grid,text
+        body = QVBoxLayout(self)
+        self.separator = QComboBox()
+        self.separator.addItems(["Tab · Excel / WPS","Comma · CSV","Semicolon"])
+        if "\t" not in text and "," in text:
+            self.separator.setCurrentIndex(1)
+        body.addWidget(self.separator)
+        self.replace = QCheckBox("首行为列名，替换整个表（可撤销）")
+        body.addWidget(self.replace)
+        self.view = QTableWidget()
+        self.view.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        body.addWidget(self.view)
+        self.note = QLabel()
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setWordWrap(True)
+        body.addWidget(self.note)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
+        self.ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.ok.setText("应用粘贴")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        body.addWidget(buttons)
+        self.replace.toggled.connect(self.refresh)
+        self.separator.currentIndexChanged.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        self.ok.setEnabled(False)
+        self.view.clear()
+        self.view.setRowCount(0)
+        try:
+            block = parse_block(self.text,["\t",",",";"][self.separator.currentIndex()])
+            self.candidate = self.grid.pasted(block,self.replace.isChecked())
+            cols,rows = self.candidate
+            check_grid(dict(layout=self.grid.kind,headers=cols,rows=rows))
+            start = 0 if self.replace.isChecked() else max(self.grid.currentRow(),0)
+            preview = rows[start:start+20]
+            self.view.setColumnCount(len(cols))
+            self.view.setHorizontalHeaderLabels(cols)
+            self.view.setRowCount(len(preview))
+            self.view.setVerticalHeaderLabels([str(start+i+1) for i in range(len(preview))])
+            for i,row in enumerate(preview):
+                for j,value in enumerate(row):
+                    self.view.setItem(i,j,QTableWidgetItem(value))
+            self.note.setText(f"应用后共 {len(rows)} 行 × {len(cols)} 列，预览从第 {start+1} 行起最多 20 行。")
+            self.ok.setEnabled(True)
+            try:
+                observations(dict(layout=self.grid.kind,headers=cols,rows=rows))
+            except ValueError as exc:
+                self.note.setText(self.note.text()+"\n可继续录入，分析前需检查："+str(exc))
+        except (ValueError,csv.Error) as exc:
+            self.note.setText(str(exc))
 
 
 class NewSheet(QDialog):
@@ -103,18 +176,23 @@ class Grid(QTableWidget):
             self.safe(lambda: self.commit(new,rows))
 
     def paste_text(self,text,with_header=False):
-        block = list(csv.reader(io.StringIO(text),delimiter="\t",strict=True))
+        if text:
+            self.commit(*self.pasted(parse_block(text),with_header))
+
+    def pasted(self,block,with_header):
         if not block:
-            return
+            raise ValueError("剪贴板没有数据")
         cols,rows = self.state
         if with_header:
-            cols = [v.strip() for v in block.pop(0)]
+            cols = [v.strip() for v in block[0]]
+            block = block[1:]
             if not block or any(len(r)!=len(cols) for r in block):
                 raise ValueError("需要表头及等宽数据行")
-            self.commit(cols,block)
-            return
+            return cols,block
         i,j = max(0,self.currentRow()),max(0,self.currentColumn())
         width = max(map(len,block))
+        if not width or any(r and len(r)!=width for r in block):
+            raise ValueError("粘贴区域各行列数不一致，请检查分隔符")
         ncol = max(len(cols),j+width)
         if ncol>64 or (self.kind not in WIDE and ncol>2) or i+len(block)>5000:
             raise ValueError("超出当前表格允许的行列数")
@@ -123,7 +201,52 @@ class Grid(QTableWidget):
         new.extend([[""]*ncol for _ in range(i+len(block)-len(rows))])
         for k,row in enumerate(block,i):
             new[k][j:j+width] = row+[""]*(width-len(row))
+        return cols,new
+
+    def preview_paste(self):
+        dlg = PastePreview(self,QApplication.clipboard().text())
+        if dlg.exec() and dlg.ok.isEnabled():
+            self.commit(*dlg.candidate)
+        dlg.deleteLater()
+
+    def fill(self,direction):
+        selected = self.selectedRanges()
+        if not selected:
+            return
+        r = selected[0]
+        cols,rows = self.state
+        new = rows.copy()
+        for i in range(r.topRow(),r.bottomRow()+1):
+            new[i] = rows[i].copy()
+            for j in range(r.leftColumn(),r.rightColumn()+1):
+                new[i][j] = rows[r.topRow()][j] if direction=="down" else rows[i][r.leftColumn()]
         self.commit(cols,new)
+        self.setRangeSelected(r,True)
+
+    def summary(self):
+        selected = self.selectedRanges()
+        if not selected:
+            return ""
+        r = selected[0]
+        cols,rows = self.state
+        count = r.rowCount()*r.columnCount()
+        if count>10000:
+            return f"已选 {count} 格"
+        values = []
+        for row in rows[r.topRow():r.bottomRow()+1]:
+            for v in row[r.leftColumn():r.rightColumn()+1]:
+                try:
+                    number = float(v)
+                    if math.isfinite(number) and abs(number)<=1e100:
+                        values.append(number)
+                except ValueError:
+                    pass
+        detail = f"已选 {count} 格 · 数值 {len(values)}"
+        if values:
+            detail += f"\nMean  {statistics.mean(values):.6g}"
+        if len(values)>1:
+            detail += f"    SD  {statistics.stdev(values):.6g}"
+        return detail
 
     @staticmethod
     def extend(cols,size):
@@ -158,19 +281,26 @@ class Grid(QTableWidget):
 
     def resize_grid(self,op):
         cols,rows = self.state
-        i,j = self.currentRow(),self.currentColumn()
+        selected = self.selectedRanges()
+        r = selected[0] if selected else QTableWidgetSelectionRange(0,0,0,0)
+        i,j = r.topRow(),r.leftColumn()
         if op == "insert":
-            self.commit(cols,rows[:i]+[[""]*len(cols)]+rows[i:])
+            self.commit(cols,rows[:i]+[[""]*len(cols) for _ in range(r.rowCount())]+rows[i:])
         elif op == "append":
             self.commit(cols,rows+[[""]*len(cols)])
         elif op == "drop":
-            self.commit(cols,rows[:i]+rows[i+1:])
+            self.commit(cols,rows[:i]+rows[r.bottomRow()+1:])
         elif op == "add":
             self.commit(self.extend(cols,len(cols)+1),[r+[""] for r in rows])
-        elif op == "remove":
+        elif op in ("remove","insert_col"):
             if j==0 and self.kind in ("Grouped","Matrix"):
                 raise ValueError("请保留首列标签")
-            self.commit(cols[:j]+cols[j+1:],[r[:j]+r[j+1:] for r in rows])
+            if op=="remove":
+                k = r.rightColumn()+1
+                self.commit(cols[:j]+cols[k:],[row[:j]+row[k:] for row in rows])
+            else:
+                extra = self.extend(cols,len(cols)+r.columnCount())[len(cols):]
+                self.commit(cols[:j]+extra+cols[j:],[row[:j]+[""]*len(extra)+row[j:] for row in rows])
 
     def paste_all(self):
         if any(v for row in self.state[1] for v in row):
@@ -191,16 +321,34 @@ class Grid(QTableWidget):
         for label, fn in [("撤销  Ctrl+Z", self.step),("重做  Ctrl+Y",lambda:self.step(True)),
                           ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",lambda:self.paste_text(QApplication.clipboard().text())),
                           ("含表头粘贴并替换整表",self.paste_all),("清空选区",lambda:self.selection(True)),
-                          ("插入行",lambda:self.resize_grid("insert")),("追加行",lambda:self.resize_grid("append")),
-                          ("移除当前行",lambda:self.resize_grid("drop"))]:
+                          ("粘贴预览  Ctrl+Shift+V",self.preview_paste),
+                          ("向下填充  Ctrl+D",lambda:self.fill("down")),
+                          ("向右填充  Ctrl+R",lambda:self.fill("right")),
+                          ("按选区插入行",lambda:self.resize_grid("insert")),("追加行",lambda:self.resize_grid("append")),
+                          ("移除选中行",lambda:self.resize_grid("drop"))]:
             menu.addAction(label, lambda checked=False,f=fn:self.safe(f))
         if self.kind in WIDE:
             menu.addAction("追加列",lambda:self.safe(lambda:self.resize_grid("add")))
-            menu.addAction("移除当前列",lambda:self.safe(lambda:self.resize_grid("remove")))
+            menu.addAction("按选区插入列",lambda:self.safe(lambda:self.resize_grid("insert_col")))
+            menu.addAction("移除选中列",lambda:self.safe(lambda:self.resize_grid("remove")))
         menu.exec(self.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
     def keyPressEvent(self,event):
+        ctrl = Qt.KeyboardModifier.ControlModifier
+        shift = Qt.KeyboardModifier.ShiftModifier
+        if event.modifiers()==ctrl and event.key() in (Qt.Key.Key_D,Qt.Key.Key_R):
+            self.fill("down" if event.key()==Qt.Key.Key_D else "right")
+            return
+        if event.modifiers()==(ctrl|shift) and event.key()==Qt.Key.Key_V:
+            self.safe(self.preview_paste)
+            return
+        if event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter) and event.modifiers() in (Qt.KeyboardModifier.NoModifier,shift):
+            i = self.currentRow()+(-1 if event.modifiers()==shift else 1)
+            if i==self.rowCount() and i<5000:
+                self.resize_grid("append")
+            self.setCurrentCell(max(0,min(self.rowCount()-1,i)),self.currentColumn())
+            return
         key = QKeySequence.StandardKey
         for shortcut,fn in [(key.Undo,self.step),(key.Redo,lambda:self.step(True)),
                             (key.Copy,self.selection),(key.Paste,lambda:self.paste_text(QApplication.clipboard().text())),

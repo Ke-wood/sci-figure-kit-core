@@ -4,7 +4,7 @@ from pathlib import Path
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
 from studio import QApplication, Studio
-from grid import Grid, NewSheet
+from grid import Grid, NewSheet, PastePreview, QTableWidgetSelectionRange
 from projects import write_project,read_project
 from linked import Book
 
@@ -58,3 +58,36 @@ class Editing(unittest.TestCase):
             self.assertFalse(doc.plot.problem)
             dlg = NewSheet(doc.tabs,"Data 2")
             self.assertEqual(dlg.kind.currentText(),"Column")
+
+    def test_preview(self):
+        grid=Grid(dict(layout="Column",headers=["A","B"],rows=[["1","2"]]))
+        before=grid.state
+        preview=PastePreview(grid,'"A,1",B,C\n2,3,4\n5,6,7')
+        preview.replace.setChecked(True)
+        self.assertTrue(preview.ok.isEnabled())
+        self.assertEqual(preview.candidate[0],["A,1","B","C"])
+        preview.reject()
+        self.assertEqual(grid.state,before)
+        invalid=PastePreview(grid,"A,A\n1,2")
+        invalid.replace.setChecked(True)
+        self.assertFalse(invalid.ok.isEnabled())
+        with self.assertRaises(ValueError):
+            grid.paste_text("1\t2\n3")
+        self.assertEqual(grid.state,before)
+
+    def test_rectangle(self):
+        grid=Grid(dict(layout="Column",headers=list("ABCD"),rows=[list("1234") for _ in range(4)]))
+        before=grid.state
+        for op,size in [("drop",(2,4)),("remove",(4,2)),("insert",(6,4)),("insert_col",(4,6))]:
+            grid.clearSelection()
+            grid.setRangeSelected(QTableWidgetSelectionRange(1,1,2,2),True)
+            self.assertIn("Mean  2.5",grid.summary())
+            grid.resize_grid(op)
+            self.assertEqual((grid.rowCount(),grid.columnCount()),size)
+            grid.step()
+            self.assertEqual(grid.state,before)
+        grid.setCurrentCell(3,1)
+        QTest.keyClick(grid,Qt.Key.Key_Return)
+        self.assertEqual((grid.currentRow(),grid.currentColumn()),(4,1))
+        QTest.keyClick(grid,Qt.Key.Key_Return,Qt.KeyboardModifier.ShiftModifier)
+        self.assertEqual(grid.currentRow(),3)

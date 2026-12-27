@@ -1,0 +1,193 @@
+"""Separate desktop dialogs. Scientific state is read-only, with local P2 visibility."""
+import json
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QVBoxLayout,
+)
+
+CORE = Path(__file__).resolve().parents[1]
+MODS = CORE.parent / "mods" / "mods"
+if not MODS.is_dir():
+    MODS = CORE / "mods"
+
+
+def vendor_file():
+    root = Path(os.environ.get("SCI_FIG_ROOT") or
+                ("D:/app" if os.name == "nt" else Path.home()/".sci-fig"))
+    for cfg in (os.getenv("SCI_FIG_ENVS"), CORE/"envs.json", root/"envs/envs.json"):
+        if cfg and Path(cfg).is_file():
+            config = json.loads(Path(cfg).read_text("utf8"))
+            if not isinstance(config, dict) or not isinstance(config.get("mods_vendor", ""), str):
+                raise ValueError("环境配置无效")
+            if config.get("mods_vendor"):
+                return Path(config["mods_vendor"].replace("{root}", str(root))) / "_state.json"
+            break
+    return root/"envs/_mods/_state.json"
+
+
+def inventory(root, state):
+    rows = []
+    installed = None
+    if state.is_file():
+        installed = json.loads(state.read_text("utf8"))["mods"]
+        if not isinstance(installed, dict):
+            raise ValueError("Mod 状态格式无效")
+    for path in sorted(root.glob("*/mod.json")):
+        if path.parent.name.startswith("_"):
+            continue
+        spec = json.loads(path.read_text("utf8"))
+        mid = spec["id"]
+        if mid != path.parent.name:
+            raise ValueError(f"目录与 Mod ID 不符 {mid}")
+        info = (installed or {}).get(mid, {})
+        phase = info.get("phase", {})
+        loaded = bool(phase.get("activated") or phase.get("fetched"))
+        enabled = str(info.get("enabled", True)).strip().lower() not in ("false","0","no","off")
+        status = ("状态未知" if installed is None else "未装载" if not loaded
+                  else "后端禁用" if not enabled else "已装载")
+        rows.append((mid, status, str(spec.get("env") or "通用"), spec.get("summary", "")))
+    return rows
+
+
+def message(layout, text):
+    label = QLabel(text)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    layout.addWidget(label)
+    return label
+
+
+class Settings(QDialog):
+    def __init__(self, host):
+        super().__init__(host)
+        self.setWindowTitle("设置 · Figure Studio")
+        self.resize(500, 370)
+        box = QVBoxLayout(self)
+        form = QFormLayout()
+        box.addLayout(form)
+        self.visibility = []
+        for action in host.visibility:
+            check = QCheckBox(action.text())
+            check.setChecked(action.isChecked())
+            self.visibility.append(check)
+            form.addRow("可见面板" if len(self.visibility) == 1 else "", check)
+        self.size = QComboBox()
+        self.size.addItems(["9","10","11","12","14"])
+        self.size.setCurrentText(str(host.options.value("font", "10")))
+        form.addRow("界面字号 (pt)", self.size)
+        self.error = QComboBox()
+        self.error.addItems(["SD", "SEM"])
+        self.error.setCurrentText(host.options.value("error","SD"))
+        form.addRow("新数据表默认误差", self.error)
+        self.cli = QComboBox()
+        self.cli.addItems(["codex", "claude"])
+        self.cli.setCurrentText(host.options.value("cli","codex"))
+        form.addRow("首选 AI CLI", self.cli)
+        message(box,"默认误差仅用于新表。已打开项目保留原误差定义。AI 当前仅提供本地草稿。")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
+                                   QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存设置")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        box.addWidget(buttons)
+
+    def accept(self):
+        host = self.parent()
+        for name, field in (("font",self.size), ("error",self.error), ("cli",self.cli)):
+            host.options.setValue(name, field.currentText())
+        for i, check in enumerate(self.visibility):
+            host.options.setValue(f"visible{i}", check.isChecked())
+        host.options.sync()
+        if host.options.status() != QSettings.Status.NoError:
+            QMessageBox.warning(self, "未保存", "请检查设置目录写入权限")
+            return
+        host.configure()
+        super().accept()
+
+
+class PluginCenter(QDialog):
+    def __init__(self, host):
+        super().__init__(host)
+        self.setWindowTitle("Plugin 管理中心")
+        self.resize(490, 310)
+        box = QVBoxLayout(self)
+        message(box, "桌面插件    /    控制工作台面板和命令")
+        for key, spec in host.registry.items():
+            row = QHBoxLayout()
+            box.addLayout(row)
+            check = QCheckBox(spec["title"])
+            action = host.toggles[key]
+            check.setChecked(action.isChecked())
+            check.clicked.connect(action.trigger)
+            action.toggled.connect(check.setChecked)
+            row.addWidget(check)
+            button = QPushButton(spec["command"])
+            button.setEnabled(action.isChecked())
+            action.toggled.connect(button.setEnabled)
+            button.clicked.connect(host.commands[key].trigger)
+            button.clicked.connect(self.accept)
+            row.addWidget(button)
+            message(box, f"{key}    ·    {spec['api']}    ·    {', '.join(spec['fields'])}")
+        for issue in host.plugin_issues:
+            message(box,issue)
+        box.addStretch()
+        message(box, "勾选后立即生效。关闭插件会移除其面板和命令，项目数据保留。")
+
+
+class ModCenter(QDialog):
+    def __init__(self, host, root=MODS, state=None):
+        super().__init__(host)
+        self.setWindowTitle("Mod 管理中心")
+        self.resize(660, 530)
+        box = QVBoxLayout(self)
+        self.settings = host.mod_options
+        self.count = message(box, "")
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索科研 Mod、环境或用途")
+        box.addWidget(self.search)
+        self.listing = QListWidget()
+        box.addWidget(self.listing)
+        self.detail = message(box, "")
+        self.local = QCheckBox("在 P2 的 AI 草稿中允许引用")
+        box.addWidget(self.local)
+        message(box, "仅影响 P2 引用列表。装载状态来自后端记录，不代表已经通过运行验证。")
+        self.listing.currentRowChanged.connect(self.select)
+        self.search.textChanged.connect(self.filter)
+        self.local.clicked.connect(self.update_local)
+        self.rows = []
+        try:
+            state = state or vendor_file()
+            self.rows = inventory(root, state)
+            message(box, str(state))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            message(box, f"无法读取科研 Mod 记录 · {exc}")
+        self.filter()
+
+    def filter(self):
+        self.listing.clear()
+        query = self.search.text().casefold()
+        self.filtered = [r for r in self.rows if query in " ".join(r).casefold()]
+        for mid, status, env, _ in self.filtered:
+            self.listing.addItem(f"{mid}     ·     {env}     ·     {status}")
+        self.count.setText(f"科研 Mod    /    {len(self.filtered)} 匹配    ·    共 {len(self.rows)} 份清单")
+        self.listing.setCurrentRow(0 if self.filtered else -1)
+        self.select(self.listing.currentRow())
+
+    def select(self, index):
+        mid, status, _, summary = self.filtered[index] if index >= 0 else ("","","","")
+        self.detail.setText(summary)
+        self.local.setEnabled(status == "已装载")
+        self.local.setChecked(status == "已装载" and self.settings.value(mid,True,type=bool))
+
+    def update_local(self, on):
+        mid = self.filtered[self.listing.currentRow()][0]
+        self.settings.setValue(mid, on)
+        self.settings.sync()
+        if self.settings.status() != QSettings.Status.NoError:
+            QMessageBox.warning(self, "未保存", "请检查 Mod 偏好目录权限")
+        self.parent().set_mods(self.rows)

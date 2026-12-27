@@ -3,7 +3,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QStandardPaths
+from PySide6.QtCore import Qt, QStandardPaths, QSettings
+from centers import Settings, PluginCenter, ModCenter, MODS, inventory, vendor_file
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QHeaderView, QLabel, QMainWindow,
     QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTableWidget,
@@ -94,6 +95,9 @@ class Project(QWidget):
         self.context = note(layout, "")
         self.draft = QPlainTextEdit()
         self.draft.setPlaceholderText("记录想对当前项目做的修改…")
+        self.references = QComboBox()
+        self.references.activated.connect(self.insert_mod)
+        layout.addWidget(self.references)
         layout.addWidget(self.draft)
         note(layout, "未连接模型，不发送数据。\n切换项目会保留各自草稿。")
         self.side.addTab(ai, "AI 助手")
@@ -104,6 +108,11 @@ class Project(QWidget):
         self.draft.textChanged.connect(self.mark)
         self.tabs.currentChanged.connect(self.refresh)
         self.refresh()
+
+    def insert_mod(self, index):
+        if index > 0:
+            self.draft.insertPlainText("@mod/" + self.references.itemText(index) + " ")
+            self.references.setCurrentIndex(0)
 
     def mark(self):
         self.dirty = True
@@ -150,6 +159,10 @@ class Studio(QMainWindow):
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppLocalDataLocation))
         self.registry, issues = discover(Path(__file__).parent / "plugins")
+        self.plugin_issues = issues + ([self.prefs.error] if self.prefs.error else [])
+        directory = self.prefs.path.parent
+        self.options = QSettings(str(directory/"studio.ini"), QSettings.Format.IniFormat)
+        self.mod_options = QSettings(str(directory/"mod-references.ini"), QSettings.Format.IniFormat)
         bar = QToolBar()
         bar.setMovable(False)
         self.addToolBar(bar)
@@ -181,6 +194,8 @@ class Studio(QMainWindow):
                 item = QTreeWidgetItem(group, [title])
                 item.setData(0, Qt.ItemDataRole.UserRole, key)
                 doc = Project(key, 5*len(self.projects), backend)
+                doc.error.setCurrentText(self.options.value("error","SD"))
+                doc.dirty = False
                 doc.tabs.currentChanged.connect(self.select_nav)
                 self.projects[key] = doc
         self.workspace.expandAll()
@@ -202,8 +217,10 @@ class Studio(QMainWindow):
         button.setMenu(self.menu)
         bar.addWidget(button)
         self.commands = {}
+        self.toggles = {}
         for key, spec in self.registry.items():
             toggle = self.menu.addAction(spec["title"])
+            self.toggles[key] = toggle
             toggle.setCheckable(True)
             toggle.setChecked(key in self.prefs.enabled)
             toggle.triggered.connect(lambda on, k=key, a=toggle: self.toggle(k,on,a))
@@ -214,8 +231,37 @@ class Studio(QMainWindow):
         for issue in issues + ([self.prefs.error] if self.prefs.error else []):
             self.menu.addAction(issue).setEnabled(False)
         bar.addSeparator()
+        for label, dialog in [("Plugin 中心",PluginCenter), ("Mod 中心",ModCenter), ("设置",Settings)]:
+            bar.addAction(label, lambda checked=False, cls=dialog: self.dialog(cls))
         bar.addAction("AI 助手", self.show_ai)
+        self.configure()
+        try:
+            self.set_mods(inventory(MODS, vendor_file()))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.set_mods([])
         self.statusBar().addPermanentWidget(QLabel(" 合成数据   ·   仅本次会话   ·   离线预览   "))
+
+    def dialog(self, cls):
+        window = cls(self)
+        window.exec()
+        window.deleteLater()
+
+    def configure(self):
+        size = str(self.options.value("font","10"))
+        if size in ("9","10","11","12","14"):
+            self.setStyleSheet(STYLE.replace("10pt",size+"pt"))
+        for i, action in enumerate(self.visibility):
+            action.setChecked(self.options.value(f"visible{i}",True,type=bool))
+        for doc in self.projects.values():
+            doc.backend.setCurrentIndex(int(self.options.value("cli","codex") == "claude"))
+
+    def set_mods(self, rows):
+        self.mod_rows = rows
+        names = [mid for mid, status, _, _ in rows
+                 if status == "已装载" and self.mod_options.value(mid, True, type=bool)]
+        for doc in self.projects.values():
+            doc.references.clear()
+            doc.references.addItems(["引用科研 Mod…", *names])
 
     def tree(self, name, heading):
         box = panel(name)

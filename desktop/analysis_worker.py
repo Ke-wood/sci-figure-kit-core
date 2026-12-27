@@ -10,12 +10,10 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"scripts"))
 sys.path.insert(0,str(HERE))
-from methods import validate_plan, COMPARE, MATCHED, RANK, METHODS
+from methods import validate_plan, COMPARE, MATCHED, RANK, METHODS, TEMPLATES
 
 
 def execute(request):
-    from studio_analysis import analyse
-    from studio_chart import draw
     plan = request["plan"]
     validate_plan(plan)
     method = plan["method"]
@@ -26,6 +24,12 @@ def execute(request):
         writer = csv.writer(fh)
         writer.writerow(request["columns"])
         writer.writerows(request["rows"])
+    if method in TEMPLATES:
+        from mod_analysis import execute_template
+        execute_template(request)
+        return
+    from studio_analysis import analyse
+    from studio_chart import draw
     if method=="dose":
         from run_r import child_env
         import mod

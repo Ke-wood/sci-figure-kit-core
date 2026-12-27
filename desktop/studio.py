@@ -168,6 +168,7 @@ class Studio(QMainWindow):
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
+        bar.addAction("Graph",lambda:self.active.graph())
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)

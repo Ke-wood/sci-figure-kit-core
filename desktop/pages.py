@@ -112,6 +112,12 @@ class Pages(QWidget):
         self.rerun = QPushButton("修改参数 / 重新运行")
         self.rerun.clicked.connect(lambda: self.analyze(self.analysis))
         layout.addWidget(self.rerun)
+        self.export_graph = QPushButton("导出图形和统计结果…")
+        self.export_graph.clicked.connect(lambda: self.results.save())
+        layout.addWidget(self.export_graph)
+        self.save_figure = QPushButton("仅导出图形 · PDF / SVG / PNG")
+        self.save_figure.clicked.connect(lambda: self.results.save_figure())
+        layout.addWidget(self.save_figure)
         self.adjust_button = QPushButton("＋ 下游多重校正与区间图")
         self.adjust_button.clicked.connect(lambda:self.manage("adjustment"))
         layout.addWidget(self.adjust_button)
@@ -281,6 +287,10 @@ class Pages(QWidget):
             with QSignalBlocker(self.correct):
                 self.correct.setCurrentText(book.items[uid]["correction"])
         self.rerun.setVisible(bool(advanced))
+        self.export_graph.setVisible(bool(advanced and book.items[uid]["kind"]=="graph"))
+        self.export_graph.setEnabled(bool(advanced and self.results.snapshot))
+        self.save_figure.setVisible(bool(advanced and book.items[uid]["kind"]=="graph"))
+        self.save_figure.setEnabled(self.export_graph.isEnabled())
         if advanced:
             self.rerun.setEnabled(self.results.job is None)
         for field in (self.error,self.method_label,self.method_note):
@@ -332,20 +342,58 @@ class Pages(QWidget):
             self.redraw(self.book.affected(uid))
             self.refresh()
 
-    def analyze(self,uid=None,preset=None):
+    def linked_graph(self,analysis):
+        for child in self.book.children(analysis):
+            if self.book.items[child]["kind"]=="graph":
+                return child
+        base = self.book.items[analysis]["name"][:60]+" · Graph"
+        used = {v["name"].casefold() for v in self.book.items.values()}
+        name = base
+        i = 1
+        while name.casefold() in used:
+            i += 1
+            name = f"{base} {i}"
+        graph = self.book.create("graph",name,analysis)
+        self.make_page(graph)
+        self.mark()
+        return graph
+
+    def graph(self):
+        chain = self.book.lineage(self.current)
+        if len(chain)==1:
+            kind = self.table.kind
+            preset = {"Column":"games","Long":"games","Pairs":"pair_py",
+                      "Intervals":"intervals","XY":"fit","Grouped":"factorial"}.get(kind,"describe")
+            return self.analyze(preset=preset,graph=True)
+        if self.book.items[self.current]["kind"]=="graph":
+            if "plan" in self.book.items[chain[1]]:
+                return self.analyze(chain[1])
+            return self.manage("graph")
+        uid = self.linked_graph(chain[1])
+        self.redraw([uid])
+        self.tabs.setCurrentWidget(self.pages[uid])
+        self.structure.emit()
+
+    def analyze(self,uid=None,preset=None,graph=False):
         dialog = Analyze(self,uid)
         if preset:
             dialog.method.setCurrentIndex(dialog.method.findData(preset))
+        if graph:
+            dialog.setWindowTitle("Graph · 创建关联图形")
+            dialog.make_graph.setChecked(True)
+            dialog.make_graph.setEnabled(False)
+            dialog.run.setText("运行并打开图形")
         if dialog.exec():
             target = dialog.target
             obj = self.book.items[target]
             if target not in self.pages:
                 self.make_page(target)
             page = self.pages[target]
+            selected = self.linked_graph(target) if (graph or (not uid and dialog.make_graph.isChecked())) else target
             self.tabs.setTabText(self.tabs.indexOf(page),obj["name"].replace("&","&&"))
             self.redraw(self.book.affected(target))
             with QSignalBlocker(self.tabs):
-                self.tabs.setCurrentWidget(page)
+                self.tabs.setCurrentWidget(self.pages[selected])
             self.mark()
             self.refresh()
             self.structure.emit()

@@ -23,7 +23,7 @@ class Workflow(unittest.TestCase):
     def test_choices(self):
         d = Analyze(self.doc)
         self.assertEqual([d.method.itemData(i) for i in range(d.method.count())],
-                         ["describe","welch","oneway","welch_anova","kruskal"])
+                         ["describe","welch","oneway","welch_anova","kruskal","games","tukey"])
         d.method.setCurrentIndex(1)
         with patch.object(QMessageBox,"warning") as warn:
             d.accept()
@@ -31,7 +31,9 @@ class Workflow(unittest.TestCase):
         self.assertFalse(d.result())
 
     def test_template_first_and_reopen(self):
-        for kind,methods in [("Column",["describe","welch","oneway","paired","welch_anova","kruskal","wilcoxon","friedman"]),
+        for kind,methods in [("Column",["describe","welch","oneway","paired","welch_anova","kruskal","wilcoxon","friedman",
+                                        "games","tukey","pair_py","pair_r"]),
+                             ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
                              ("Grouped",["describe","factorial"]),("Matrix",["describe"]),
                              ("XY",["fit","dose"])]:
             dest = self.folder/kind

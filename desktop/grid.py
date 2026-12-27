@@ -194,7 +194,7 @@ class Grid(QTableWidget):
         if not width or any(r and len(r)!=width for r in block):
             raise ValueError("粘贴区域各行列数不一致，请检查分隔符")
         ncol = max(len(cols),j+width)
-        if ncol>64 or (self.kind not in WIDE and ncol>2) or i+len(block)>5000:
+        if ncol>64 or (self.kind not in WIDE and ncol>len(cols)) or i+len(block)>5000:
             raise ValueError("超出当前表格允许的行列数")
         cols = self.extend(cols,ncol)
         new = [r+[""]*(ncol-len(r)) for r in rows]

@@ -7,6 +7,8 @@ FORMATS = {
     "Grouped": (["Factor A","Control","Treatment"], "首列为因素 A，其余列名为因素 B 的水平。重复填写 A 水平表示该行的各格各有一次观测。"),
     "XY": (["X","Y"], "每行一对 X、Y 数值。相同 X 可有多次观测。"),
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一行标签。其余各列为变量，支持逐列描述统计。"),
+    "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
+    "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
 }
 WIDE = {"Column","Grouped","Matrix"}
 
@@ -25,7 +27,7 @@ def check_grid(table):
         raise ValueError("表格类型无效")
     cols, rows = headers(table), table["rows"]
     if (not isinstance(cols,list) or not 2 <= len(cols) <= 64 or
-            (kind not in WIDE and len(cols) != 2) or
+            (kind not in WIDE and len(cols) != len(FORMATS[kind][0])) or
             any(not isinstance(c,str) or not c.strip() or c != c.strip() or
                 not c.isprintable() or len(c)>100 for c in cols) or
             len({c.casefold() for c in cols}) != len(cols)):
@@ -40,12 +42,31 @@ def check_grid(table):
 def observations(table, paired=False):
     check_grid(table)
     kind, cols = layout(table), headers(table)
-    if paired and kind != "Column":
+    if kind == "Intervals" and [v.casefold() for v in cols]!=FORMATS[kind][0]:
+        raise ValueError("区间表列名和顺序须为 label, estimate, low, high, interval")
+    if paired and kind not in ("Column","Pairs"):
         raise ValueError("按行配对仅适用于 Column 表")
     result, seen = [], set()
     for i, row in enumerate(table["rows"],1):
         cells = [v.strip() for v in row]
         if not any(cells):
+            continue
+        if kind in ("Pairs","Intervals"):
+            if not all(cells) or cells[0] in seen:
+                raise ValueError(f"第 {i} 行不完整或标签重复")
+            seen.add(cells[0])
+            try:
+                values = list(map(float,cells[1:3 if kind=="Pairs" else 4]))
+                if kind=="Pairs" and not all(map(math.isfinite,values)):
+                    raise ValueError
+                if kind=="Intervals":
+                    point,lo,hi = values
+                    if (not lo <= point <= hi or not math.isfinite(lo) or
+                            not math.isfinite(hi) and not cells[4].startswith("Conditional OR,")):
+                        raise ValueError
+            except ValueError:
+                raise ValueError(f"第 {i} 行数值或区间顺序无效") from None
+            result.append(cells)
             continue
         if kind != "Column" and (not cells[0] or not any(cells[1:])):
             raise ValueError(f"第 {i} 行不完整")
@@ -76,8 +97,8 @@ def observations(table, paired=False):
 
 
 def descriptive(table):
-    if layout(table) == "XY":
-        raise ValueError("XY 表请通过 Analyze 选择数值模型")
+    if layout(table) in ("XY","Pairs","Intervals"):
+        raise ValueError("当前表请通过 Analyze 选择相应方法")
     rows = observations(table)
     if layout(table) == "Grouped":
         import json

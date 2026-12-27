@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,QPushButton,QTabWidget,QVBoxLayout,QWidget,QFileDialog,
     QTableWidget,QTableWidgetItem,QApplication,
 )
-from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK
+from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -66,6 +66,8 @@ class Analyze(QDialog):
         form.addRow(self.confirm)
         self.name = QLineEdit()
         form.addRow("结果名称",self.name)
+        self.make_graph = QCheckBox("同时创建关联图形")
+        form.addRow(self.make_graph)
         self.run = QPushButton("运行分析")
         form.addRow(self.run)
         self.run.clicked.connect(self.accept)
@@ -99,15 +101,19 @@ class Analyze(QDialog):
             return
         basic = key=="describe"
         self.notes.setText(METHODS[key][2])
+        self.make_graph.setChecked(not self.make_graph.isEnabled() or key in TEMPLATES)
+        self.make_graph.setVisible(not self.uid)
         self.error.clear()
         self.error.addItems(["SD","SEM","IQR"] if basic else ["IQR"] if key in RANK else
-                            ["95% CI"] if key in ("fit","dose") else ["SD","SEM","95% CI"])
+                            ["Source bounds"] if key=="intervals" else
+                            ["95% CI"] if key in ("fit","dose")+TEMPLATES else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
         self.annotation.setCurrentIndex(0)
-        self.unit.setEnabled(not basic)
+        self.unit.setEnabled(not basic and key!="intervals")
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
-        self.confirm.setText("确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
+        self.confirm.setText("确认各行采用相同量纲和区间定义" if key=="intervals" else
+                             "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
         if not self.uid:
             base = self.method.currentText()
@@ -127,9 +133,10 @@ class Analyze(QDialog):
                 descriptive(table)
                 self.target = self.book.create("analysis",self.name.text(),src,error)
             else:
-                if not self.unit.text().strip() or not self.confirm.isChecked():
+                unit = "原表区间" if key=="intervals" else self.unit.text().strip()
+                if not unit or not self.confirm.isChecked():
                     raise ValueError("请填写实验单位并确认设计")
-                plan = dict(method=key,unit=self.unit.text().strip(),annotation=self.annotation.currentData(),
+                plan = dict(method=key,unit=unit,annotation=self.annotation.currentData(),
                             interval=error)
                 prepare_input(table,plan)
                 if not python_path().is_file():
@@ -254,7 +261,7 @@ class Report(QWidget):
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
                 shown = str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric"):
+                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):
@@ -295,7 +302,9 @@ class Report(QWidget):
                     self.add_table(title,[list(rows[0])]+[list(r.values()) for r in rows])
             if "slope" in record:
                 self.add_table("Regression",[["Metric","Estimate"]]+[[k,v] for k,v in record.items()])
-        for filename,title in [("comparisons","Comparisons"),("estimates","Estimates")]:
+        comparison_title = ("Post hoc" if plan["method"] in GROUP_EFFECTS else
+                            "Paired differences" if plan["method"] in PAIR_EFFECTS else "Comparisons")
+        for filename,title in [("estimates","Estimates"),("comparisons",comparison_title)]:
             with (root/(filename+".csv")).open(encoding="utf-8-sig",newline="") as f:
                 self.add_table(title,list(csv.reader(f)))
         details = QPlainTextEdit()
@@ -305,6 +314,27 @@ class Report(QWidget):
         self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
             ("\n双侧比较 · p_holm 已校正，差值 95% CI 未校正。" if audit["comparison"] else
              "\n"+METHODS[plan["method"]][2])+("\n"+audit["caution"] if audit.get("caution") else ""))
+
+    def save_figure(self):
+        if not self.tmp or not self.snapshot:
+            return
+        filename,selected = QFileDialog.getSaveFileName(
+            self,"导出原始尺寸图形","figure","PDF (*.pdf);;SVG (*.svg);;PNG (*.png)")
+        if not filename:
+            return
+        path = Path(filename)
+        if not path.suffix:
+            path = path.with_suffix("."+selected.split()[0].lower())
+        ext = path.suffix.lower()
+        if ext not in (".pdf",".svg",".png"):
+            QMessageBox.warning(self,"无法导出","请使用 PDF、SVG 或 PNG 扩展名")
+            return
+        try:
+            content = (Path(self.tmp.name)/("out"+ext)).read_bytes()
+            with path.open("xb") as stream:
+                stream.write(content)
+        except OSError as exc:
+            QMessageBox.warning(self,"请另选新文件名",str(exc))
 
     def save(self):
         filename,_ = QFileDialog.getSaveFileName(self,"保存结果包","results.zip","ZIP (*.zip)")

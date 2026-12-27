@@ -1,0 +1,115 @@
+"""Adapter for fixed, locally installed P2.5 templates. Runs only in the worker."""
+import csv
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+
+from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS
+
+CORE = Path(__file__).resolve().parents[1]
+SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
+           "pair_r":"paired-effect.R","intervals":"interval_plot.py"}
+
+
+def table(filename, columns, rows):
+    with Path(filename).open("w",newline="",encoding="utf-8-sig") as f:
+        writer = csv.writer(f)
+        writer.writerow(columns)
+        writer.writerows(rows)
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def execute_template(request):
+    plan = request["plan"]
+    method = plan["method"]
+    mid = "ggpubfigs" if method=="pair_r" else "sci-figure"
+    root = CORE.parent/"mods/mods"
+    if not root.is_dir():
+        root = CORE/"mods"
+    script = root/mid/"templates"/SCRIPTS[method]
+    import mod
+    cfg,_ = mod.load_config()
+    if not mod.mod_enabled(mod.load_state(cfg),mid):
+        raise ValueError(f"{mid} 已在科研后端禁用")
+    if not script.is_file():
+        raise ValueError(f"缺少 {mid} 的 P2.5 模板 {script.name}，请核对 Mods 版本")
+    cols = request["source_columns"]
+    data = request["rows"]
+    out = Path("rendered")
+    args = ["data.csv",str(out)]
+    settings = dict(mod=mid,template=script.name,template_sha256=digest(script),plan=plan,
+                    source_columns=cols)
+    if method in GROUP_EFFECTS:
+        if method=="tukey":
+            args.append("--equal-var")
+        if request["source_layout"]=="Long":
+            args.append("--ylabel="+cols[1])
+    labels = cols[-2:]
+    mapped = any(not c.isascii() or len(c)>12 or c.startswith("-") for c in labels)
+    if mapped:
+        labels = ["A","B"]
+    if method=="pair_r":
+        from run_r import child_env
+        env = child_env()
+        env.update(R_LIBS=cfg["r_lib"],FIGKIT_SVG="1")
+        if not Path(cfg["rscript"]).is_file():
+            raise ValueError("未找到 Rscript，请检查 R 配置或选择 Python 配对分析")
+        run = subprocess.run([cfg["rscript"],"--vanilla",str(script),*args,*labels],
+                             env=env,capture_output=True,timeout=120)
+        if run.returncode:
+            raise ValueError(run.stderr.decode("utf8","replace")[-600:])
+    else:
+        if method=="pair_py":
+            args.extend(["--labels",*labels])
+        original = sys.argv
+        try:
+            sys.argv = [str(script),*args]
+            code = runpy.run_path(str(script))["main"]()
+            if code:
+                raise ValueError("模板执行失败")
+        finally:
+            sys.argv = original
+    diagnostics = []
+    audit = dict(desktop_plan=plan,diagnostics=diagnostics,interval=plan["interval"],
+                 comparison=False,assumptions=METHODS[method][2],input_sha256=digest("data.csv"))
+    if method in GROUP_EFFECTS:
+        prefix = "groups"
+        stats = json.loads((out/"stats.json").read_text("utf8"))
+        diagnostics.append(dict(anova=[{k:stats[k] for k in ("test","df1","df2","F","p","posthoc")}]))
+        for name,items in (("estimates",stats["groups"]),("comparisons",stats["pairs"])):
+            table(name+".csv",list(items[0]),[list(v.values()) for v in items])
+        audit["template_result"] = stats
+    elif method in PAIR_EFFECTS:
+        if method=="pair_r":
+            prefix = "paired-effect"
+            with (out/"paired-effect-stats.csv").open(encoding="utf-8-sig",newline="") as fh:
+                stats = next(csv.DictReader(fh))
+        else:
+            prefix = "paired_effect"
+            stats = json.loads((out/"stats.json").read_text("utf8"))
+        keys = ["n","mean_difference","ci_lower","ci_upper","t_statistic","df","p_value"]
+        table("estimates.csv",["first","second",*keys],[[*cols[-2:],*[stats[k] for k in keys]]])
+        table("comparisons.csv",["id","first_value","second_value","difference"],
+              [[i,a,b,float(b)-float(a)] for i,a,b in data])
+        audit["template_result"] = stats
+        audit["caution"] = f"差值方向 · {cols[-1]} 减 {cols[-2]}，按行匹配"
+        if mapped:
+            audit["caution"] += f"。图中 A = {cols[-2]}，B = {cols[-1]}"
+    else:
+        prefix = "intervals-001"
+        table("estimates.csv",request["columns"],data)
+        table("comparisons.csv",["No comparisons"],[])
+        audit["interval"] = data[0][4]
+        audit["template_result"] = json.loads((out/"plot.json").read_text("utf8"))
+    for ext in ("png","pdf","svg"):
+        shutil.copyfile(out/(prefix+"."+ext),"out."+ext)
+    Path("settings.json").write_text(json.dumps(settings,ensure_ascii=False),encoding="utf8")
+    audit["settings_sha256"] = digest("settings.json")
+    Path("analysis.json").write_text(json.dumps(audit,ensure_ascii=False,allow_nan=False),encoding="utf8")

@@ -13,8 +13,16 @@ METHODS = {
     "kruskal": ("Kruskal–Wallis test", ("Long","Column"), "独立组秩检验，P 值为卡方近似。仅在分布形状相似时解释为位置差异。"),
     "wilcoxon": ("Wilcoxon signed-rank test", ("Column",), "恰好两列完整配对，假定差值分布对称。双侧检验，零差值不参与排名。"),
     "friedman": ("Friedman test", ("Column",), "同一行对应同一实验单位，至少三个条件。P 值为卡方近似。"),
+    "games": ("Welch’s ANOVA + Games–Howell", ("Long","Column"), "2–6 个独立组，可不等方差。每组至少两次观测且方差非零。组均值为逐组 t 区间，差值为全组对多重比较区间。"),
+    "tukey": ("One-way ANOVA + Tukey HSD", ("Long","Column"), "2–6 个独立组，近似正态且方差齐。每组至少两次观测且方差非零。样本数不等时使用 Tukey–Kramer。"),
+    "pair_py": ("Paired t-test · Python", ("Column","Pairs"), "两个条件，差值为后一列减前一列。双侧检验，要求差值近似正态。"),
+    "pair_r": ("Paired t-test · R", ("Column","Pairs"), "使用本机 R。后一列减前一列，双侧检验，要求差值近似正态。"),
+    "intervals": ("Interval plot · Mod results", ("Intervals",), "按原表显示区间。每张图 1–16 行，同一单位和区间定义。网络阈值范围不代表置信区间。"),
 }
-MATCHED = ("paired","wilcoxon","friedman")
+GROUP_EFFECTS = ("games","tukey")
+PAIR_EFFECTS = ("pair_py","pair_r")
+TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",)
+MATCHED = ("paired","wilcoxon","friedman") + PAIR_EFFECTS
 RANK = ("kruskal","wilcoxon","friedman")
 COMPARE = ("welch","paired")
 ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
@@ -24,7 +32,7 @@ def validate_plan(plan):
     if (not isinstance(plan,dict) or set(plan)!={"method","unit","annotation","interval"}
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
-            plan["interval"] not in ("SD","SEM","95% CI","IQR") or
+            plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds") or
             not isinstance(plan["unit"],str) or not plan["unit"].strip()
             or len(plan["unit"])>100 or not plan["unit"].isprintable()):
         raise ValueError("无效的分析方法或实验单位")
@@ -32,7 +40,9 @@ def validate_plan(plan):
         raise ValueError("秩检验使用中位数和四分位区间")
     if plan["method"] not in COMPARE and plan["annotation"]!="none":
         raise ValueError("当前方法不提供两两显著性标注")
-    if plan["method"] in ("fit","dose") and plan["interval"]!="95% CI":
+    if (plan["method"]=="intervals") != (plan["interval"]=="Source bounds"):
+        raise ValueError("区间图使用来源表上下限")
+    if plan["method"] in ("fit","dose")+GROUP_EFFECTS+PAIR_EFFECTS and plan["interval"]!="95% CI":
         raise ValueError("拟合使用 95% CI")
 
 
@@ -47,6 +57,30 @@ def prepare_input(table, plan):
     if method=="friedman" and len(headers(table))<3:
         raise ValueError("Friedman 需要至少三列配对观测")
     rows = observations(table,paired)
+    if method in TEMPLATES:
+        if method in PAIR_EFFECTS:
+            if layout(table)=="Column":
+                if len(headers(table))!=2:
+                    raise ValueError("配对估计图需要恰好两列条件")
+                rows = [[a[2],a[1],b[1]] for a,b in zip(rows[::2],rows[1::2])]
+            if len(rows)<2:
+                raise ValueError("至少需要两对观测")
+            cols = ["id","before","after"]
+        elif method=="intervals":
+            if len(rows)>16 or len({r[4] for r in rows})!=1:
+                raise ValueError("每张图区间定义须一致，且最多 16 行，请分表绘制")
+            cols = ["label","estimate","low","high","interval"]
+        else:
+            if layout(table)=="Column":
+                order = headers(table)
+                if len({r[0] for r in rows})!=len(order):
+                    raise ValueError("请移除整列空白")
+                rows.sort(key=lambda r:order.index(r[0]))
+            if not 2<=len({r[0] for r in rows})<=6:
+                raise ValueError("请使用 2–6 个独立组")
+            cols = ["group","value"]
+        return dict(columns=cols,rows=rows,plan=plan,source_layout=layout(table),
+                    source_columns=headers(table),source_name=table.get("name",""))
     if layout(table)=="Column" and len({r[0] for r in rows})!=len(table["headers"]):
         raise ValueError("存在整列空白，请移除未使用的列")
     if method=="factorial":

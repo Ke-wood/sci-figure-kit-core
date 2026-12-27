@@ -1,0 +1,7 @@
+{
+  "api": "figure-studio.ui/1",
+  "id": "table-info",
+  "title": "表格速览",
+  "command": "查看当前表格摘要",
+  "fields": ["project", "rows", "columns", "missing"]
+}

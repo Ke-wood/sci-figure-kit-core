@@ -40,6 +40,29 @@ class Centers(unittest.TestCase):
             self.assertFalse(host.commands["table-info"].isVisible())
             self.assertEqual(state.read_text(), original)
 
+    def test_task_browser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for mid in ("plot", "stats", "legacy"):
+                (root/mid).mkdir()
+                (root/mid/"mod.json").write_text(json.dumps({"id":mid}))
+            catalog = {"tasks":[{"name":"Figures","tools":{"plot":"scatter"}},
+                                {"name":"Models","tools":{"stats":"anova"}}],
+                       "recommendations":[{"repo":"demo/demo","env":"R","summary":"test"}]}
+            (root/"_catalog.json").write_text(json.dumps(catalog))
+            host = Studio(root)
+            dialog = ModCenter(host, root, root/"missing")
+            self.assertEqual([row[0] for row in dialog.filtered], ["plot"])
+            dialog.search.setText("ANOVA")
+            self.assertEqual(dialog.filtered[0][0], "stats")
+            dialog.search.clear()
+            dialog.task.setCurrentText("全部 Mod")
+            self.assertEqual(len(dialog.filtered), 3)
+            dialog.task.setCurrentText("项目推荐")
+            self.assertIn("github.com/demo/demo", dialog.detail.text())
+            self.assertFalse(dialog.local.isEnabled() or dialog.folder.isEnabled())
+            host.close()
+
     def test_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             host = Studio(tmp)

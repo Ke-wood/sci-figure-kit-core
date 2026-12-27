@@ -3,7 +3,8 @@ import json
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QVBoxLayout,
@@ -147,9 +148,12 @@ class ModCenter(QDialog):
     def __init__(self, host, root=MODS, state=None):
         super().__init__(host)
         self.setWindowTitle("Mod 管理中心")
-        self.resize(660, 530)
+        self.resize(720, 590)
+        self.root = root
         box = QVBoxLayout(self)
         self.settings = host.mod_options
+        self.task = QComboBox()
+        box.addWidget(self.task)
         self.count = message(box, "")
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索科研 Mod、环境或用途")
@@ -157,6 +161,10 @@ class ModCenter(QDialog):
         self.listing = QListWidget()
         box.addWidget(self.listing)
         self.detail = message(box, "")
+        self.detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.folder = QPushButton("打开模板目录")
+        self.folder.clicked.connect(self.open_templates)
+        box.addWidget(self.folder)
         self.local = QCheckBox("在 P2 的 AI 草稿中允许引用")
         box.addWidget(self.local)
         message(box, "仅影响 P2 引用列表。装载状态来自后端记录，不代表已经通过运行验证。")
@@ -170,21 +178,62 @@ class ModCenter(QDialog):
             message(box, str(state))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             message(box, f"无法读取科研 Mod 记录 · {exc}")
+        self.groups, self.hints, self.projects = {}, {}, []
+        catalog = root / "_catalog.json"
+        if catalog.is_file():
+            try:
+                data = json.loads(catalog.read_text("utf8"))
+                for group in data.get("tasks", []):
+                    ids = [mid for mid in group["tools"] if any(r[0]==mid for r in self.rows)]
+                    if ids:
+                        self.groups[group["name"]] = ids
+                        self.hints.update(group["tools"])
+                for item in data.get("recommendations", []):
+                    self.projects.append((item["repo"], "仅推荐", item["env"],
+                                          item["summary"]+"\nhttps://github.com/"+item["repo"]))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                message(box, "无法完整读取任务目录，仍可查看全部清单")
+        self.task.addItems([*self.groups, "全部 Mod"])
+        if self.projects:
+            self.task.addItem("项目推荐")
+        self.task.currentIndexChanged.connect(self.filter)
         self.filter()
+
+    def open_templates(self):
+        index = self.listing.currentRow()
+        if index >= 0 and self.filtered[index][1] != "仅推荐":
+            path = self.root / self.filtered[index][0] / "templates"
+            if path.is_dir() and path.resolve().is_relative_to(self.root.resolve()):
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve())))
 
     def filter(self):
         self.listing.clear()
-        query = self.search.text().casefold()
-        self.filtered = [r for r in self.rows if query in " ".join(r).casefold()]
+        query = self.search.text().strip().casefold()
+        task = self.task.currentText()
+        ids = self.groups.get(task, [])
+        if query:
+            self.filtered = [r for r in self.rows + self.projects
+                             if query in (" ".join(r)+" "+self.hints.get(r[0],"")).casefold()]
+        elif task == "项目推荐":
+            self.filtered = self.projects
+        elif ids:
+            self.filtered = [r for mid in ids for r in self.rows if r[0]==mid]
+        else:
+            self.filtered = self.rows
         for mid, status, env, _ in self.filtered:
-            self.listing.addItem(f"{mid}     ·     {env}     ·     {status}")
-        self.count.setText(f"科研 Mod    /    {len(self.filtered)} 匹配    ·    共 {len(self.rows)} 份清单")
+            self.listing.addItem(f"{mid}    ·    {env}    ·    {status}    {self.hints.get(mid,'')}")
+        scope = "跨任务搜索" if query else task
+        self.count.setText(f"{scope}    /    {len(self.filtered)} 项    ·    共 {len(self.rows)} 份 Mod 清单")
         self.listing.setCurrentRow(0 if self.filtered else -1)
         self.select(self.listing.currentRow())
 
     def select(self, index):
         mid, status, _, summary = self.filtered[index] if index >= 0 else ("","","","")
-        self.detail.setText(summary)
+        templates = self.root / mid / "templates"
+        available = bool(mid and status != "仅推荐" and templates.is_dir())
+        self.folder.setEnabled(available)
+        names = sorted(p.name for p in templates.iterdir() if p.is_file()) if available else []
+        self.detail.setText(summary + ("\n模板 · " + " / ".join(names) if names else ""))
         self.local.setEnabled(status == "已装载")
         self.local.setChecked(status == "已装载" and self.settings.value(mid,True,type=bool))
 

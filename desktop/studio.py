@@ -419,6 +419,7 @@ class Studio(QMainWindow):
         doc = Project(str(folder), 0, self.backend)
         doc.populate(data)
         doc.folder, doc.revision = folder, revision
+        doc.chat.attach(self.prefs.path.parent,disk["id"])
         doc.node = QTreeWidgetItem(root, [folder.name])
         doc.node.setData(0, Qt.ItemDataRole.UserRole, folder)
         doc.node.setToolTip(0, str(folder))

@@ -1,10 +1,12 @@
 """Project-scoped, opt-in CLI chat and revision-bound edit previews."""
 import json
+import sqlite3
+from messages import Store, project_key
 from PySide6.QtCore import Qt, QSignalBlocker, QTimer
 from PySide6.QtGui import QTextCursor, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QPlainTextEdit, QVBoxLayout, QWidget,
+    QPlainTextEdit, QVBoxLayout, QWidget, QLineEdit, QListWidget,
 )
 from actions import context, parse, prepare, stamp, RULES, MARKER
 from assistant_cli import Cli
@@ -29,7 +31,11 @@ class Chat(QWidget):
     def __init__(self,doc,backend):
         super().__init__()
         self.doc=doc
-        self.session=[]
+        self.memory={}
+        self.store=None
+        self.project=None
+        self.scope=None
+        self.stream_scope=None
         self.client=None
         self.pending=None
         self.undo_record=None
@@ -42,6 +48,13 @@ class Chat(QWidget):
         row(box,doc.backend,self.mode)
         doc.context=plain("")
         box.addWidget(doc.context)
+        self.channel=QComboBox()
+        self.channel.addItems(["当前对象","项目讨论"])
+        self.channel.currentIndexChanged.connect(self.follow)
+        self.history=QPushButton("搜索历史")
+        self.history.clicked.connect(self.search)
+        self.history.setEnabled(False)
+        row(box,self.channel,self.history)
         self.summary=QCheckBox("附结果摘要（可能含组名）")
         self.continue_chat=QCheckBox("附最近两轮")
         row(box,self.summary,self.continue_chat)
@@ -82,8 +95,86 @@ class Chat(QWidget):
         self.clear.clicked.connect(self.reset_chat)
         row(box,self.preview,self.undo,self.clear)
 
+    def attach(self,directory,identity):
+        try:
+            self.store=Store(directory/"conversations.sqlite3")
+            self.project=project_key(self.doc.folder,identity)
+            self.history.setEnabled(True)
+            self.follow(force=True)
+        except (OSError,sqlite3.Error):
+            self.status.setText("对话库不可用 · 仅保留本次会话")
+
+    def records(self,provider=None,limit=40):
+        if self.store:
+            try:
+                return self.store.read(self.project,self.scope,provider,limit)
+            except sqlite3.Error:
+                self.status.setText("对话库读取失败")
+        return [r for r in self.memory.get(self.scope,[])
+                if provider is None or r["provider"]==provider][-limit:]
+
+    def follow(self,*args,force=False):
+        scope="project" if self.channel.currentIndex() else self.doc.current
+        if scope==self.scope and not force:
+            return
+        self.scope=scope
+        self.continue_chat.setChecked(False)
+        self.log.clear()
+        for r in self.records():
+            self.log.appendPlainText(f"你  ·  {r.get('created','')}\n{r['question']}\n\n{r['provider']}\n{r['answer']}\n")
+        if self.doc.ai_busy and self.stream_scope==scope:
+            self.log.appendPlainText("你\n"+self.turn[2]+"\n\n回答中…\n"+self.streaming)
+        if not self.doc.ai_busy:
+            self.status.setText("本机记录 · 仅勾选后附带历史" if self.store else "合成样例 · 仅本次会话")
+
+    def search(self):
+        dlg=QDialog(self)
+        dlg.setWindowTitle("搜索当前项目对话 · 本机记录")
+        dlg.resize(660,510)
+        box=QVBoxLayout(dlg)
+        query=QLineEdit()
+        query.setPlaceholderText("搜索问题或回答，最多显示最近 100 条匹配")
+        results=QListWidget()
+        details=QPlainTextEdit()
+        details.setReadOnly(True)
+        for widget in (query,results,details):
+            box.addWidget(widget)
+        entries=[]
+        def show(i):
+            if i>=0:
+                r=entries[i]
+                details.setPlainText(r["question"]+"\n\n"+r["answer"])
+        def find():
+            results.clear()
+            details.clear()
+            try:
+                entries[:]=self.store.search(self.project,query.text())
+            except sqlite3.Error:
+                details.setPlainText("无法读取本机对话库")
+                return
+            for r in entries:
+                name=("项目讨论" if r["scope"]=="project" else
+                      self.doc.book.items.get(r["scope"],{}).get("name","历史对象"))
+                results.addItem(f"{r['created']} · {name} · {r['provider']} · {r['question'][:65]}")
+            results.setCurrentRow(0)
+        query.textChanged.connect(find)
+        results.currentRowChanged.connect(show)
+        find()
+        dlg.exec()
+        dlg.deleteLater()
+
     def reset_chat(self):
-        self.session.clear()
+        if self.store:
+            if QMessageBox.question(self,"清空对话","仅清空本机当前对话范围的所有模型记录？",
+                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+                return
+            try:
+                self.store.clear(self.project,self.scope)
+            except sqlite3.Error:
+                self.status.setText("清空失败，原记录保留")
+                return
+        self.memory.pop(self.scope,None)
         self.log.clear()
         self.pending=None
         self.mini.hide()
@@ -98,8 +189,8 @@ class Chat(QWidget):
         self.undo.setEnabled(False)
 
     def prompt(self):
-        provider=self.doc.backend.currentIndex()
-        recent=[r[1:] for r in self.session if r[0]==provider][-2:] if self.continue_chat.isChecked() else []
+        provider=("Codex","Claude")[self.doc.backend.currentIndex()]
+        recent=[[r["question"],r["answer"]] for r in self.records(provider,2)] if self.continue_chat.isChecked() else []
         info=context(self.doc,self.summary.isChecked())
         mode=RULES if self.mode.currentIndex()==1 else "仅用中文直接回答，不输出操作。"
         return mode+"\n以下 JSON 为本次用户问题和上下文：\n"+json.dumps(
@@ -119,7 +210,7 @@ class Chat(QWidget):
     def busy(self,on):
         self.doc.ai_busy=on
         self.stop.setEnabled(on)
-        for field in (self.doc.backend,self.mode,self.submit,self.clear,self.undo):
+        for field in (self.doc.backend,self.mode,self.submit,self.clear,self.undo,self.channel):
             field.setEnabled(not on)
         self.undo.setEnabled(not on and self.undo_record is not None)
 
@@ -137,6 +228,8 @@ class Chat(QWidget):
             return
         provider=doc.backend.currentIndex()
         self.turn=(stamp(doc),provider,question,self.mode.currentIndex(),doc.context.text())
+        self.stream_scope=self.scope
+        self.streaming=""
         self.remainder=""
         self.in_action=False
         self.mini.hide()
@@ -170,6 +263,9 @@ class Chat(QWidget):
         self.write_text(delta)
 
     def write_text(self,delta):
+        self.streaming+=delta
+        if self.stream_scope!=self.scope:
+            return
         cursor=self.log.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         cursor.insertText(delta)
@@ -189,8 +285,19 @@ class Chat(QWidget):
             if not self.doc.draft.toPlainText():
                 self.doc.draft.setPlainText(question)
             return
-        self.session.append((provider,question,answer.split(MARKER,1)[0]))
-        self.session=self.session[-12:]
+        record=dict(provider=("Codex","Claude")[provider],question=question,
+                    answer=answer.split(MARKER,1)[0] if edit else answer)
+        saved=False
+        if self.store:
+            try:
+                self.store.append(self.project,self.stream_scope,**record)
+                saved=True
+            except sqlite3.Error:
+                self.store=None
+                self.history.setEnabled(False)
+                self.log.appendPlainText("本机对话库写入失败，暂存于内存。")
+        if not saved:
+            self.memory.setdefault(self.stream_scope,[]).append(record)
         if old!=stamp(self.doc):
             self.status.setText("回答属于 "+name+"，对象或数据已切换，建议不可应用")
             return

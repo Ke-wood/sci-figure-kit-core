@@ -242,6 +242,7 @@ class Pages(QWidget):
         if self.tabs.currentIndex() < 0:
             return
         self.current = list(self.pages)[self.tabs.currentIndex()]
+        self.chat.follow()
         book, uid = self.book, self.current
         chain = book.lineage(uid)
         self.table = self.pages[chain[0]]

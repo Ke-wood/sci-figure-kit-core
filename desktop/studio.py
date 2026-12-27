@@ -19,6 +19,7 @@ from linked import linked_sample, upgrade
 from grid import NewSheet
 from sheet_formats import FORMATS
 from uuid import uuid4
+from live import LiveProject,compare
 from ui_plugins import discover, Preferences, LABELS
 
 STYLE = """
@@ -68,6 +69,7 @@ class Project(Pages):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.auto = False
+        self.live = None
         rows = [[["Control", "Low", "High"][i//4], str(value+offset)]
                 for i,value in enumerate([10,12,11,13,14,17,15,18,21,19,23,20])]
         self.side = QTabWidget()
@@ -101,6 +103,9 @@ class Project(Pages):
 
     def mark(self):
         self.dirty = True
+        if self.live and self.live.conflict:
+            self.live.flag(self.live.conflict)
+            return
         if self.node:
             self.node.setText(0, self.folder.name + " *")
         if self.auto and self.folder:
@@ -235,7 +240,10 @@ class Studio(QMainWindow):
             self.set_mods(inventory(MODS, vendor_file()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             self.set_mods([])
-        self.statusBar().addPermanentWidget(QLabel(" 本地项目   ·   AI 离线   "))
+        self.sync_button = QPushButton()
+        self.sync_button.clicked.connect(self.resolve_disk)
+        self.statusBar().addPermanentWidget(self.sync_button)
+        self.sync_status()
         self.statusBar().showMessage("合成样例   /   使用文件菜单新建项目或另存副本")
 
     def dialog(self, cls):
@@ -289,9 +297,52 @@ class Studio(QMainWindow):
             self.split.addWidget(doc.tabs)
             self.split.addWidget(doc.side)
         self.active = doc
+        self.sync_status()
         self.objects.setHeaderLabel(item.text(0))
         self.rebuild_nav(doc)
         self.statusBar().showMessage(str(key) if doc.folder else "合成样例   /   " + key)
+
+    def sync_status(self):
+        if not hasattr(self,"sync_button"):
+            return
+        live = self.active.live
+        self.sync_button.setVisible(bool(live))
+        if live:
+            self.sync_button.setText("⚠ 磁盘冲突 · 查看差异" if live.conflict else "实时同步 · 检查更新")
+            self.sync_button.setToolTip(live.conflict or "正在监视本地项目文件")
+
+    def resolve_disk(self):
+        doc = self.active
+        live = doc.live
+        if not live:
+            return
+        live.check()
+        if not live.conflict:
+            self.statusBar().showMessage("已检查磁盘版本",2000)
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("处理磁盘更新")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(live.conflict)
+        try:
+            data,version = live.read()
+            box.setDetailedText(compare(doc.data(),data))
+            reload_button = box.addButton("放弃本地并读取磁盘",QMessageBox.ButtonRole.DestructiveRole)
+            reload_button.setEnabled(not doc.running() and not getattr(doc,"ai_busy",False))
+        except (ValueError,OSError):
+            reload_button = None
+        copy = box.addButton("另存本地副本",QMessageBox.ButtonRole.ActionRole)
+        cancel = box.addButton("保留现场",QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        if box.clickedButton() is copy:
+            self.save_as()
+        elif reload_button and box.clickedButton() is reload_button:
+            def load():
+                if live.read()[1]!=version:
+                    raise ValueError("磁盘版本再次变化，请重新检查")
+                live.reload()
+            self.handle(load)
 
     def watch(self, doc):
         doc.default_error = self.options.value("error","SD")
@@ -363,7 +414,8 @@ class Studio(QMainWindow):
         if folder in self.projects:
             self.workspace.setCurrentItem(self.projects[folder].node)
             return
-        data, revision = read_project(folder)
+        disk, revision, _ = load_snapshot(folder/NAME)
+        data = disk["data"]
         if folder.parent not in self.roots:
             root = QTreeWidgetItem(self.workspace, [folder.parent.name or str(folder.parent)])
             root.setToolTip(0, str(folder.parent))
@@ -375,6 +427,7 @@ class Studio(QMainWindow):
         doc.node = QTreeWidgetItem(root, [folder.name])
         doc.node.setData(0, Qt.ItemDataRole.UserRole, folder)
         doc.node.setToolTip(0, str(folder))
+        doc.live = LiveProject(self,doc,disk["id"])
         self.watch(doc)
         doc.auto = self.options.value("autosave",False,type=bool)
         doc.timer.timeout.connect(lambda: self.persist(doc))

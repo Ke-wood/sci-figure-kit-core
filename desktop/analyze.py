@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,QPushButton,QTabWidget,QVBoxLayout,QWidget,QFileDialog,
     QTableWidget,QTableWidgetItem,QApplication,
 )
-from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS
+from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -53,6 +53,17 @@ class Analyze(QDialog):
         form.addRow("分析方法",self.method)
         self.notes = label()
         form.addRow(self.notes)
+        self.view = QComboBox()
+        self.theme = QComboBox()
+        for key,title in VIEWS.items():
+            self.view.addItem(title,key)
+        for key,title in THEMES.items():
+            self.theme.addItem(title,key)
+        form.addRow("图型",self.view)
+        form.addRow("配色",self.theme)
+        self.figure_note = label()
+        form.addRow(self.figure_note)
+        self.view.currentIndexChanged.connect(self.describe_view)
         self.error = QComboBox()
         form.addRow("误差与区间",self.error)
         self.annotation = QComboBox()
@@ -84,6 +95,16 @@ class Analyze(QDialog):
             self.unit.setText(plan["unit"])
             self.annotation.setCurrentIndex(self.annotation.findData(plan["annotation"]))
             self.error.setCurrentText(plan["interval"])
+            self.view.setCurrentIndex(self.view.findData(plan.get("view","points")))
+            self.theme.setCurrentIndex(self.theme.findData(plan.get("theme","color")))
+
+    def describe_view(self):
+        note = "空心菱形为均值，误差线为 95% t CI。"
+        if self.view.currentData() in ("box","raincloud"):
+            note += "箱体为四分位区间，横线为中位数，须线按 1.5 × IQR。"
+        if self.view.currentData() in ("violin","raincloud"):
+            note += "每组 n < 5 时省略密度轮廓。"
+        self.figure_note.setText(note)
 
     def update_source(self):
         table = self.book.items[self.source.currentData()]
@@ -101,6 +122,9 @@ class Analyze(QDialog):
             return
         basic = key=="describe"
         self.notes.setText(METHODS[key][2])
+        for widget in (self.view,self.theme,self.figure_note):
+            self.layout().setRowVisible(widget,key in GROUP_EFFECTS)
+        self.describe_view()
         self.make_graph.setChecked(not self.make_graph.isEnabled() or key in TEMPLATES)
         self.make_graph.setVisible(not self.uid)
         self.error.clear()
@@ -108,6 +132,8 @@ class Analyze(QDialog):
                             ["Source bounds"] if key=="intervals" else
                             ["95% CI"] if key in ("fit","dose")+TEMPLATES else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
+        self.layout().setRowVisible(self.annotation,key in COMPARE)
+        self.layout().setRowVisible(self.unit,key!="intervals")
         self.annotation.setCurrentIndex(0)
         self.unit.setEnabled(not basic and key!="intervals")
         self.confirm.setChecked(False)
@@ -134,10 +160,14 @@ class Analyze(QDialog):
                 self.target = self.book.create("analysis",self.name.text(),src,error)
             else:
                 unit = "原表区间" if key=="intervals" else self.unit.text().strip()
+                if key=="intervals" and not self.confirm.isChecked():
+                    raise ValueError("请核对来源表的量纲和区间定义")
                 if not unit or not self.confirm.isChecked():
                     raise ValueError("请填写实验单位并确认设计")
                 plan = dict(method=key,unit=unit,annotation=self.annotation.currentData(),
                             interval=error)
+                if key in GROUP_EFFECTS:
+                    plan.update(view=self.view.currentData(),theme=self.theme.currentData())
                 prepare_input(table,plan)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")

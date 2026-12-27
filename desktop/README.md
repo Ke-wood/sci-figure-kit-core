@@ -28,6 +28,18 @@ python -m venv .venv
 
 关联路径只保存在本机，分享项目仍会带上表内数据。源文件丢失或解析失败时保留项目数据，工作台不会回写源文件。请使用数值工作表，公式和 Excel 错误值会被拦截。文件上限 16 MiB，最多 5000 行、64 列。
 
+## 使用 P2.5 的 Analyze 和 Graph
+
+在数据表点击 Graph 可直接创建分析与关联图。Analyze 窗口也可勾选同时建图。在分析页点击 Graph 会打开已有图或新建关联图。在推断图上点击 Graph 可确认参数并重算，所有引用同一结果的图都会更新。需要对照不同样式时，从数据表另建分析。图形页可单独导出原尺寸 PDF、SVG 或 PNG，也可保存完整结果包。
+
+|数据表|选择方法|读图提示|
+|---|---|---|
+|Long 或 Column|Welch’s ANOVA + Games–Howell 或 One-way ANOVA + Tukey HSD|2–6 个独立组。Raw points、Box plot、Violin、Raincloud 都显示均值和 95% t CI，右图为多重比较区间。n 小于 5 时隐藏该组密度。|
+|Pairs 或两列 Column|Paired t-test · Python 或 R|Pairs 第一列为唯一 ID。第二个条件减第一个条件。图内非 ASCII 或过长条件名映射为 A、B，原名见结果表与 Diagnostics。|
+|Intervals|Interval plot · Mod results|关联或粘贴已有 intervals.csv。按 label、estimate、low、high、interval 排列，最多 16 行。沿用来源区间，不再次检验。|
+
+独立组需要 SciPy 1.16 以上，R 配对需要可用的 Rscript 和 SVG 设备。工作台读取本地 sci-figure 与 ggpubfigs 模板，模板摘要保存在 settings.json 中。旧结果重开时不自动执行模板。
+
 ## 从表格到分析
 
 1. Ctrl+N 选择项目首表类型，然后选择空文件夹。现有项目用“＋ 数据表”追加。文件菜单也保留快速创建 Long 表、描述分析和图形的入口。
@@ -93,7 +105,7 @@ Welch’s ANOVA 使用支持 equal_var=False 的 SciPy，所有组方差必须�
 - Plugin 中心控制桌面插件，和工具栏快捷菜单同步。
 - Mod 中心从相邻 Mods 仓库或 Core 内置目录读取清单，展示科研后端装载状态。已装载且未被后端禁用的 Mod 可加入 AI 草稿引用列表，偏好单独保存到 mod-references.ini。此入口不安装、卸载或更改 P1 科研后端。登记为候选且无清单的条目不纳入计数。
 
-- 在 Mod 中心按科研任务筛选，搜索会跨任务查找。“全部 Mod”保留原有 ID。“项目推荐”只提供说明和可复制的仓库地址。选中 sci-figure 或 ggpubfigs 后可查看合成数据样图、打开模板目录。新模板按各自 docs.md 运行，尚未加入表格的 Analyze 菜单。
+- 在 Mod 中心按科研任务筛选，搜索会跨任务查找。“全部 Mod”保留原有 ID。“项目推荐”可打开对应 GitHub 仓库。选中带样例的 Mod 可查看合成数据样图、打开模板目录。
 - 选择“配色”后可比较已启用的 Python 和 R 色板。相同类型与色序只展示一次，保留各来源，支持复制 HEX。缺少后端时只显示可用结果。灰度和色觉模拟仅供人工检查。
 
 ## 桌面插件协议 figure-studio.ui/1

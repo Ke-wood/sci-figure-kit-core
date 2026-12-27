@@ -34,6 +34,7 @@ def check(root,method,kind,source,out=None,view=None):
         assert dlg.method.currentData()==method
         if view:
             dlg.view.setCurrentIndex(dlg.view.findData(view))
+            dlg.theme.setCurrentIndex(dlg.theme.findData({"box":"mono","violin":"muted"}.get(view,"color")))
             assert dlg.view.currentData()==view
         dlg.unit.setText("independent sample")
         dlg.confirm.setChecked(True)
@@ -73,6 +74,7 @@ def check(root,method,kind,source,out=None,view=None):
         if out:
             (out/(key+".png")).write_bytes(z.read("out.png"))
         if method in ("games","tukey"):
+            assert audit["template_result"]["view"]==(view or "points")
             expected = 18.7933528765823 if method=="games" else 20.9346378018318
             assert abs(audit["template_result"]["F"]-expected)<1e-10
             assert len(report.tables["Post hoc"])==4
@@ -86,6 +88,18 @@ def check(root,method,kind,source,out=None,view=None):
         other.new_path(saved,doc.data())
         assert other.active.pages[doc.analysis].tables==report.tables
         assert not other.active.pages[doc.current].external.isNull()
+        if view:
+            saved_dialog=Analyze(other.active,doc.analysis)
+            assert saved_dialog.view.currentData()==view
+            assert saved_dialog.theme.currentData()==audit["template_result"]["theme"]
+    if view=="raincloud":
+        current, count = doc.current,len(doc.book.items)
+        with patch.object(Analyze,"exec",run),patch.object(QMessageBox,"warning",side_effect=AssertionError):
+            doc.graph()
+        assert doc.current==current and len(doc.book.items)==count
+        assert doc.running()
+        wait.exec()
+        assert not doc.running() and doc.save_figure.isEnabled(),report.message.text()
     doc.table.item(0,1).setText("999")
     assert not doc.export_graph.isEnabled() and doc.plot.external.isNull()
     doc.dirty=False
@@ -106,3 +120,5 @@ if __name__=="__main__":
         for method,kind in (("pair_py","Pairs"),("pair_r","Column")):
             check(root,method,kind,"sci-figure/examples/pairs.csv",out)
         check(root,"intervals","Intervals","network-tox/examples/intervals.csv",out)
+        for view in ("box","violin","raincloud"):
+            check(root,"games","Long","sci-figure/examples/groups.csv",out,view)

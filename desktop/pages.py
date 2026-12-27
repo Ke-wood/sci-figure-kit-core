@@ -367,7 +367,7 @@ class Pages(QWidget):
             return self.analyze(preset=preset,graph=True)
         if self.book.items[self.current]["kind"]=="graph":
             if "plan" in self.book.items[chain[1]]:
-                return self.analyze(chain[1])
+                return self.analyze(chain[1],graph=True)
             return self.manage("graph")
         uid = self.linked_graph(chain[1])
         self.redraw([uid])
@@ -382,6 +382,7 @@ class Pages(QWidget):
             dialog.setWindowTitle("Graph · 创建关联图形")
             dialog.make_graph.setChecked(True)
             dialog.make_graph.setEnabled(False)
+            dialog.make_graph.hide()
             dialog.run.setText("运行并打开图形")
         if dialog.exec():
             target = dialog.target
@@ -389,7 +390,11 @@ class Pages(QWidget):
             if target not in self.pages:
                 self.make_page(target)
             page = self.pages[target]
-            selected = self.linked_graph(target) if (graph or (not uid and dialog.make_graph.isChecked())) else target
+            selected = target
+            if graph and uid:
+                selected = self.current
+            elif graph or (not uid and dialog.make_graph.isChecked()):
+                selected = self.linked_graph(target)
             self.tabs.setTabText(self.tabs.indexOf(page),obj["name"].replace("&","&&"))
             self.redraw(self.book.affected(target))
             with QSignalBlocker(self.tabs):

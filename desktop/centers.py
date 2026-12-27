@@ -237,8 +237,11 @@ class ModCenter(QDialog):
             view.setPixmap(image.scaled(850, 520, Qt.AspectRatioMode.KeepAspectRatio,
                                         Qt.TransformationMode.SmoothTransformation))
         choices.currentIndexChanged.connect(display)
+        titles = {"groups":"独立组 · 均值及组间差异","paired":"配对 · 个体轨迹与均值差",
+                  "box":"Box plot · 黑白","violin":"Violin · 分类色","raincloud":"Raincloud · 柔和色",
+                  "intervals":"Interval plot · 来源区间"}
         for path in self.examples:
-            choices.addItem({"groups":"独立组 · 均值及组间差异","paired":"配对 · 个体轨迹与均值差"}.get(path.stem,path.stem))
+            choices.addItem(titles.get(path.stem,path.stem))
         dialog.exec()
         dialog.deleteLater()
 

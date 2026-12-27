@@ -47,6 +47,8 @@ def execute_template(request):
     settings = dict(mod=mid,template=script.name,template_sha256=digest(script),plan=plan,
                     source_columns=cols)
     if method in GROUP_EFFECTS:
+        if "view" in plan:
+            args.extend(["--view",plan["view"],"--theme",plan["theme"]])
         if method=="tukey":
             args.append("--equal-var")
         if request["source_layout"]=="Long":
@@ -86,6 +88,8 @@ def execute_template(request):
         for name,items in (("estimates",stats["groups"]),("comparisons",stats["pairs"])):
             table(name+".csv",list(items[0]),[list(v.values()) for v in items])
         audit["template_result"] = stats
+        if stats.get("density_omitted"):
+            audit["caution"] = "样本不足 5 个，以下组省略密度轮廓 · "+" / ".join(stats["density_omitted"])
     elif method in PAIR_EFFECTS:
         if method=="pair_r":
             prefix = "paired-effect"

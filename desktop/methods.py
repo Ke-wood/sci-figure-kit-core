@@ -22,6 +22,8 @@ METHODS = {
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
 TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",)
+VIEWS = {"points":"Raw points","box":"Box plot + points","violin":"Violin + points","raincloud":"Raincloud"}
+THEMES = {"color":"Colorblind friendly","muted":"Muted","mono":"Monochrome"}
 MATCHED = ("paired","wilcoxon","friedman") + PAIR_EFFECTS
 RANK = ("kruskal","wilcoxon","friedman")
 COMPARE = ("welch","paired")
@@ -29,13 +31,17 @@ ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
 
 
 def validate_plan(plan):
-    if (not isinstance(plan,dict) or set(plan)!={"method","unit","annotation","interval"}
+    fields = {"method","unit","annotation","interval"}
+    if (not isinstance(plan,dict) or set(plan) not in (fields,fields|{"view","theme"})
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
             plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds") or
             not isinstance(plan["unit"],str) or not plan["unit"].strip()
             or len(plan["unit"])>100 or not plan["unit"].isprintable()):
         raise ValueError("无效的分析方法或实验单位")
+    if "view" in plan and (plan["method"] not in GROUP_EFFECTS or plan["view"] not in tuple(VIEWS)
+                            or plan["theme"] not in tuple(THEMES)):
+        raise ValueError("不支持的图型或配色")
     if (plan["method"] in RANK)!=(plan["interval"]=="IQR"):
         raise ValueError("秩检验使用中位数和四分位区间")
     if plan["method"] not in COMPARE and plan["annotation"]!="none":

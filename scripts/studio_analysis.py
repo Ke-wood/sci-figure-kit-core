@@ -67,7 +67,19 @@ def factorial(frame, opt):
                 correction="three unadjusted omnibus tests",residual_ss=residual)
 
 
-def calculate(df, opt, diagnostics):
+def prepare(df, opt):
+    if opt.get("design","independent") not in ("independent","paired","repeated","factorial") or opt.get("paired") or opt.get("repeated"):
+        raise ValueError("配对或相关观测不能使用独立样本模型")
+    kind = opt["chart"]
+    if kind not in ("dot","bar","line","dose","fit","heat","panels"):
+        raise ValueError("未知图型")
+    if opt.get("design")=="factorial" and opt.get("spread"):
+        raise ValueError("双因素分析不接受汇总数据")
+    if matched(opt) and opt.get("independent"):
+        raise ValueError("配对或重复测量不能同时声明每行独立")
+    if not matched(opt) and opt.get("subject"):
+        raise ValueError("带有实验单位 ID 的数据请明确选择配对或重复测量")
+
     x, y, group = (opt.get(k) for k in ("x", "y", "group"))
     kind, error = opt["chart"], opt["error"]
     summary = bool(opt.get("spread"))
@@ -103,6 +115,58 @@ def calculate(df, opt, diagnostics):
         bad = ~np.isfinite(df[col])
         if bad.any():
             raise ValueError(f"列 {col} 第 {np.flatnonzero(bad)[0]+2} 行不是有限数字")
+    if opt.get("annotation","none") not in ("none","letters","brackets"):
+        raise ValueError("未知比较标注")
+    if opt.get("annotation")=="letters" and df[x].nunique()>12:
+        raise ValueError("字母标注最多十二组")
+    if opt.get("compare") and (kind not in ("dot","bar") or summary):
+        raise ValueError("比较需要原始分组观测")
+    if opt.get("annotation","none")!="none" and not opt.get("compare"):
+        raise ValueError("比较标注需要启用检验")
+    if opt.get("identity") and (kind!="fit" or opt.get("comparable") is not True or
+                                not opt.get("xunit","").strip() or opt["xunit"].strip()!=opt.get("yunit","").strip()):
+        raise ValueError("1:1 线需要可比的同单位数值轴和线性回归")
+    if opt.get("design")=="factorial" and (kind not in ("heat","panels") or not group):
+        raise ValueError("双因素分析需要热图或分面图和两个因素")
+    if matched(opt):
+        subject_matrix(df,opt)
+    if summary:
+        if df.duplicated(([group] if group else [])+[x]).any() or (df[opt["spread"]]<0).any():
+            raise ValueError("汇总值不能重复，误差不能为负")
+        if opt.get("n"):
+            n=df[opt["n"]]
+            if (n<2).any() or (n%1!=0).any():
+                raise ValueError("各组 n 至少为 2 且为整数")
+    nx,ng = df[x].nunique(),df[group].nunique() if group else 1
+    if kind in ("heat","panels"):
+        limits = ((5 if opt.get("single") else 10),7) if kind=="heat" else (6,2 if opt.get("single") else 4)
+        if min(nx,ng)<2 or nx>limits[0] or ng>limits[1]:
+            raise ValueError(f"当前布局需要 2 至 {limits[0]} 个横轴类别、2 至 {limits[1]} 个系列")
+        if opt.get("design")=="factorial":
+            sizes = df.groupby([x,group]).size()
+            if len(sizes)!=nx*ng or sizes.min()<2 or sizes.nunique()!=1:
+                raise ValueError("需要平衡完整的双因素设计，每格至少两行")
+    elif ng>6:
+        raise ValueError("系列超过六组")
+    if kind=="dose" and (group or nx<5 or (df[x]<=0).any() or df[y].nunique()<2):
+        raise ValueError("LL.4 需要单系列、至少五个不同正剂量和变化的响应")
+    if kind=="fit":
+        for _,g in (df.groupby(group) if group else [(None,df)]):
+            if len(g)<3 or g[x].nunique()<2:
+                raise ValueError("回归每系列需至少三行且 X 有变化")
+    if opt.get("compare") and (not 2<=nx<=50 or df.groupby(x).size().min()<2):
+        raise ValueError("比较需要 2 至 50 组，每组至少两个观测")
+    return df
+
+
+def calculate(df, opt, diagnostics):
+    return estimate(prepare(df,opt),opt,diagnostics)
+
+
+def estimate(df,opt,diagnostics):
+    x,y,group = opt["x"],opt["y"],opt.get("group")
+    kind,error = opt["chart"],opt["error"]
+    summary = bool(opt.get("spread"))
     if matched(opt):
         matrix = subject_matrix(df,opt)
         diagnostics.append(dict(subjects=len(matrix),levels=len(matrix.columns),complete=True))
@@ -226,17 +290,7 @@ def comparisons(frame, opt):
 
 def analyse(raw, opt):
     """Persist one numerically defined analysis, independent of presentation."""
-    if opt.get("design","independent") not in ("independent","paired","repeated","factorial") or opt.get("paired") or opt.get("repeated"):
-        raise ValueError("配对或相关观测不能使用独立样本模型")
     kind = opt["chart"]
-    if kind not in ("dot","bar","line","dose","fit","heat","panels"):
-        raise ValueError("未知图型")
-    if opt.get("design")=="factorial" and opt.get("spread"):
-        raise ValueError("双因素分析不接受汇总数据")
-    if matched(opt) and opt.get("independent"):
-        raise ValueError("配对或重复测量不能同时声明每行独立")
-    if not matched(opt) and opt.get("subject"):
-        raise ValueError("带有实验单位 ID 的数据请明确选择配对或重复测量")
     method = {"fit":"OLS","dose":"LL.4","line":"series","heat":"cells","panels":"cells"}.get(kind,"groups")
     interval = "pointwise mean 95% CI" if kind in ("fit","dose") else opt["error"]
     design = {k:opt.get(k) for k in ("x","y","group","spread","n","xunit","yunit",
@@ -246,6 +300,7 @@ def analyse(raw, opt):
                   source="summary" if opt.get("spread") else "raw",
                   structure=opt.get("design","independent") if not opt.get("spread") else "supplied")
     data = pd.read_csv(io.BytesIO(raw), dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    checked = prepare(data,opt)
     import matplotlib
     versions=dict(numpy=np.__version__,pandas=pd.__version__,
                   scipy=scipy.__version__,matplotlib=matplotlib.__version__)
@@ -266,13 +321,11 @@ def analyse(raw, opt):
                 types["x"]=str
             stats = pd.read_csv("estimates.csv",dtype=types,keep_default_na=False,
                                 na_values={"n":[""],"lower":[""],"upper":[""]},float_precision="round_trip")
-            for c in [opt["y"]] + ([] if method in ("groups","cells") else [opt["x"]]):
-                data[c] = pd.to_numeric(data[c]).astype(float)
             audit.update(settings_sha256=digest(Path("settings.json").read_bytes()),reused=True)
             Path("analysis.json").write_text(json.dumps(audit,indent=2),encoding="utf8")
-            return data, stats, audit
+            return checked, stats, audit
     diagnostics = []
-    frame, stats = calculate(data,opt,diagnostics)
+    frame, stats = estimate(checked,opt,diagnostics)
     pairs = comparisons(frame,opt)
     stats.to_csv("estimates.csv",index=False,encoding="utf-8-sig")
     pairs.to_csv("comparisons.csv",index=False,encoding="utf-8-sig")

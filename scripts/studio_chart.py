@@ -74,6 +74,11 @@ def annotate(ax, stats, df, opt):
 
 def axis_title(opt, axis):
     title = opt.get(axis+"label") or opt[axis]
+    if opt.get("english_axes") and not opt.get(axis+"label"):
+        names = {"时间":"Time","浓度":"Concentration","组别":"Group","处理":"Treatment","剂量":"Dose",
+                 "温度":"Temperature","响应":"Response","测量值":"Measurement","读数":"Reading",
+                 "样本":"Sample","去除率":"Removal","因子":"Factor"}
+        title = names.get(title,title)
     unit = opt.get(axis+"unit","").strip()
     return f"{title} ({unit})" if unit else title
 
@@ -142,6 +147,10 @@ def draw(df, stats, opt, audit):
     colors = ["#126D83","#C4562A","#6252A2","#168469","#A33762","#947122"]
     if opt.get("palette")=="okabe":
         colors = ["#0072B2","#D55E00","#009E73","#CC79A7","#E69F00","#56B4E9"]
+    if opt.get("mono_single") and stats.series.nunique()==1:
+        opt = dict(opt,mono=True)
+    if opt.get("mono"):
+        colors = ["#303030"]*len(colors)
     dark = "#252525" if opt.get("mono") else "#192935"
     english = opt.get("english",False)
     plt.rcParams.update({"font.sans-serif":["SimHei","Microsoft YaHei","DejaVu Sans"],
@@ -149,6 +158,20 @@ def draw(df, stats, opt, audit):
                          "font.size":8,"axes.spines.right":False,"axes.spines.top":False,
                          "axes.linewidth":.7,"text.parse_math":False})
     width = 89 if opt.get("single") else 183
+    audit["presentation"] = dict(
+        chart=kind, template="studio_chart.py", version=3,
+        template_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        size_mm=[width,60],dpi=300,units=[opt.get("xunit",""),opt.get("yunit","")],
+        axes=[axis_title(opt,"x"),axis_title(opt,"y")],
+        scale=["log" if kind=="dose" else "category" if kind in ("heat","panels","bar","dot") else "linear",
+               "category" if kind=="heat" else "linear"],
+        colors=colors[:stats.series.nunique()] if kind!="heat" else
+               ("Greys" if opt.get("mono") else "cividis" if opt.get("palette")=="okabe" else "viridis"),
+        annotation=opt.get("annotation","none"), identity=bool(opt.get("identity")),
+        grid=bool(opt.get("heat_lines") if kind=="heat" else opt.get("grid",True)),
+        domain=opt.get("domain","general"),selection=opt.get("selection","manual"),
+        mono=bool(opt.get("mono")))
+    Path("analysis.json").write_text(json.dumps(audit,indent=2,allow_nan=False),encoding="utf8")
     fig, ax = plt.subplots(figsize=(width/25.4, 60/25.4), dpi=300, layout="constrained")
     ax.set_axisbelow(True)
     if opt.get("grid",True):

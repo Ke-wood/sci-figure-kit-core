@@ -149,8 +149,23 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("table")
     ap.add_argument("settings")
-    ap.add_argument("output")
+    ap.add_argument("output",nargs="?")
+    ap.add_argument("--recommend",action="store_true",help="Inspect compatible choices without rendering")
+    ap.add_argument("--chart",help="One-time choice, subject to the same checks")
+    ap.add_argument("--defaults",action="store_true",help="Read personal appearance preferences")
     args = ap.parse_args()
+    import studio_policy as policy
+    rows=open_table(args.table)[0]
+    opts=json.loads(Path(args.settings).read_text("utf-8-sig"))
+    personal=policy.load_defaults() if args.defaults else {}
+    if args.recommend:
+        result=policy.recommend(rows,{"error":"SEM",**personal,**opts},personal,opts,args.chart)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        raise SystemExit(0 if result["choices"] else 1)
+    if not args.output:
+        ap.error("请提供输出目录")
+    if args.chart or args.defaults or opts.get("chart") in (None,"auto"):
+        opts=policy.resolve(rows,opts,personal,opts,args.chart)
     with tempfile.TemporaryDirectory() as tmp:
-        project = preview(open_table(args.table)[0],json.loads(Path(args.settings).read_text("utf8")),tmp)
+        project = preview(rows,opts,tmp)
         print(save(project,args.output))

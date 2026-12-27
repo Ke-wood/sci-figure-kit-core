@@ -65,10 +65,10 @@ def annotate(ax, stats, df, opt):
     if len(sig)>5:
         raise ValueError("超过 5 条显著比较，请改用字母标注")
     for i,(a,b,p) in enumerate(sorted(sig,key=lambda ab:ab[1]-ab[0])):
-        h = top+i*step*1.65
+        h = top+step*.32+i*step*1.65
         ax.plot([a,a,b,b],[h-step*.24,h,h,h-step*.24],lw=.65,color="#333333")
         ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7,bbox=backdrop)
-    ax.set_ylim(bottom,top+step*1.65*len(sig))
+    ax.set_ylim(bottom,top+step*(.32+1.65*len(sig)))
     return "Holm P < 0.05 only" if sig else "No Holm P < 0.05"
 
 
@@ -124,11 +124,11 @@ def cells(fig, ax, stats, opt, desc, colors):
         for i,(panel,label) in enumerate(zip(axes,series)):
             sub = stats[stats.series==label].set_index("x").reindex(columns)
             panel.errorbar(range(len(columns)),sub["mean"],yerr=(sub.upper-sub.lower)/2,
-                           fmt="o",capsize=2,lw=1,ms=4,color="#222222" if opt.get("mono") else colors[i])
+                           fmt="o",capsize=3.2,lw=.85,ms=2.4,barsabove=True,color=colors[i])
             labels = [str(c)+(f"\nn={int(n)}" if pd.notna(n) else "") for c,n in zip(columns,sub.n)]
             panel.set_xticks(range(len(columns)),labels,fontsize=7,rotation=25 if len(columns)>4 else 0)
             panel.set_xlim(-.5,len(columns)-.5)
-            panel.set_title(str(label),fontsize=8)
+            panel.set_title(f"({chr(97+i)})  {label}",fontsize=8)
             if opt.get("grid",True):
                 panel.grid(axis="y",color="#e4e4e4",lw=.5)
         axes[0].set_ylabel(axis_title(opt,"y"))
@@ -203,6 +203,8 @@ def draw(df, stats, opt, audit):
                           ("未提供","unreported"),("无法估计误差","error unavailable"),
                           ("残差近零","near-zero residuals")]:
             desc = desc.replace(key,value)
+    if opt.get("design") in ("paired","repeated"):
+        desc += "   paired" if english else "   同一 ID 连线"
     if kind in ("heat","panels"):
         cells(fig,ax,stats,opt,desc,colors)
         return export(fig)

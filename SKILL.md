@@ -13,6 +13,8 @@ allowed-tools: [Bash, Read, Write, Glob, Grep]
 
 希望自行操作时，优先使用组装目录 FigureStudio.cmd 或 figkit 运行 scripts/studio.py。支持粘贴、Excel、CSV、TSV、点图、柱图、折线、线性拟合及带 drc 的 LL.4。独立原始分组可显式选择 Welch 与 Holm。比较标注只读取 comparisons.csv。区分个别差值区间与校正 P，检查 analysis.json 中的假设、估计和验证误差。批量操作使用 scripts/studio_data.py 和同一 settings.json。自定义脚本仍走 workbench.py。读入已有项目时保留旧版本，核对实验单位和现有误差列。
 
+设计页可选择独立观测、两条件配对、完整重复测量或平衡双因素。配对按 ID 对齐，可选两两配对 t 检验与 Holm 校正。双因素固定效应报告主效应和交互作用，可切换热图与分面点图。缺测纵向、非平衡和聚类观测不得冒充独立重复。先核对研究设计，再用 studio_data.py 的 --recommend 查看候选和排除原因。个人偏好只保存图型与样式。
+
 ## 数据图默认标注误差
 
 - 出图前逐面板核对实验单位、独立重复数 n、配对或重复测量结构，以及输入给出的误差类型。技术重复先按独立单位汇总。已给 SD、SEM 或区间上下界时保留原定义，来源不明时先核实。

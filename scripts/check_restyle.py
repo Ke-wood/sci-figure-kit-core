@@ -26,6 +26,11 @@ def run(tmp):
     assert second["reused"] and not first["reused"]
     for name in ("estimates.csv","comparisons.csv"):
         assert (a/name).read_bytes()==(b/name).read_bytes()
+    assert second["presentation"]["mono"] and not first["presentation"]["mono"]
+    _,color=make("color",a,palette="okabe")
+    assert color["reused"] and color["presentation"]["colors"]!=first["presentation"]["colors"]
+    assert color["estimates_sha256"]==first["estimates_sha256"]
+    assert color["comparisons_sha256"]==first["comparisons_sha256"]
     assert "Holm P" in (b/"out.svg").read_text("utf8")
     (b/"comparisons.csv").write_text("edited")
     c,fresh=make("changed",b)

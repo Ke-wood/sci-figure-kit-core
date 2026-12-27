@@ -77,7 +77,7 @@ def prepare(df, opt):
         raise ValueError("双因素分析不接受汇总数据")
     if matched(opt) and opt.get("independent"):
         raise ValueError("配对或重复测量不能同时声明每行独立")
-    if not matched(opt) and opt.get("subject"):
+    if opt.get("subject") and not matched(opt):
         raise ValueError("带有实验单位 ID 的数据请明确选择配对或重复测量")
 
     x, y, group = (opt.get(k) for k in ("x", "y", "group"))
@@ -148,6 +148,8 @@ def prepare(df, opt):
                 raise ValueError("需要平衡完整的双因素设计，每格至少两行")
     elif ng>6:
         raise ValueError("系列超过六组")
+    if kind=="line" and any(g[x].nunique()<2 for _,g in (df.groupby(group) if group else [("",df)])):
+        raise ValueError("每条折线需要至少两个不同 X 值")
     if kind=="dose" and (group or nx<5 or (df[x]<=0).any() or df[y].nunique()<2):
         raise ValueError("LL.4 需要单系列、至少五个不同正剂量和变化的响应")
     if kind=="fit":
@@ -156,6 +158,13 @@ def prepare(df, opt):
                 raise ValueError("回归每系列需至少三行且 X 有变化")
     if opt.get("compare") and (not 2<=nx<=50 or df.groupby(x).size().min()<2):
         raise ValueError("比较需要 2 至 50 组，每组至少两个观测")
+    if opt.get("compare") and matched(opt):
+        mat=subject_matrix(df,opt)
+        for a,b in combinations(mat.columns,2):
+            if (mat[a]-mat[b]).nunique()==1:
+                raise ValueError("配对差值恒定，不能计算配对 t 检验")
+    elif opt.get("compare") and (df.groupby(x)[y].nunique()==1).sum()>1:
+        raise ValueError("两组方差同时为零，无法计算 Welch 检验")
     return df
 
 
@@ -173,8 +182,6 @@ def estimate(df,opt,diagnostics):
     if opt.get("design")=="factorial":
         diagnostics.append(factorial(df,opt))
     if kind=="dose":
-        if group or (df[x]<=0).any() or df[x].nunique()<5:
-            raise ValueError("LL.4 需要单系列、至少五个不同的正剂量，不能自动删除零剂量")
         return df, dose(df,x,y,diagnostics)
     rows = []
     for label, sub in (df.groupby(group, sort=False) if group else [("", df)]):
@@ -273,7 +280,7 @@ def comparisons(frame, opt):
         raise ValueError("需要 2 至 50 组，且每组至少两个独立观测")
     rows = []
     for (a,u),(b,v) in combinations(groups,2):
-        if u.var()==v.var()==0:
+        if not matched(opt) and u.var()==v.var()==0:
             raise ValueError("两组方差同时为零，无法计算 Welch 检验")
         if matched(opt) and (u-v).nunique()==1:
             raise ValueError("配对差值恒定，不能计算配对 t 检验")

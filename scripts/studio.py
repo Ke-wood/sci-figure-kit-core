@@ -9,12 +9,16 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from PIL import Image, ImageTk
 import studio_data as sd
 
-CHARTS = {"分组点图":"dot","分组柱图":"bar","时间 / 剂量折线":"line","线性回归":"fit"}
-if (sd.HERE.parent/"mods/drc/templates/dose_response.R").is_file():
-    CHARTS["剂量反应 LL.4"] = "dose"
+import studio_policy as policy
+
+CHARTS = policy.CHARTS.copy()
+if not (sd.HERE.parent/"mods/drc/templates/dose_response.R").is_file():
+    CHARTS.pop("剂量反应 LL.4")
+DESIGNS = {"独立观测 / 已汇总":"independent","两条件配对":"paired",
+           "完整重复测量":"repeated","平衡双因素":"factorial"}
 ANNOTATIONS = {"不标注":"none","共享字母":"letters","显著括号":"brackets"}
 PALETTES = {"深青 / 暖橙":"teal","Okabe-Ito":"okabe"}
-CHOICES = {"chart":CHARTS,"annotation":ANNOTATIONS,"palette":PALETTES}
+CHOICES = {"chart":CHARTS,"design":DESIGNS,"domain":policy.DOMAINS,"annotation":ANNOTATIONS,"palette":PALETTES}
 DEMO = """组别,测量值,时间
 对照,1.1,1
 对照,1.4,2
@@ -53,6 +57,13 @@ class Studio:
         self.rows, self.project, self.revision = [], None, 0
         self.image = None
         self.history = []
+        try:
+            self.personal = policy.load_defaults()
+        except (ValueError,OSError) as exc:
+            self.personal={}
+            messagebox.showwarning("个人偏好未读取",str(exc))
+        self.project_choices = {}
+        self.selection = "manual"
         bar = tk.Frame(win,bg="#143846")
         bar.pack(fill="x")
         tk.Label(bar,text="  FIGURE  /  科研绘图",fg="white",bg="#143846",
@@ -72,7 +83,7 @@ class Studio:
         self.export = ttk.Button(panel,text="保存新版本及全部图件",command=self.save,state="disabled")
         self.export.pack(side="bottom",fill="x",pady=4)
         self.go.pack(side="bottom",fill="x",pady=4)
-        controls = ttk.Notebook(panel)
+        self.controls = controls = ttk.Notebook(panel)
         controls.pack(fill="both",expand=True)
         self.fields, self.boxes, self.toggles = {}, {}, {}
         self.cache = None
@@ -80,13 +91,17 @@ class Studio:
                 ("数据", [("chart","图型",list(CHARTS)),("x","X / 组别",[]),("y","Y / 测量值",[]),
                          ("group","系列",[]),("spread","误差列",[]),("n","样本量列",[]),
                          ("error","误差类型",["SEM","SD","95% CI"]),("independent","每行是独立实验单位",False)]),
-                ("分析", [("experimental_unit","实验单位",None),("xunit","X 单位",None),("yunit","Y 单位",None),
+                ("设计", [("design","设计类型",list(DESIGNS)),("subject","单位 ID",[]),
+                         ("experimental_unit","实验单位",None),("domain","分析方向",list(policy.DOMAINS))]),
+                ("分析", [("xunit","X 单位",None),("yunit","Y 单位",None),
                          ("compare","两两 Welch 检验 + Holm 校正",False),
                          ("annotation","比较标注",list(ANNOTATIONS)),("comparable","X 和 Y 是同一可比量",False),
-                         ("identity","显示 1:1 参考线",False)]),
+                         ("identity","显示 1:1 参考线",False),
+                         ("english_axes","常用轴名转英文",False)]),
                 ("样式", [("xlabel","横轴标题",None),("ylabel","纵轴标题",None),("palette","配色",list(PALETTES)),
                          ("mono","黑白印刷",False),("single","单栏 89 mm（默认双栏 183 mm）",False),
-                         ("grid","水平参考网格",True),("english","英文统计标注",False)])]:
+                         ("grid","水平参考网格",True),("english","英文统计标注",False),
+                         ("mono_single","单系列优先黑白",False),("heat_lines","热图显示格线",False)])]:
             tab = ttk.Frame(controls,padding=10)
             controls.add(tab,text="  "+title+"  ")
             tab.columnconfigure(1,weight=1)
@@ -110,9 +125,15 @@ class Studio:
             if title=="数据":
                 self.hint = tk.StringVar(value="原始值留空误差列。汇总表选择已有 SD 或 SEM。")
                 help_label = ttk.Label(tab,textvariable=self.hint)
+            elif title=="设计":
+                help_label = ttk.Label(tab,text="配对与重复测量请指定 ID 列和条件 X。双因素使用 X 与系列列。推荐前先确认各列与独立性。")
+                self.suggest_button = ttk.Button(tab,text="检查条件并推荐图型",command=self.recommend)
+                self.suggest_button.grid(row=5,columnspan=2,sticky="ew",pady=7)
+                ttk.Button(tab,text="保存当前图型和样式为个人默认",command=self.remember).grid(row=6,columnspan=2,sticky="ew",pady=4)
+                ttk.Button(tab,text="恢复内置默认",command=self.reset_defaults).grid(row=7,columnspan=2,sticky="ew",pady=4)
             else:
-                help_label = ttk.Label(tab,text=("组间比较仅用于独立原始观测。共享字母表示未检出差异。回归显示逐点均值区间。"
-                    if title=="分析" else "切换样式会复用已核验的结果。英文标注不翻译列名和组名，请按需另填轴标题。"))
+                help_label = ttk.Label(tab,text=("共享字母表示未检出差异。回归使用逐点均值区间。英文轴名仅映射常用字段，手填标题优先。"
+                    if title=="分析" else "切换样式会复用已核验的结果。颜色和注释随项目保存。"))
             help_label.configure(wraplength=268,foreground="#516b77")
             help_label.grid(row=len(items),columnspan=2,sticky="w",pady=5)
         self.indep_box = self.toggles["independent"]
@@ -142,7 +163,7 @@ class Studio:
             scroll.pack(side=side,fill=fill)
             self.grid.configure(**{axis+"scrollcommand":scroll.set})
         self.grid.pack(fill="both",expand=True)
-        for k in ("chart","spread"):
+        for k in ("chart","spread","design"):
             self.boxes[k].bind("<<ComboboxSelected>>",self.sync)
         self.grid.bind("<Double-1>",self.edit)
         win.bind("<Control-z>",self.undo)
@@ -163,14 +184,23 @@ class Studio:
     def load(self, rows, title, opts=None):
         if self.history and not messagebox.askyesno("切换数据","放弃未保存的单元格编辑？"):
             return
-        opts = opts or sd.suggest(rows[0])
+        self.project_choices = dict(opts or {})
+        self.selection = "project" if opts and "chart" in opts else "domain"
+        if not opts:
+            opts = {**self.personal,**sd.suggest(rows[0])}
+            preferred = opts.pop("chart",None)
+            if preferred in CHARTS.values() and not (opts.get("spread") and preferred in ("fit","dose")):
+                opts["chart"]=preferred
+                self.selection = "personal"
+            if opts.get("spread") and opts.get("chart") not in ("dot","bar"):
+                opts["chart"]="dot"
         if opts.get("chart")=="dose" and "dose" not in CHARTS.values():
             raise ValueError("此项目需要包含 drc 的组装版，请使用正式入口")
         self.rows = rows
         self.history.clear()
         self.views.select(0)
         names = rows[0]
-        for key in ("x","y","group","spread","n"):
+        for key in ("x","y","group","spread","n","subject"):
             self.boxes[key].configure(values=names if key in ("x","y") else [""]+names)
         for k,v in self.fields.items():
             default = {"x":names[0],"y":names[1],"error":"SEM","mono":False,"single":False,"independent":False}.get(k,"")
@@ -190,7 +220,7 @@ class Studio:
             self.grid.insert("","end",iid=str(i),values=row)
         self.info.configure(text=f"{title}    /    {len(rows)-1} 行 × {len(names)} 列    ·    双击编辑副本（预览前 500 行）")
         self.sync()
-        self.status.set("原始观测请确认独立性。汇总数据请选择误差列，并核对 SD 或 SEM。")
+        self.status.set("可在设计页检查图型。配对数据需指定 ID，汇总表请核对误差列。")
 
     def browse(self):
         path = filedialog.askopenfilename(filetypes=[("数据表","*.csv *.tsv *.xlsx *.txt")])
@@ -215,16 +245,34 @@ class Studio:
 
     def sync(self,event=None):
         chart = CHARTS[self.fields["chart"].get()]
+        design=DESIGNS[self.fields["design"].get()]
+        paired=design in ("paired","repeated")
+        if event is not None and event.widget is self.boxes["chart"]:
+            self.selection = "manual"
+        if event is not None and event.widget is self.boxes["design"]:
+            if paired and chart not in ("dot","bar"):
+                self.fields["chart"].set("分组点图")
+            if design=="factorial" and chart not in ("heat","panels"):
+                self.fields["chart"].set("矩阵热图")
+            chart=CHARTS[self.fields["chart"].get()]
+            self.fields["independent"].set(False)
+        self.boxes["subject"].configure(state="readonly" if paired else "disabled")
+        if not paired:
+            self.fields["subject"].set("")
+        self.toggles["compare"].configure(text="两两配对 t 检验 + Holm 校正" if paired else "两两 Welch 检验 + Holm 校正")
         fit = chart in ("fit","dose")
         if chart in ("bar","dot","dose"):
             self.fields["group"].set("")
-        if fit:
-            if self.fields["spread"].get():
-                self.fields["independent"].set(False)
-            self.fields["spread"].set("")
+        if fit and not self.fields["spread"].get():
             self.fields["error"].set("95% CI")
         spread = self.fields["spread"].get()
-        if chart=="dose":
+        if fit and spread:
+            hint="当前为汇总数据，不能直接拟合。请导入原始观测或改用点图。"
+        elif paired:
+            hint="按设计页的 ID 列对齐条件。原始点按同一实验单位连线，误差表示各条件边际误差。"
+        elif chart in ("heat","panels"):
+            hint="X 和系列分别对应两个分类因素，Y 为测量值。在设计页可选平衡双因素方差分析。"
+        elif chart=="dose":
             hint="单系列正剂量，至少 5 个不同水平。LL.4 使用对数横轴，不自动剔除零剂量。"
         elif chart=="fit":
             hint="数值 X 和 Y。各系列独立拟合，报告训练误差与留一验证误差。"
@@ -249,8 +297,8 @@ class Studio:
             self.fields["identity"].set(False)
         for k,enabled in {"compare":can_compare,"comparable":chart=="fit","identity":identity}.items():
             self.toggles[k].configure(state="normal" if enabled else "disabled")
-        self.indep_box.configure(state="disabled" if spread else "normal")
-        if spread:
+        self.indep_box.configure(state="disabled" if spread or paired else "normal")
+        if spread or paired:
             self.fields["independent"].set(False)
         if not spread:
             self.fields["n"].set("")
@@ -260,7 +308,7 @@ class Studio:
             self.fields["error"].set("SEM")
         self.boxes["error"].configure(values=["SD","SEM"] if spread else ["SEM","SD","95% CI"])
         for key,enabled in {"spread":not fit,"error":not fit,"n":bool(spread),
-                            "group":chart in ("fit","line")}.items():
+                            "group":chart in ("fit","line","heat","panels")}.items():
             self.boxes[key].configure(state="readonly" if enabled else "disabled")
 
     def undo(self,event=None):
@@ -283,12 +331,58 @@ class Studio:
             self.grid.item(item,values=self.rows[i])
             self.dirty()
 
-    def render(self):
-        if not self.rows:
-            return self.browse()
+    def options(self):
         opts = {k:v.get() for k,v in self.fields.items()}
         for k, choices in CHOICES.items():
             opts[k] = choices[opts[k]]
+        opts["selection"] = self.selection
+        return opts
+
+    def remember(self):
+        self.personal=policy.preferences(self.options())
+        policy.save_defaults(self.personal)
+        self.status.set("已保存图型与样式。不会记住数据列、检验或实验设计。")
+
+    def reset_defaults(self):
+        policy.save_defaults({})
+        self.personal={}
+        self.status.set("新表将使用内置默认设置。当前项目未改动。")
+
+    def recommend(self):
+        if not self.rows:
+            return self.browse()
+        rev = self.revision
+        self.suggest_button.configure(state="disabled")
+        self.status.set("正在核对输入、统计前提和后端可用性…")
+        job=self.pool.submit(policy.recommend,[row.copy() for row in self.rows],
+                             self.options(),self.personal,self.project_choices)
+        def done():
+            if not job.done():
+                self.win.after(100,done)
+                return
+            self.suggest_button.configure(state="normal")
+            if rev!=self.revision:
+                return
+            info=job.result()
+            names={v:k for k,v in policy.CHARTS.items()}
+            compatible=[names[k] for k in info["choices"]]
+            lines=["可用图型    "+"、".join(compatible)] if compatible else ["当前条件下没有可用图型"]
+            if compatible:
+                source={"project":"项目偏好","personal":"个人默认","domain":"分析方向和数据结构"}[info["source"]]
+                lines.append("推荐依据    "+source)
+                self.fields["chart"].set(compatible[0])
+                self.selection=info["source"]
+                self.sync()
+            lines.extend(names[k]+"    "+reason for k,reason in info["excluded"].items())
+            self.show_text("\n".join(lines))
+            self.views.select(1)
+            self.status.set("推荐 "+compatible[0]+"，可手选其他可用图型" if compatible else "请检查右侧提示")
+        done()
+
+    def render(self):
+        if not self.rows:
+            return self.browse()
+        opts = self.options()
         self.dirty()
         rev = self.revision
         self.go.configure(state="disabled")

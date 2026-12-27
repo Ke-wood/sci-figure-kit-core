@@ -154,7 +154,9 @@ class Studio(QMainWindow):
                 ("新建项目 · 选择表格",self.create_with_layout,"Ctrl+N"),
                 ("快速新建 Long 表、分析与图形",self.create,""), ("打开项目目录",self.open_folder,"Ctrl+O"),
                 ("打开工作区目录",self.open_workspace,"Ctrl+Shift+O"), ("保存",self.save,"Ctrl+S"),
-                ("另存为新项目",self.save_as,"Ctrl+Shift+S"), ("恢复历史到编辑区",self.restore,"")]:
+                ("另存为新项目",self.save_as,"Ctrl+Shift+S"),
+                ("查看与导出历史结果",self.results_history,"Ctrl+Shift+H"),
+                ("恢复历史到编辑区",self.restore,"")]:
             action = self.files.addAction(text, slot)
             if shortcut:
                 action.setShortcut(shortcut)
@@ -465,6 +467,13 @@ class Studio(QMainWindow):
             self.persist(self.active)
         else:
             self.save_as()
+
+    def results_history(self):
+        from versions import Versions
+        if not self.active.folder:
+            QMessageBox.information(self,"结果历史","请先将项目保存到本地目录")
+            return
+        self.handle(lambda:self.dialog(Versions))
 
     def restore(self):
         doc = self.active

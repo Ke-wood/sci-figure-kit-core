@@ -83,6 +83,27 @@ def check(root):
         assert not other.active.pages[adjustment].rows
         assert not other.active.pages[doc.analysis].export.isEnabled()
         assert other.active.pages[doc.current].external.isNull()
+        other.active.mark()
+        other.save()
+        before = other.active.data()
+        from versions import Versions
+        browser = Versions(other)
+        assert browser.report is None
+        browser.version.setCurrentIndex(1)
+        assert browser.report.tables==report.tables
+        previous=Path(root)/"previous.zip"
+        with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(previous),"")):
+            browser.report.save()
+        with zipfile.ZipFile(archive) as a,zipfile.ZipFile(previous) as b:
+            assert all(a.read(f)==b.read(f) for f in a.namelist())
+        if len(sys.argv)>1:
+            browser.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            browser.show()
+            QApplication.processEvents()
+            browser.grab().scaledToWidth(900,Qt.TransformationMode.SmoothTransformation).save(
+                str(Path(sys.argv[1])/"p23-history.png"))
+        browser.close()
+        assert other.active.data()==before and not other.active.dirty
     doc.table.item(0,1).setText("5")
     assert not follow.rows
     assert doc.plot.external.isNull() and not report.export.isEnabled()

@@ -93,6 +93,9 @@ Welch’s ANOVA 使用支持 equal_var=False 的 SciPy，所有组方差必须�
 - Plugin 中心控制桌面插件，和工具栏快捷菜单同步。
 - Mod 中心从相邻 Mods 仓库或 Core 内置目录读取清单，展示科研后端装载状态。已装载且未被后端禁用的 Mod 可加入 AI 草稿引用列表，偏好单独保存到 mod-references.ini。此入口不安装、卸载或更改 P1 科研后端。登记为候选且无清单的条目不纳入计数。
 
+- 在 Mod 中心按科研任务筛选，搜索会跨任务查找。“全部 Mod”保留原有 ID。“项目推荐”只提供说明和可复制的仓库地址。选中 sci-figure 或 ggpubfigs 后可查看合成数据样图、打开模板目录。新模板按各自 docs.md 运行，尚未加入表格的 Analyze 菜单。
+- 选择“配色”后可比较已启用的 Python 和 R 色板。相同类型与色序只展示一次，保留各来源，支持复制 HEX。缺少后端时只显示可用结果。灰度和色觉模拟仅供人工检查。
+
 ## 桌面插件协议 figure-studio.ui/1
 
 从“桌面插件”勾选“表格速览”后，面板与菜单命令一起启用。关闭时所有项目同步移除面板和命令。重启后保留开关。仅扫描 desktop/plugins/<id>/plugin.json，参见 [示例](plugins/table-info/plugin.json)。目录名和 id 相同，使用小写字母开头的短横线、数字、小写字母组合，最多 48 字符。title 和 command 只提供文字，fields 可选 project、rows、columns、missing，宿主根据当前项目填充。默认关闭，不接受额外字段、脚本、外部路径或可执行入口。

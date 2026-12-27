@@ -138,6 +138,11 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out",required=True,type=Path)
     args=ap.parse_args()
+    # Source checkouts keep manifests in a sibling repository. Packaged
+    # installations must continue to honour their own selected subset.
+    sibling = HERE.parents[1]/"mods/mods"
+    if not (Path(mod.MODS_DIR)/"_catalog.json").is_file() and (sibling/"_catalog.json").is_file():
+        mod.MODS_DIR = str(sibling)
     cfg,_=mod.load_config()
     rows,notes=collect(mod._installed_ids(cfg))
     try:

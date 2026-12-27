@@ -1,10 +1,11 @@
 """Separate desktop dialogs. Scientific state is read-only, with local P2 visibility."""
 import json
 import os
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QVBoxLayout,
@@ -154,6 +155,9 @@ class ModCenter(QDialog):
         self.settings = host.mod_options
         self.task = QComboBox()
         box.addWidget(self.task)
+        self.palette_button = QPushButton("比较 Python 与 R 色板 · 灰度与色觉模拟")
+        self.palette_button.clicked.connect(self.compare_palettes)
+        box.addWidget(self.palette_button)
         self.count = message(box, "")
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索科研 Mod、环境或用途")
@@ -165,6 +169,12 @@ class ModCenter(QDialog):
         self.folder = QPushButton("打开模板目录")
         self.folder.clicked.connect(self.open_templates)
         box.addWidget(self.folder)
+        self.github = QPushButton("在 GitHub 查看项目")
+        self.github.clicked.connect(self.open_repo)
+        box.addWidget(self.github)
+        self.samples = QPushButton("查看合成数据样图")
+        self.samples.clicked.connect(self.preview_examples)
+        box.addWidget(self.samples)
         self.local = QCheckBox("在 P2 的 AI 草稿中允许引用")
         box.addWidget(self.local)
         message(box, "仅影响 P2 引用列表。装载状态来自后端记录，不代表已经通过运行验证。")
@@ -189,6 +199,8 @@ class ModCenter(QDialog):
                         self.groups[group["name"]] = ids
                         self.hints.update(group["tools"])
                 for item in data.get("recommendations", []):
+                    if not re.fullmatch(r"[\w-]+/[\w-][\w.-]*",item["repo"]):
+                        continue
                     self.projects.append((item["repo"], "仅推荐", item["env"],
                                           item["summary"]+"\nhttps://github.com/"+item["repo"]))
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -198,6 +210,37 @@ class ModCenter(QDialog):
             self.task.addItem("项目推荐")
         self.task.currentIndexChanged.connect(self.filter)
         self.filter()
+
+    def compare_palettes(self):
+        from palette_browser import PaletteBrowser
+        dialog = PaletteBrowser(self)
+        dialog.run()
+        dialog.exec()
+        dialog.deleteLater()
+
+    def open_repo(self):
+        index = self.listing.currentRow()
+        if index >= 0 and self.filtered[index] in self.projects:
+            QDesktopServices.openUrl(QUrl("https://github.com/"+self.filtered[index][0]))
+
+    def preview_examples(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("模板样图 · 合成数据")
+        layout = QVBoxLayout(dialog)
+        choices = QComboBox()
+        view = QLabel()
+        view.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(choices)
+        layout.addWidget(view)
+        def display(index):
+            image = QPixmap(str(self.examples[index]))
+            view.setPixmap(image.scaled(850, 520, Qt.AspectRatioMode.KeepAspectRatio,
+                                        Qt.TransformationMode.SmoothTransformation))
+        choices.currentIndexChanged.connect(display)
+        for path in self.examples:
+            choices.addItem({"groups":"独立组 · 均值及组间差异","paired":"配对 · 个体轨迹与均值差"}.get(path.stem,path.stem))
+        dialog.exec()
+        dialog.deleteLater()
 
     def open_templates(self):
         index = self.listing.currentRow()
@@ -210,6 +253,7 @@ class ModCenter(QDialog):
         self.listing.clear()
         query = self.search.text().strip().casefold()
         task = self.task.currentText()
+        self.palette_button.setVisible(task == "配色" and not query)
         ids = self.groups.get(task, [])
         if query:
             self.filtered = [r for r in self.rows + self.projects
@@ -220,8 +264,9 @@ class ModCenter(QDialog):
             self.filtered = [r for mid in ids for r in self.rows if r[0]==mid]
         else:
             self.filtered = self.rows
-        for mid, status, env, _ in self.filtered:
-            self.listing.addItem(f"{mid}    ·    {env}    ·    {status}    {self.hints.get(mid,'')}")
+        for mid, status, env, summary in self.filtered:
+            hint = summary.split("\n")[0] if status == "仅推荐" else self.hints.get(mid,"")
+            self.listing.addItem(f"{mid}    ·    {env}    ·    {status}    {hint}")
         scope = "跨任务搜索" if query else task
         self.count.setText(f"{scope}    /    {len(self.filtered)} 项    ·    共 {len(self.rows)} 份 Mod 清单")
         self.listing.setCurrentRow(0 if self.filtered else -1)
@@ -232,6 +277,12 @@ class ModCenter(QDialog):
         templates = self.root / mid / "templates"
         available = bool(mid and status != "仅推荐" and templates.is_dir())
         self.folder.setEnabled(available)
+        self.folder.setVisible(status != "仅推荐")
+        self.local.setVisible(status != "仅推荐")
+        self.github.setVisible(status == "仅推荐")
+        self.examples = sorted(path for path in (templates.parent/"examples").glob("*.png")
+                               if path.resolve().is_relative_to(self.root.resolve())) if available else []
+        self.samples.setVisible(bool(self.examples))
         names = sorted(p.name for p in templates.iterdir() if p.is_file()) if available else []
         self.detail.setText(summary + ("\n模板 · " + " / ".join(names) if names else ""))
         self.local.setEnabled(status == "已装载")

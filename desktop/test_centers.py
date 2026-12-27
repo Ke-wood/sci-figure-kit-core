@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from studio import QApplication, Studio, QCheckBox, Settings, PluginCenter, ModCenter
@@ -61,6 +62,9 @@ class Centers(unittest.TestCase):
             dialog.task.setCurrentText("项目推荐")
             self.assertIn("github.com/demo/demo", dialog.detail.text())
             self.assertFalse(dialog.local.isEnabled() or dialog.folder.isEnabled())
+            with patch("centers.QDesktopServices.openUrl") as launch:
+                dialog.github.click()
+                self.assertEqual(launch.call_args.args[0].toString(),"https://github.com/demo/demo")
             host.close()
 
     def test_settings(self):

@@ -34,14 +34,31 @@ if __name__=="__main__":
         for method,folder,request in generated:
             style = defaults(request["plan"])
             style.update(title="Saved estimates",theme="mono",marker=120,stroke=115,font=105,grid=False)
+            style["fine"] = dict(width=150,cap=5,line="dashed",ink="#823456",opacity=30,
+                                 colors={str(request["rows"][0][0]):"#123fab"},posthoc=True,
+                                 offset=3,rise=4,spacing=2)
+            if method!="factorial":
+                style["fine"]["axes"] = {"x" if method=="intervals" else "y":{"min":-10,"max":100,"step":10}}
             if style["view"]=="dot":
                 style["view"]="bar"
             if style["view"]=="points":
                 style["view"]="raincloud"
+            if method=="dose":
+                style["fine"]["axes"]["x"] = {"min":.1,"max":100}
+            if method in ("pair_py","pair_r"):
+                style["fine"]["colors"] = {"A":"#123fab"}
             original = {p:p.read_bytes() for p in folder.iterdir() if p.is_file() and p.stem!="out"}
             with patch("studio_analysis.analyse",side_effect=AssertionError("unexpected analysis")), \
                  patch("subprocess.run",side_effect=AssertionError("unexpected subprocess")):
                 render(folder,style)
             assert all(p.read_bytes()==v for p,v in original.items())
-            assert b"Saved estimates" in (folder/"out.svg").read_bytes()
+            svg = (folder/"out.svg").read_bytes()
+            assert b"Saved estimates" in svg
+            if method not in ("factorial","fit","dose"):
+                assert b"#123fab" in svg,method
+                assert b"#823456" in svg,method
+            if method=="welch":
+                assert b"sig-letter-" in svg
+            if method=="paired":
+                assert b"sig-bracket-" in svg and b"sig-label-" in svg
             print(method,"redraw OK",flush=True)

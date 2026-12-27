@@ -62,7 +62,7 @@ def annotate(ax, stats, df, opt, comparisons=None):
         marks = compact_letters(labels,pairs)
         for i,key in enumerate(labels):
             pos = max(stats.upper.iloc[i],df.loc[df[opt["x"]]==key,opt["y"]].max())
-            ax.text(i,pos+step*.4,marks[key],ha="center",va="bottom",weight="bold",bbox=backdrop)
+            ax.text(i,pos+step*.4,marks[key],ha="center",va="bottom",weight="bold",bbox=backdrop,gid=f"sig-letter-{i}")
         ax.set_ylim(bottom,top+step*1.4)
         return "Holm 0.05 · shared letters = not significant"
     sig = [(labels.index(a),labels.index(b),p) for a,b,p in pairs if p<.05]
@@ -70,8 +70,8 @@ def annotate(ax, stats, df, opt, comparisons=None):
         raise ValueError("超过 5 条显著比较，请改用字母标注")
     for i,(a,b,p) in enumerate(sorted(sig,key=lambda ab:ab[1]-ab[0])):
         h = top+step*.32+i*step*1.65
-        ax.plot([a,a,b,b],[h-step*.24,h,h,h-step*.24],lw=.65,color="#333333")
-        ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7,bbox=backdrop)
+        ax.plot([a,a,b,b],[h-step*.24,h,h,h-step*.24],lw=.65,color="#333333",gid=f"sig-bracket-{i}")
+        ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7,bbox=backdrop,gid=f"sig-label-{i}")
     ax.set_ylim(bottom,top+step*(.32+1.65*len(sig)))
     return "Holm P < 0.05 only" if sig else "No Holm P < 0.05"
 

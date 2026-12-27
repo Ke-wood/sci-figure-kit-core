@@ -1,5 +1,10 @@
 """Graph-local controls and a coalescing queue for the isolated drawing process."""
 import json
+from copy import deepcopy
+from fine_controls import FineControls
+from PySide6.QtGui import QShortcut
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QHBoxLayout
 from pathlib import Path
 import shutil
 import tempfile
@@ -23,6 +28,16 @@ class GraphPanel(QWidget):
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         form.addRow(self.note)
+        self.undo = QPushButton("撤销")
+        self.redo = QPushButton("重做")
+        self.undo.setToolTip("撤销此图外观 Ctrl+Z")
+        self.redo.setToolTip("重做此图外观 Ctrl+Y / Ctrl+Shift+Z")
+        self.undo.clicked.connect(lambda:self.travel("undo"))
+        self.redo.clicked.connect(lambda:self.travel("redo"))
+        history = QHBoxLayout()
+        history.addWidget(self.undo)
+        history.addWidget(self.redo)
+        form.addRow(history)
         self.title = QLineEdit()
         self.title.setMaxLength(64)
         self.title.setPlaceholderText("可选标题")
@@ -44,7 +59,12 @@ class GraphPanel(QWidget):
             self.sizes[key] = spin
         self.grid = QCheckBox("显示参考网格")
         form.addRow(self.grid)
+        self.fine = FineControls(self)
+        form.addRow(self.fine)
+        for widget in self.findChildren(QWidget):
+            widget.installEventFilter(self)
         reset = QPushButton("恢复此图原始外观")
+        reset.installEventFilter(self)
         form.addRow(reset)
         self.title.textChanged.connect(self.changed)
         self.theme.currentIndexChanged.connect(self.changed)
@@ -81,6 +101,14 @@ class GraphPanel(QWidget):
             spin.setValue(style[k])
         self.layout().setRowVisible(self.sizes["marker"],method!="factorial")
         self.grid.setChecked(style["grid"])
+        plot = self.doc.plot
+        if not hasattr(plot,"has_shortcuts"):
+            for key,btn in (("Ctrl+Z",self.undo),("Ctrl+Y",self.redo),("Ctrl+Shift+Z",self.redo)):
+                short = QShortcut(key,plot)
+                short.setContext(Qt.ShortcutContext.WidgetShortcut)
+                short.activated.connect(btn.click)
+            plot.has_shortcuts = True
+        self.fine.bind(style,plan,report,plot)
         self.loading = False
         self.show()
         self.setEnabled(not plan or bool(report.snapshot))
@@ -97,9 +125,27 @@ class GraphPanel(QWidget):
                      ("appearance" not in obj or page.rendered is not None))
         doc.export_graph.setEnabled(ready)
         doc.save_figure.setEnabled(ready)
+        self.undo.setEnabled(page.history.can_undo)
+        self.redo.setEnabled(page.history.can_redo)
         self.note.setText(page.graph_message or "仅修改此图 · 分析结果保持不变")
 
-    def changed(self,*_):
+    def eventFilter(self,widget,event):
+        if event.type() in (QEvent.Type.ShortcutOverride,QEvent.Type.KeyPress):
+            ctrl = Qt.KeyboardModifier.ControlModifier
+            if event.modifiers() in (ctrl,ctrl|Qt.KeyboardModifier.ShiftModifier) and event.key() in (Qt.Key.Key_Z,Qt.Key.Key_Y):
+                event.accept()
+                if event.type()==QEvent.Type.KeyPress:
+                    (self.undo if event.key()==Qt.Key.Key_Z and event.modifiers()==ctrl else self.redo).click()
+                return True
+        return super().eventFilter(widget,event)
+
+    def travel(self,direction):
+        doc = self.doc
+        obj = doc.book.items[doc.current]
+        doc.book.put(getattr(doc.plot.history,direction)(obj))
+        doc.update_branch(doc.current)
+
+    def changed(self,*_,merge=None):
         if self.loading:
             return
         doc = self.doc
@@ -109,7 +155,25 @@ class GraphPanel(QWidget):
         style = dict(title="".join(c for c in self.title.text() if c.isprintable()),
                      view=self.view.currentData() or "original",theme=self.theme.currentData(),
                      grid=self.grid.isChecked(),**{k:v.value() for k,v in self.sizes.items()})
-        doc.book.change(doc.current,appearance=style)
+        if self.fine.data:
+            style["fine"] = deepcopy(self.fine.data)
+        if self.sender() is self.title:
+            merge = "title"
+        for key,spin in self.sizes.items():
+            if self.sender() is spin:
+                merge = key
+        self.apply_change(dict(obj,appearance=style),merge)
+
+    def apply_change(self,item,merge=None,refresh=False):
+        doc = self.doc
+        obj = doc.book.items[doc.current]
+        if item==obj:
+            return
+        doc.book.put(item)
+        doc.plot.history.record(obj,item,merge)
+        if refresh:
+            doc.update_branch(doc.current)
+            return
         doc.mark()
         doc.redraw([doc.current])
         self.status()
@@ -120,8 +184,7 @@ class GraphPanel(QWidget):
         item.pop("appearance",None)
         if "plan" not in doc.book.items[item["source"]]:
             item.update(style="dot",points=True)
-        doc.book.put(item)
-        doc.update_branch(doc.current)
+        self.apply_change(item,refresh=True)
 
     def request(self,uid,report):
         doc = self.doc
@@ -201,7 +264,7 @@ class GraphPanel(QWidget):
                         else:
                             self.commit()
                     continue
-                self.complete("" if result["ok"] else result["error"])
+                self.complete("" if result["ok"] else result["error"],result.get("warning",""))
             except (ValueError,KeyError,TypeError):
                 self.complete("无效的绘图响应")
 
@@ -211,7 +274,7 @@ class GraphPanel(QWidget):
             current = self.doc.pages.get(uid) is page and page.render_key==key
             self.proc.write(b"export\n" if current else b"skip\n")
 
-    def complete(self,error):
+    def complete(self,error,warning=""):
         if not self.job:
             return
         self.timeout.stop()
@@ -226,7 +289,7 @@ class GraphPanel(QWidget):
                 else:
                     page.external = img
                     page.rendered = tmp
-            page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else ""
+            page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else warning
             if error:
                 page.external = QPixmap()
                 page.problem = page.graph_message

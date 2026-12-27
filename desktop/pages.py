@@ -454,8 +454,8 @@ class Pages(QWidget):
     def appearance(self):
         uid = self.current
         if self.book.items[uid]["kind"] == "graph":
-            self.book.change(uid,style=STYLES[self.chart.currentIndex()],points=self.points.isChecked())
-            self.update_branch(uid)
+            self.graph_panel.apply_change(dict(self.book.items[uid],style=STYLES[self.chart.currentIndex()],
+                                               points=self.points.isChecked()),refresh=True)
 
     def rename_tab(self, index):
         if index >= 0:

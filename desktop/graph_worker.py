@@ -16,6 +16,7 @@ from matplotlib.collections import PathCollection
 from matplotlib.text import Text
 from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan
 from graph_style import COLORS,validate_style
+from fine_render import apply_fine
 
 
 @lru_cache(maxsize=2)
@@ -41,7 +42,9 @@ def figure(folder,style):
         stats = audit["template_result"]
         if list(data)!=[s["group"] for s in stats["groups"]]:
             raise ValueError("原始数据和估计结果的组别不匹配")
-        return group["plot"](data,stats,None,stats["ylabel"],style["view"],style["theme"])
+        args = (data,stats,None,stats["ylabel"],style["view"],style["theme"])
+        overrides = style.get("fine",{}).get("colors")
+        return group["plot"](*args,group_colors=overrides) if overrides else group["plot"](*args)
     if method=="intervals":
         intervals = template("interval_plot.py")
         rows = intervals["load"]((folder/"data.csv").read_bytes())
@@ -56,7 +59,7 @@ def figure(folder,style):
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None)
 
 
-def decorate(fig,style):
+def decorate(fig,style,group=False):
     stroke,marker,font = [style[k]/100 for k in ("stroke","marker","font")]
     theme = COLORS[style["theme"]]
     palette = dict(zip(("#0072b2","#d55e00","#009e73","#cc79a7","#e69f00","#56b4e9"),theme))
@@ -66,7 +69,7 @@ def decorate(fig,style):
         if isinstance(c,str) and c in ("none","auto"):
             return c
         rgba = colors.to_rgba(c)
-        target = palette.get(colors.to_hex(rgba))
+        target = None if group else palette.get(colors.to_hex(rgba))
         return colors.to_rgba(target,rgba[3]) if target else c
 
     if style["title"].strip():
@@ -126,7 +129,9 @@ def render(folder,style,preview=None):
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
                              "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
             fig = figure(folder,style)
-            decorate(fig,style)
+            audit = json.loads((folder/"analysis.json").read_text("utf8"))
+            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS)
+            warning = apply_fine(fig,style.get("fine",{}),audit)
             if preview:
                 fig.set_dpi(144)
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
@@ -135,6 +140,7 @@ def render(folder,style,preview=None):
                 fig.set_layout_engine("none")
             for ext in ("png","pdf","svg"):
                 fig.savefig(folder/("out."+ext),dpi=300)
+            return warning
     finally:
         plt.close("all")
 
@@ -152,8 +158,8 @@ if __name__=="__main__":
                 if message["warm"] in GROUP_EFFECTS:
                     template("group_effects.py")
                 continue
-            render(Path(message["folder"]),message["style"],preview_ready)
-            response = {"ok":True}
+            warning = render(Path(message["folder"]),message["style"],preview_ready)
+            response = {"ok":True,"warning":warning or ""}
         except Exception as exc:
             response = {"ok":False,"error":str(exc)[:350]}
         print(json.dumps(response),flush=True)

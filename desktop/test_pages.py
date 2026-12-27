@@ -40,6 +40,31 @@ class PagesTests(unittest.TestCase):
         self.w.show()
         self.app.processEvents()
 
+    def test_fine_descriptive_graph(self):
+        doc = self.w.active
+        panel = doc.graph_panel
+        fine = panel.fine
+        name = doc.plot.groups[0][0]
+        before = doc.plot.grab().toImage()
+        fine.set_value("colors",{name:"#ba1348"})
+        fine.spins["cap"][0].setValue(0)
+        fine.line.setCurrentIndex(2)
+        fine.fields["min"].setText("0")
+        fine.fields["max"].setText("20")
+        fine.fields["step"].setText("5")
+        fine.apply_axis()
+        self.assertEqual(doc.plot.axis,(0,20,[0,5,10,15,20]))
+        self.assertNotEqual(before,doc.plot.grab().toImage())
+        panel.undo.click()
+        self.assertIsNone(doc.plot.axis[2])
+        self.assertEqual(fine.data["colors"][name],"#ba1348")
+        doc.points.click()
+        self.assertFalse(panel.redo.isEnabled())
+        panel.undo.click()
+        self.assertTrue(doc.points.isChecked())
+        panel.reset()
+        self.assertEqual(before,doc.plot.grab().toImage())
+
     def test_same_result_independent_appearance(self):
         doc = self.w.active
         first, source = doc.current, doc.analysis

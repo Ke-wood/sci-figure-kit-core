@@ -9,6 +9,8 @@ import zipfile
 
 from PySide6.QtCore import Qt,QEventLoop
 from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
+from PySide6.QtGui import QColor
 from studio import Studio
 from projects import read_project
 
@@ -55,6 +57,41 @@ def check(host,tmp,capture=None):
     panel.draw()
     panel.title.setText("Final title")
     print("Warm draw with superseded request",round(settle(doc),3),flush=True)
+    fine = panel.fine
+    fine.fields["min"].setText("20")
+    fine.fields["max"].setText("10")
+    fine.apply_axis()
+    assert fine.message.text() and not fine.data
+    for key,value in (("min","2"),("max","18"),("step","2")):
+        fine.fields[key].setText(value)
+    fine.apply_axis()
+    assert not fine.message.text()
+    fine.axis.setCurrentIndex(1)
+    fine.fields["min"].setText("-1")
+    fine.fields["max"].setText("5")
+    fine.fields["step"].setText("1")
+    fine.apply_axis()
+    for i,color in enumerate(("#27728A","#BA542C","#6E5494")):
+        fine.group.setCurrentIndex(i)
+        with patch("fine_controls.QColorDialog.getColor",return_value=QColor(color)):
+            fine.swatch.click()
+    fine.line.setCurrentIndex(1)
+    fine.spins["cap"][0].setValue(4)
+    fine.spins["width"][0].setValue(125)
+    fine.section.setCurrentIndex(fine.section.findData(3))
+    fine.posthoc.click()
+    fine.spins["rise"][0].setValue(3)
+    assert panel.undo.isEnabled()
+    QTest.keyClick(panel.title,Qt.Key.Key_Z,Qt.KeyboardModifier.ControlModifier)
+    assert "rise" not in fine.data and panel.redo.isEnabled()
+    QTest.keyClick(panel.title,Qt.Key.Key_Y,Qt.KeyboardModifier.ControlModifier)
+    assert fine.data["rise"]==3
+    saved_style = doc.book.items[second]["appearance"]
+    panel.reset()
+    assert "appearance" not in doc.book.items[second]
+    panel.undo.click()
+    assert doc.book.items[second]["appearance"]==saved_style
+    settle(doc)
     assert doc.plot.external.toImage()!=before
     assert doc.pages[first].external.toImage()==before
     assert doc.results.snapshot==snapshot and doc.results.tables==tables
@@ -63,7 +100,9 @@ def check(host,tmp,capture=None):
     with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(archive),"")):
         doc.export_graph.click()
     with zipfile.ZipFile(archive) as package:
-        assert json.loads(package.read("appearance.json"))["view"]=="box"
+        assert json.loads(package.read("appearance.json"))==saved_style
+        svg = package.read("out.svg")
+        assert b"adj. p" in svg and b"#ba542c" in svg and b"stroke-dasharray" in svg
         assert b"Final title" in package.read("out.svg") and b"Old title" not in package.read("out.svg")
         for name in ("request.json","analysis.json","estimates.csv","comparisons.csv"):
             assert package.read(name)==(Path(report.tmp.name)/name).read_bytes()
@@ -77,6 +116,7 @@ def check(host,tmp,capture=None):
         host.grab().scaledToWidth(1300,Qt.TransformationMode.SmoothTransformation).save(str(capture))
     doc.tabs.setCurrentWidget(doc.pages[first])
     assert not panel.title.text() and doc.save_figure.isEnabled()
+    assert not panel.undo.isEnabled() and not panel.redo.isEnabled()
     doc.tabs.setCurrentWidget(doc.pages[second])
     assert panel.title.text()=="Final title" and doc.save_figure.isEnabled()
     saved = tmp/"reopen"
@@ -88,6 +128,8 @@ def check(host,tmp,capture=None):
     settle(copy)
     assert copy.results.snapshot==snapshot and copy.graph_panel.title.text()=="Final title"
     assert copy.pages[first].external.toImage()==before
+    assert copy.graph_panel.fine.data==saved_style["fine"]
+    assert not copy.graph_panel.undo.isEnabled()
     copy.graph_panel.reset()
     assert copy.plot.external.toImage()==before
     copy.dirty = False

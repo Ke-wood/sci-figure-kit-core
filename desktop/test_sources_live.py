@@ -1,4 +1,5 @@
 import os
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,7 +39,17 @@ class LinkedFiles(unittest.TestCase):
         # Let that read finish before simulating the next external save.
         if os.name=="nt" and hasattr(self,"links") and self.uid in self.links.jobs:
             self.links.jobs[self.uid].result(timeout=5)
-        os.replace(tmp,self.csv)
+        # Windows can retain a short sharing lock even after the read completes.
+        # Retry only the simulated writer, without pumping Qt or skipping checks.
+        deadline = time.monotonic()+1
+        while True:
+            try:
+                os.replace(tmp,self.csv)
+                break
+            except PermissionError as exc:
+                if getattr(exc,"winerror",None) not in (5,32) or time.monotonic()>=deadline:
+                    raise
+                time.sleep(.025)
 
     def open_window(self,new=False):
         host=Studio(self.root/"local")

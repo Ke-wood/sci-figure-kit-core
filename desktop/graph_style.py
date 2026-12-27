@@ -1,5 +1,49 @@
 """Presentation only. No statistical parameters or filesystem references."""
-from methods import GROUP_EFFECTS, VIEWS, THEMES
+import re
+from graph_axes import validate_axis
+from methods import GROUP_EFFECTS, VIEWS, THEMES, PAIR_EFFECTS
+
+LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
+          "offset":(-30,30), "opacity":(5,70)}
+
+
+def dimensions(method):
+    if method=="factorial":
+        return {}
+    if method=="intervals":
+        return {"x":"X · 区间"}
+    if method in ("dose","fit"):
+        return {"x":"X · log" if method=="dose" else "X","y":"Y"}
+    axes = {"y":"Y"}
+    if method in GROUP_EFFECTS:
+        axes["x2"] = "B · X 差值"
+    if method in PAIR_EFFECTS:
+        axes["y2"] = "B · Y 差值"
+    return axes
+
+
+def validate_fine(fine):
+    def color(c):
+        return isinstance(c,str) and re.fullmatch("#[0-9a-fA-F]{6}",c)
+    if not isinstance(fine,dict):
+        raise ValueError("精修参数无效")
+    for key,value in fine.items():
+        if key=="axes" and isinstance(value,dict) and set(value)<={"x","y","x2","y2"}:
+            for spec in value.values():
+                validate_axis(spec)
+        elif key=="colors" and isinstance(value,dict) and all(
+                isinstance(k,str) and color(c) for k,c in value.items()):
+            continue
+        elif key=="ink" and color(value):
+            continue
+        elif key=="line" and value in ("solid","dashed","dotted"):
+            continue
+        elif key=="posthoc" and type(value) is bool:
+            continue
+        elif key in LIMITS and type(value) is int and LIMITS[key][0]<=value<=LIMITS[key][1]:
+            continue
+        else:
+            raise ValueError("精修参数无效")
 
 BASIC = {"dot":"Dot plot","bar":"Bar plot"}
 COLORS = {
@@ -25,12 +69,13 @@ def defaults(plan):
 
 
 def validate_style(style):
-    if (not isinstance(style,dict) or set(style)!=set(defaults({}))
+    if (not isinstance(style,dict) or set(style)-{"fine"}!=set(defaults({}))
             or style["view"] not in (*VIEWS,*BASIC,"original") or style["theme"] not in tuple(THEMES)
             or type(style["grid"]) is not bool or not isinstance(style["title"],str)
             or len(style["title"])>64 or not style["title"].isprintable()
             or any(type(style[k]) is not int or not 60<=style[k]<=160 for k in ("font","stroke","marker"))):
         raise ValueError("图形属性无效")
+    validate_fine(style.get("fine",{}))
 
 
 def resolve(obj,plan):

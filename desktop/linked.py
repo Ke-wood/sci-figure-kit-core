@@ -1,0 +1,174 @@
+"""Project-local data -> analysis -> graph links. No desktop state or global cache."""
+from copy import deepcopy
+import math
+import statistics
+from uuid import uuid4, UUID
+
+PARENT = {"analysis": "table", "graph": "analysis"}
+ERRORS = ("SD", "SEM", "IQR")
+STYLES = ("dot", "bar")
+
+
+def check_rows(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 5000:
+        raise ValueError("数据表需要 1 至 5000 行")
+    if any(not isinstance(row, list) or len(row) != 2 or
+           not all(isinstance(v, str) for v in row) for row in rows):
+        raise ValueError("数据表需要组名与观测值两列")
+
+
+def validate_links(data):
+    if (not isinstance(data, dict) or set(data) != {"objects", "draft"} or
+            not isinstance(data["draft"], str) or not isinstance(data["objects"], list)):
+        raise ValueError("项目对象格式无效")
+    ids, names = {}, set()
+    required = {"table": {"rows"}, "analysis": {"source","error"},
+                "graph": {"source","points","style"}}
+    for obj in data["objects"]:
+        if not isinstance(obj, dict) or obj.get("kind") not in tuple(required):
+            raise ValueError("项目对象类型无效")
+        kind = obj["kind"]
+        if set(obj) != {"id", "kind", "name"} | required[kind]:
+            raise ValueError("项目对象字段无效")
+        uid, name = obj["id"], obj["name"]
+        if not isinstance(uid,str) or str(UUID(uid)) != uid or uid in ids:
+            raise ValueError("对象标识无效或重复")
+        if (not isinstance(name,str) or not name or name.strip() != name or
+                not name.isprintable() or len(name) > 80 or name.casefold() in names):
+            raise ValueError("名称应为项目内唯一的 1 至 80 个可见字符")
+        names.add(name.casefold())
+        ids[uid] = kind
+        if kind == "table":
+            check_rows(obj["rows"])
+        elif kind == "analysis" and obj["error"] not in ERRORS:
+            raise ValueError("分析方法无效")
+        elif kind == "graph" and (type(obj["points"]) is not bool or obj["style"] not in STYLES):
+            raise ValueError("图形设置无效")
+    if "table" not in ids.values():
+        raise ValueError("项目至少保留一张数据表")
+    for obj in data["objects"]:
+        if obj["kind"] in PARENT:
+            source = obj["source"]
+            if not isinstance(source,str) or ids.get(source) != PARENT[obj["kind"]]:
+                raise ValueError(f"{obj['name']} 的来源缺失或类型不符")
+
+
+def upgrade(data):
+    if "objects" in data:
+        validate_links(data)
+        return deepcopy(data)
+    table, analysis, graph = [str(uuid4()) for _ in range(3)]
+    result = dict(draft=data["draft"], objects=[
+        dict(id=table, name="Data 1", kind="table", rows=deepcopy(data["rows"])),
+        dict(id=graph, name="Graph 1", kind="graph", source=analysis, points=data["points"], style="dot"),
+        dict(id=analysis, name="Summary", kind="analysis", source=table, error=data["error"])])
+    validate_links(result)
+    return result
+
+
+def summarize(rows, error):
+    if error not in ERRORS:
+        raise ValueError("未知统计方式")
+    groups = {}
+    for i, (name, raw) in enumerate(rows, 1):
+        if not name.strip() and not raw.strip():
+            continue
+        try:
+            value = float(raw)
+            if not name.strip() or not math.isfinite(value) or abs(value) > 1e100 or 0 < abs(value) < 1e-100:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"请检查第 {i} 行的组名与数值") from None
+        groups.setdefault(name.strip(), []).append(value)
+    if not groups:
+        raise ValueError("请先在来源表填写组名和数值")
+    result = []
+    for name, values in groups.items():
+        n = len(values)
+        if n < 2:
+            raise ValueError(f"{name} 只有一次观测，无法估计误差或四分位数")
+        if error == "IQR":
+            q1, median, q3 = statistics.quantiles(values, method="inclusive")
+            result.append((name, values, median, (q1, q3)))
+        else:
+            sd = statistics.stdev(values)
+            result.append((name, values, statistics.mean(values), sd if error == "SD" else sd/math.sqrt(n)))
+    return result
+
+
+def interval(m, spread):
+    return spread if isinstance(spread, tuple) else (m-spread, m+spread)
+
+
+class Book:
+    def __init__(self, data):
+        current = upgrade(data)
+        self.items = {obj["id"]:obj for obj in current["objects"]}
+        self.cache = {}
+
+    def export(self, draft):
+        return dict(objects=deepcopy(list(self.items.values())), draft=draft)
+
+    def children(self, uid):
+        return [key for key, item in self.items.items() if item.get("source") == uid]
+
+    def lineage(self, uid):
+        chain = [uid]
+        while "source" in self.items[chain[0]]:
+            chain.insert(0,self.items[chain[0]]["source"])
+        return chain
+
+    def affected(self, uid):
+        yield uid
+        for child in self.children(uid):
+            yield from self.affected(child)
+
+    def result(self, uid):
+        analysis = self.items[uid]
+        if analysis["kind"] != "analysis":
+            raise ValueError("只可计算分析对象")
+        if uid not in self.cache:
+            try:
+                groups = summarize(self.items[analysis["source"]]["rows"], analysis["error"])
+                self.cache[uid] = (groups, "")
+            except ValueError as exc:
+                self.cache[uid] = ([], str(exc))
+        return self.cache[uid]
+
+    def put(self, item):
+        uid = item["id"]
+        candidate = {**self.items, uid:item}
+        validate_links(dict(objects=list(candidate.values()), draft=""))
+        previous = self.items.get(uid)
+        self.items[uid] = item
+        if previous is None or any(item.get(k) != previous.get(k) for k in ("rows","error","source")):
+            for key in self.affected(uid):
+                self.cache.pop(key, None)
+        return uid
+
+    def create(self, kind, name, source=None, error="SD"):
+        item = dict(id=str(uuid4()), kind=kind, name=name.strip())
+        if kind == "table":
+            item.update(rows=[["",""] for _ in range(12)])
+        elif kind == "analysis":
+            item.update(source=source, error=error)
+        elif kind == "graph":
+            item.update(source=source, points=True, style="dot")
+        return self.put(item)
+
+    def copy(self, uid, name):
+        return self.put(dict(deepcopy(self.items[uid]), id=str(uuid4()), name=name.strip()))
+
+    def change(self, uid, **fields):
+        if {"id","kind"} & fields.keys():
+            raise ValueError("不能修改对象标识或类型")
+        return self.put({**self.items[uid], **fields})
+
+    def remove(self, uid):
+        refs = [self.items[key]["name"] for key in self.children(uid)]
+        if refs:
+            raise ValueError("请先改接或移除下游引用：" + "、".join(refs))
+        remaining = [v for k,v in self.items.items() if k != uid]
+        validate_links(dict(objects=remaining, draft=""))
+        del self.items[uid]
+        self.cache.pop(uid,None)

@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
+from linked import validate_links
 
 NAME = "figure-studio.json"
 MAX_BYTES = 4 * 1024 * 1024
@@ -15,6 +16,8 @@ class Conflict(Exception):
 
 
 def validate(data):
+    if isinstance(data, dict) and "objects" in data:
+        return validate_links(data)
     if (not isinstance(data, dict) or set(data) != {"rows","draft","error","points"}
             or data["error"] not in ("SD","SEM") or type(data["points"]) is not bool
             or not isinstance(data["draft"], str) or not isinstance(data["rows"], list)
@@ -32,11 +35,13 @@ def load_snapshot(file):
     try:
         obj = json.loads(raw.decode("utf-8"))
         if (not isinstance(obj,dict) or set(obj) != {"format","id","version","data"}
-                or obj["format"] != "figure-studio/1"):
+                or obj["format"] not in ("figure-studio/1","figure-studio/2")):
             raise ValueError("项目格式不匹配")
         for key in ("id","version"):
             UUID(str(obj[key]))
         validate(obj["data"])
+        if ("objects" in obj["data"]) != (obj["format"] == "figure-studio/2"):
+            raise ValueError("项目格式与数据不匹配")
     except (KeyError, RecursionError, ValueError) as exc:
         raise ValueError("无法读取 P2 项目，请检查原件或历史版本") from exc
     return obj, hashlib.sha256(raw).hexdigest(), raw
@@ -82,7 +87,8 @@ def write_project(folder, data, expected):
             raise Conflict("原项目已移走，请另存副本")
         elif (folder/"project.json").exists():
             raise Conflict("此目录含旧工作台项目，请选择新目录")
-        payload = dict(format="figure-studio/1", id=uid, version=str(uuid4()), data=data)
+        fmt = "figure-studio/2" if "objects" in data else "figure-studio/1"
+        payload = dict(format=fmt, id=uid, version=str(uuid4()), data=data)
         raw = json.dumps(payload,ensure_ascii=False,indent=2).encode("utf-8")
         if len(raw) > MAX_BYTES:
             raise ValueError("项目超过预览版 4 MiB 上限")

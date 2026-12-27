@@ -14,7 +14,8 @@ class PreviewTests(unittest.TestCase):
         rows = [["a", str(i)] for i in range(1, 5)]
         self.assertAlmostEqual(summarize(rows, "SD")[0][-1], (5/3)**0.5)
         self.assertAlmostEqual(summarize(rows, "SEM")[0][-1], (5/3)**0.5/2)
-        for bad in (rows[:1], rows+[["a","nan"]], rows+[["",""]]):
+        self.assertEqual(summarize(rows + [["",""]],"SD"), summarize(rows,"SD"))
+        for bad in (rows[:1], rows+[["a","nan"]], [["",""]], rows+[["","4"]], rows+[["a",""]]):
             with self.assertRaises(ValueError):
                 summarize(bad, "SD")
 

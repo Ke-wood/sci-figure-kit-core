@@ -75,10 +75,10 @@ class Settings(QDialog):
             check.setChecked(action.isChecked())
             self.visibility.append(check)
             form.addRow("可见面板" if len(self.visibility) == 1 else "", check)
-        self.size = QComboBox()
-        self.size.addItems(["9","10","11","12","14"])
-        self.size.setCurrentText(str(host.options.value("font", "10")))
-        form.addRow("界面字号 (pt)", self.size)
+        self.font_size = QComboBox()
+        self.font_size.addItems(["9","10","11","12","14"])
+        self.font_size.setCurrentText(str(host.options.value("font", "10")))
+        form.addRow("界面字号 (pt)", self.font_size)
         self.error = QComboBox()
         self.error.addItems(["SD", "SEM"])
         self.error.setCurrentText(host.options.value("error","SD"))
@@ -87,6 +87,9 @@ class Settings(QDialog):
         self.cli.addItems(["codex", "claude"])
         self.cli.setCurrentText(host.options.value("cli","codex"))
         form.addRow("首选 AI CLI", self.cli)
+        self.auto = QCheckBox("停止编辑 3 秒后保存本地项目（含草稿）")
+        self.auto.setChecked(host.options.value("autosave",False,type=bool))
+        form.addRow("自动保存", self.auto)
         message(box,"默认误差仅用于新表。已打开项目保留原误差定义。AI 当前仅提供本地草稿。")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
@@ -98,7 +101,8 @@ class Settings(QDialog):
 
     def accept(self):
         host = self.parent()
-        for name, field in (("font",self.size), ("error",self.error), ("cli",self.cli)):
+        host.options.setValue("autosave", self.auto.isChecked())
+        for name, field in (("font",self.font_size), ("error",self.error), ("cli",self.cli)):
             host.options.setValue(name, field.currentText())
         for i, check in enumerate(self.visibility):
             host.options.setValue(f"visible{i}", check.isChecked())

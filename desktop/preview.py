@@ -10,13 +10,19 @@ from PySide6.QtWidgets import QWidget
 def summarize(rows, error):
     groups = {}
     for i, (name, raw) in enumerate(rows, 1):
+        if not name.strip() and not raw.strip():
+            continue
         try:
             value = float(raw)
-            if not name.strip() or not math.isfinite(value) or abs(value) > 1e100:
+            if not name.strip() or not math.isfinite(value) or abs(value) > 1e100 or 0 < abs(value) < 1e-100:
                 raise ValueError
         except ValueError:
             raise ValueError(f"请检查第 {i} 行的组名与数值") from None
         groups.setdefault(name.strip(), []).append(value)
+    if not groups:
+        raise ValueError("请先在 Data 1 填写组名和数值")
+    if len(groups) > 12:
+        raise ValueError("预览版单图最多显示 12 组")
     result = []
     for name, values in groups.items():
         n = len(values)

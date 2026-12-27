@@ -1,9 +1,13 @@
-"""Figure Studio P2.0 interactive prototype. Project edits live only in memory."""
+"""Figure Studio desktop preview with local versioned P2 projects."""
 import shutil
+import csv
+import io
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QStandardPaths, QSettings
+from PySide6.QtCore import Qt, QStandardPaths, QSettings, QTimer
+from PySide6.QtWidgets import QFileDialog, QInputDialog
+from projects import NAME, Conflict, load_snapshot, read_project, write_project
 from centers import Settings, PluginCenter, ModCenter, MODS, inventory, vendor_file
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QHeaderView, QLabel, QMainWindow,
@@ -58,8 +62,15 @@ class Project(QWidget):
         super().__init__()
         self.key = key
         self.dirty = False
+        self.folder = self.revision = self.node = None
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.auto = False
         self.tabs = QTabWidget()
         self.table = QTableWidget(12, 2)
+        from PySide6.QtGui import QShortcut
+        QShortcut("Ctrl+V", self.table, activated=self.paste,
+                  context=Qt.ShortcutContext.WidgetShortcut)
         self.table.setHorizontalHeaderLabels(["Group", "Response (a.u.)"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         for i, value in enumerate([10, 12, 11, 13, 14, 17, 15, 18, 21, 19, 23, 20]):
@@ -83,7 +94,7 @@ class Project(QWidget):
         self.points = QCheckBox("显示原始观测")
         self.points.setChecked(True)
         layout.addWidget(self.points)
-        note(layout, "合成数据 · 每行独立\n仅演示描述统计")
+        note(layout, "按独立观测展示描述统计\n每组至少需要两次观测")
         layout.addStretch()
         self.side.addTab(props, "属性")
         ai = panel("AI 助手  /  本地草稿")
@@ -109,6 +120,26 @@ class Project(QWidget):
         self.tabs.currentChanged.connect(self.refresh)
         self.refresh()
 
+    def paste(self):
+        try:
+            cells = list(csv.reader(io.StringIO(QApplication.clipboard().text()), delimiter="\t", strict=True))
+        except csv.Error:
+            QMessageBox.warning(self.table, "未粘贴", "请复制不含表头的两列数据")
+            return
+        if not cells:
+            return
+        row, col = max(0,self.table.currentRow()), max(0,self.table.currentColumn())
+        if row + len(cells) > 5000 or any(len(r) + col > 2 for r in cells):
+            QMessageBox.warning(self.table, "未粘贴", "从选中位置起，最多支持两列、总计 5000 行")
+            return
+        self.table.blockSignals(True)
+        self.table.setRowCount(max(self.table.rowCount(),row+len(cells)))
+        for i, fields in enumerate(cells, row):
+            for j, value in enumerate(fields, col):
+                self.table.setItem(i, j, QTableWidgetItem(value))
+        self.table.blockSignals(False)
+        self.changed()
+
     def insert_mod(self, index):
         if index > 0:
             self.draft.insertPlainText("@mod/" + self.references.itemText(index) + " ")
@@ -116,14 +147,38 @@ class Project(QWidget):
 
     def mark(self):
         self.dirty = True
+        if self.node:
+            self.node.setText(0, self.folder.name + " *")
+        if self.auto and self.folder:
+            self.timer.start(3000)
 
     def changed(self):
         self.mark()
         self.refresh()
 
-    def refresh(self):
-        rows = [[self.table.item(i, j).text() if self.table.item(i, j) else ""
+    def data(self):
+        return dict(rows=self.rows(), error=self.error.currentText(), points=self.points.isChecked(),
+                    draft=self.draft.toPlainText())
+
+    def rows(self):
+        return [[self.table.item(i, j).text() if self.table.item(i, j) else ""
                  for j in range(2)] for i in range(self.table.rowCount())]
+
+    def populate(self, data):
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(data["rows"]))
+        for i, row in enumerate(data["rows"]):
+            for j, cell in enumerate(row):
+                self.table.setItem(i, j, QTableWidgetItem(cell))
+        self.table.blockSignals(False)
+        self.error.setCurrentText(data["error"])
+        self.points.setChecked(data["points"])
+        self.draft.setPlainText(data["draft"])
+        self.refresh()
+        self.dirty = False
+
+    def refresh(self):
+        rows = self.rows()
         error = self.error.currentText()
         self.plot.refresh(rows, error, self.points.isChecked())
         self.context.setText("@ " + self.tabs.tabText(self.tabs.currentIndex()))
@@ -131,8 +186,9 @@ class Project(QWidget):
         for name, vals, mean, spread in self.plot.groups:
             lines.append(f"{name}\t {len(vals)}\t {mean:.5g}\t {spread:.5g}")
         self.results.setPlainText(self.plot.problem or "\n".join(lines))
-        facts = dict(project=self.key, rows=len(rows), columns=2,
-                     missing=sum(not v.strip() for row in rows for v in row))
+        filled = [row for row in rows if any(v.strip() for v in row)]
+        facts = dict(project=self.key, rows=len(filled), columns=2,
+                     missing=sum(not v.strip() for row in filled for v in row))
         for spec, label in self.extra.values():
             label.setText("\n\n".join(f"{LABELS[k]}    {facts[k]}" for k in spec["fields"]))
 
@@ -153,7 +209,7 @@ class Project(QWidget):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.0  ·  交互原型")
+        self.setWindowTitle("Figure Studio    /    P2.1  ·  本地项目预览")
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -169,11 +225,24 @@ class Studio(QMainWindow):
         brand = QLabel("  Figure Studio    ")
         brand.setObjectName("heading")
         bar.addWidget(brand)
+        self.files = QMenu("文件", self)
+        file_button = QPushButton("文件")
+        file_button.setMenu(self.files)
+        bar.addWidget(file_button)
+        for text, slot, shortcut in [
+                ("新建空白项目",self.create,"Ctrl+N"), ("打开项目目录",self.open_folder,"Ctrl+O"),
+                ("打开工作区目录",self.open_workspace,"Ctrl+Shift+O"), ("保存",self.save,"Ctrl+S"),
+                ("另存为新项目",self.save_as,"Ctrl+Shift+S"), ("恢复历史到编辑区",self.restore,"")]:
+            action = self.files.addAction(text, slot)
+            if shortcut:
+                action.setShortcut(shortcut)
+                self.addAction(action)
+        self.roots = {}
         self.split = QSplitter()
         self.setCentralWidget(self.split)
         self.split.setHandleWidth(3)
         self.projects = {}
-        self.workspace = self.tree("工作区", "实验室")
+        self.workspace = self.tree("工作区", "本地与合成样例")
         self.objects = self.tree("项目", "导航")
         self.nav = []
         for section, title, index in [("Data Tables","Data 1",0), ("Graphs","Graph 1",1),
@@ -186,6 +255,7 @@ class Studio(QMainWindow):
         self.objects.currentItemChanged.connect(self.navigate)
         backend = [f"{name}  ·  " + ("已检测" if shutil.which(name) else "未发现")
                    for name in ("codex", "claude")]
+        self.backend = backend
         self.active = None
         for name, titles in [("课题 A", ["暴露实验","恢复实验"]), ("课题 B", ["暴露实验"])]:
             group = QTreeWidgetItem(self.workspace, [name])
@@ -239,7 +309,8 @@ class Studio(QMainWindow):
             self.set_mods(inventory(MODS, vendor_file()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             self.set_mods([])
-        self.statusBar().addPermanentWidget(QLabel(" 合成数据   ·   仅本次会话   ·   离线预览   "))
+        self.statusBar().addPermanentWidget(QLabel(" 本地项目   ·   AI 离线   "))
+        self.statusBar().showMessage("合成样例   /   使用文件菜单新建项目或另存副本")
 
     def dialog(self, cls):
         window = cls(self)
@@ -254,6 +325,9 @@ class Studio(QMainWindow):
             action.setChecked(self.options.value(f"visible{i}",True,type=bool))
         for doc in self.projects.values():
             doc.backend.setCurrentIndex(int(self.options.value("cli","codex") == "claude"))
+            doc.auto = self.options.value("autosave",False,type=bool)
+            if not doc.auto:
+                doc.timer.stop()
 
     def set_mods(self, rows):
         self.mod_rows = rows
@@ -290,7 +364,7 @@ class Studio(QMainWindow):
         self.active = doc
         self.objects.setHeaderLabel(item.text(0))
         self.select_nav(doc.tabs.currentIndex())
-        self.statusBar().showMessage(key)
+        self.statusBar().showMessage(str(key) if doc.folder else "合成样例   /   " + key)
 
     def navigate(self, item):
         index = item.data(0, Qt.ItemDataRole.UserRole) if item else None
@@ -324,11 +398,156 @@ class Studio(QMainWindow):
         self.visibility[-1].setChecked(True)
         self.active.side.setCurrentIndex(1)
 
+    def open_path(self, folder):
+        folder = Path(folder).resolve()
+        if folder in self.projects:
+            self.workspace.setCurrentItem(self.projects[folder].node)
+            return
+        data, revision = read_project(folder)
+        if folder.parent not in self.roots:
+            root = QTreeWidgetItem(self.workspace, [folder.parent.name or str(folder.parent)])
+            root.setToolTip(0, str(folder.parent))
+            self.roots[folder.parent] = root
+        root = self.roots[folder.parent]
+        doc = Project(str(folder), 0, self.backend)
+        doc.populate(data)
+        doc.folder, doc.revision = folder, revision
+        doc.node = QTreeWidgetItem(root, [folder.name])
+        doc.node.setData(0, Qt.ItemDataRole.UserRole, folder)
+        doc.node.setToolTip(0, str(folder))
+        doc.tabs.currentChanged.connect(self.select_nav)
+        doc.auto = self.options.value("autosave",False,type=bool)
+        doc.timer.timeout.connect(lambda: self.persist(doc))
+        doc.backend.setCurrentIndex(int(self.options.value("cli","codex") == "claude"))
+        self.projects[folder] = doc
+        for key, spec in self.registry.items():
+            doc.plugin(spec, key in self.prefs.enabled)
+        self.set_mods(self.mod_rows)
+        root.setExpanded(True)
+        self.workspace.setCurrentItem(doc.node)
+
+    def choose(self, new=False):
+        name = QFileDialog.getExistingDirectory(self, "选择新建或空白目录" if new else "选择目录")
+        return Path(name).resolve() if name else None
+
+    def handle(self, operation):
+        try:
+            operation()
+            return True
+        except (ValueError, OSError, Conflict) as exc:
+            QMessageBox.warning(self, "项目操作未完成", str(exc))
+            return False
+
+    def open_folder(self):
+        folder = self.choose()
+        if folder:
+            self.handle(lambda: self.open_path(folder))
+
+    def open_workspace(self):
+        root = self.choose()
+        if not root:
+            return
+        def load():
+            folders = sorted(d for d in root.iterdir() if d.is_dir() and
+                             d.resolve().parent == root and (d/NAME).is_file())
+            if not folders:
+                raise ValueError("此目录下没有 P2 项目子目录")
+            for folder in folders:
+                self.handle(lambda: self.open_path(folder))
+        self.handle(load)
+
+    def new_path(self, folder, data):
+        if folder in self.projects or any(folder.iterdir()):
+            raise ValueError("请选择空目录，已有文件会保留")
+        write_project(folder, data, None)
+        self.open_path(folder)
+
+    def create(self):
+        folder = self.choose(True)
+        if folder:
+            data = dict(rows=[["",""] for _ in range(12)],draft="",points=True,
+                        error=self.options.value("error","SD"))
+            if self.handle(lambda: self.new_path(folder,data)):
+                self.active.tabs.setCurrentIndex(0)
+
+    def save_as(self):
+        doc = self.active
+        folder = self.choose(True)
+        if folder and self.handle(lambda: self.new_path(folder,doc.data())):
+            if not doc.folder:
+                doc.dirty = False
+
+    def persist(self, doc):
+        doc.timer.stop()
+        if not doc.dirty:
+            return True
+        def write():
+            doc.revision = write_project(doc.folder, doc.data(), doc.revision)
+            doc.dirty = False
+            doc.node.setText(0, doc.folder.name)
+            if doc is self.active:
+                self.statusBar().showMessage("已保存    " + str(doc.folder))
+        return self.handle(write)
+
+    def save(self):
+        if self.active.folder:
+            self.persist(self.active)
+        else:
+            self.save_as()
+
+    def restore(self):
+        doc = self.active
+        if not doc.folder or doc.dirty:
+            QMessageBox.information(self,"历史版本","请先保存当前项目和未保存的修改")
+            return
+        def choose_version():
+            from datetime import datetime
+            history = doc.folder/"history"
+            if history.resolve() != history:
+                raise ValueError("历史目录不可重定向")
+            files = sorted(history.glob("*.json"),key=lambda p:p.stat().st_mtime,reverse=True)
+            if not files:
+                raise ValueError("当前还没有历史版本")
+            labels = [datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+                      + "   ·   " + f.stem[:12] for f in files]
+            label, ok = QInputDialog.getItem(self,"历史版本","选择被替换时间，恢复后请手动保存",labels,0,False)
+            if ok:
+                file = files[labels.index(label)]
+                snapshot, digest, _ = load_snapshot(file)
+                original, _, _ = load_snapshot(doc.folder/NAME)
+                if digest != file.stem or snapshot["id"] != original["id"]:
+                    raise ValueError("快照已被修改或不属于此项目")
+                doc.populate(snapshot["data"])
+                doc.mark()
+                doc.timer.stop()
+        self.handle(choose_version)
+
     def closeEvent(self, event):
-        if any(doc.dirty for doc in self.projects.values()):
-            if QMessageBox.question(self, "结束体验", "退出会丢弃本次样例修改和 AI 草稿，确定退出？",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+        for doc in self.projects.values():
+            doc.timer.stop()
+        for doc in self.projects.values():
+            if not doc.dirty:
+                continue
+            buttons = QMessageBox.StandardButton
+            choice = QMessageBox.question(self, "未保存修改", f"{doc.key}\n保存数据和 AI 草稿后退出？",
+                                          buttons.Save | buttons.Discard | buttons.Cancel, buttons.Cancel)
+            if choice == buttons.Save:
+                if doc.folder:
+                    if self.persist(doc):
+                        continue
+                else:
+                    folder = self.choose(True)
+                    def save_sample():
+                        if any(folder.iterdir()):
+                            raise ValueError("请选择空目录")
+                        write_project(folder, doc.data(), None)
+                    if folder and self.handle(save_sample):
+                        doc.dirty = False
+                        continue
+            if choice != buttons.Discard:
+                for pending in self.projects.values():
+                    if pending.auto and pending.dirty and pending.folder:
+                        pending.timer.start(3000)
                 event.ignore()
                 return
         event.accept()

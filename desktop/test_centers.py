@@ -44,7 +44,7 @@ class Centers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             host = Studio(tmp)
             dialog = Settings(host)
-            dialog.size.setCurrentText("12")
+            dialog.font_size.setCurrentText("12")
             dialog.error.setCurrentText("SEM")
             dialog.visibility[0].setChecked(False)
             dialog.cli.setCurrentText("claude")

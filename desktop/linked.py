@@ -1,6 +1,7 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
+from methods import validate_plan, METHODS
 import math
 import statistics
 from uuid import uuid4, UUID
@@ -22,6 +23,9 @@ def validate_links(data):
             raise ValueError("项目对象类型无效")
         kind = obj["kind"]
         extras = {"layout","headers"} if kind=="table" and "layout" in obj else set()
+        if kind=="analysis" and "plan" in obj:
+            extras = {"plan"}
+            validate_plan(obj["plan"])
         if set(obj) != {"id", "kind", "name"} | required[kind] | extras:
             raise ValueError("项目对象字段无效")
         uid, name = obj["id"], obj["name"]
@@ -34,17 +38,21 @@ def validate_links(data):
         ids[uid] = kind
         if kind == "table":
             check_grid(obj)
-        elif kind == "analysis" and obj["error"] not in ERRORS:
+        elif kind == "analysis" and (obj["error"] not in ERRORS if "plan" not in obj
+                                     else obj["error"] != obj["plan"]["interval"]):
             raise ValueError("分析方法无效")
         elif kind == "graph" and (type(obj["points"]) is not bool or obj["style"] not in STYLES):
             raise ValueError("图形设置无效")
     if "table" not in ids.values():
         raise ValueError("项目至少保留一张数据表")
+    by_id = {v["id"]:v for v in data["objects"]}
     for obj in data["objects"]:
         if obj["kind"] in PARENT:
             source = obj["source"]
             if not isinstance(source,str) or ids.get(source) != PARENT[obj["kind"]]:
                 raise ValueError(f"{obj['name']} 的来源缺失或类型不符")
+            if "plan" in obj and by_id[source].get("layout","Long") not in METHODS[obj["plan"]["method"]][1]:
+                raise ValueError("此来源表结构不适用于当前分析")
 
 
 def upgrade(data):
@@ -117,6 +125,7 @@ class Book:
         current = upgrade(data)
         self.items = {obj["id"]:obj for obj in current["objects"]}
         self.cache = {}
+        self.versions = {}
 
     def export(self, draft):
         return dict(objects=deepcopy(list(self.items.values())), draft=draft)
@@ -137,7 +146,7 @@ class Book:
 
     def result(self, uid):
         analysis = self.items[uid]
-        if analysis["kind"] != "analysis":
+        if analysis["kind"] != "analysis" or "plan" in analysis:
             raise ValueError("只可计算分析对象")
         if uid not in self.cache:
             try:
@@ -153,10 +162,15 @@ class Book:
         validate_links(dict(objects=list(candidate.values()), draft=""))
         previous = self.items.get(uid)
         self.items[uid] = item
-        if previous is None or any(item.get(k) != previous.get(k) for k in ("rows","headers","layout","error","source")):
+        if previous is None or any(item.get(k) != previous.get(k) for k in ("rows","headers","layout","error","source","plan")):
             for key in self.affected(uid):
                 self.cache.pop(key, None)
+                self.versions[key] = self.versions.get(key,0)+1
         return uid
+
+    def analysis(self,source,name,plan,uid=None):
+        return self.put(dict(id=uid or str(uuid4()),name=name.strip(),kind="analysis",
+                             source=source,plan=plan,error=plan["interval"]))
 
     def sheet(self,name,kind):
         cols = FORMATS[kind][0].copy()

@@ -16,6 +16,9 @@ from PySide6.QtWidgets import (
 
 from pages import Pages
 from linked import linked_sample, upgrade
+from grid import NewSheet
+from sheet_formats import FORMATS
+from uuid import uuid4
 from ui_plugins import discover, Preferences, LABELS
 
 STYLE = """
@@ -148,7 +151,8 @@ class Studio(QMainWindow):
         file_button.setMenu(self.files)
         bar.addWidget(file_button)
         for text, slot, shortcut in [
-                ("新建空白项目",self.create,"Ctrl+N"), ("打开项目目录",self.open_folder,"Ctrl+O"),
+                ("新建项目 · 选择表格",self.create_with_layout,"Ctrl+N"),
+                ("快速新建 Long 表、分析与图形",self.create,""), ("打开项目目录",self.open_folder,"Ctrl+O"),
                 ("打开工作区目录",self.open_workspace,"Ctrl+Shift+O"), ("保存",self.save,"Ctrl+S"),
                 ("另存为新项目",self.save_as,"Ctrl+Shift+S"), ("恢复历史到编辑区",self.restore,"")]:
             action = self.files.addAction(text, slot)
@@ -164,6 +168,7 @@ class Studio(QMainWindow):
         self.objects = self.tree("项目", "导航")
         self.nav = []
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
+        bar.addAction("Analyze",lambda:self.active.analyze())
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)
@@ -415,6 +420,19 @@ class Studio(QMainWindow):
         write_project(folder, upgrade(data), None)
         self.open_path(folder)
 
+    def create_with_layout(self):
+        dialog = NewSheet(self,"Data 1")
+        dialog.setWindowTitle("新建项目 · 选择首张数据表")
+        if dialog.exec():
+            kind = dialog.kind.currentText()
+            cols = FORMATS[kind][0].copy()
+            table = dict(id=str(uuid4()),name=dialog.name.text().strip(),kind="table",
+                         layout=kind,headers=cols,rows=[[""]*len(cols) for _ in range(12)])
+            folder = self.choose(True)
+            if folder:
+                self.handle(lambda:self.new_path(folder,dict(objects=[table],draft="")))
+        dialog.deleteLater()
+
     def create(self):
         folder = self.choose(True)
         if folder:
@@ -450,6 +468,9 @@ class Studio(QMainWindow):
 
     def restore(self):
         doc = self.active
+        if doc.running():
+            QMessageBox.information(self,"分析中","请在计算结束后恢复历史")
+            return
         if not doc.folder or doc.dirty:
             QMessageBox.information(self,"历史版本","请先保存当前项目和未保存的修改")
             return
@@ -476,6 +497,10 @@ class Studio(QMainWindow):
         self.handle(choose_version)
 
     def closeEvent(self, event):
+        if any(doc.running() for doc in self.projects.values()):
+            QMessageBox.information(self,"分析中","请在计算结束后退出")
+            event.ignore()
+            return
         for doc in self.projects.values():
             doc.timer.stop()
         for doc in self.projects.values():

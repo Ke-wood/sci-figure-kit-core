@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
 
 from linked import Book, ERRORS, PARENT, STYLES
 from preview import Preview
+from analyze import Analyze, Report
+from methods import prepare_input
 
 TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph"}
 
@@ -87,7 +89,7 @@ class Pages(QWidget):
         self.pages = {}
         self.default_error = "SD"
         self.actions = QMenu(self)
-        for caption, op in [("新建数据表…","sheet"), ("新建分析…","analysis"),
+        for caption, op in [("新建数据表…","sheet"), ("Analyze…","analyze"),
                             ("新建图形…","graph"), ("复制当前对象","copy"),
                             ("连同下游一起复制","branch"), ("重命名","rename"),
                             ("更改来源…","link"), ("移除当前对象…","remove")]:
@@ -102,6 +104,9 @@ class Pages(QWidget):
         self.new_child = QPushButton()
         self.new_child.clicked.connect(self.next_object)
         layout.addWidget(self.new_child)
+        self.rerun = QPushButton("修改参数 / 重新运行")
+        self.rerun.clicked.connect(lambda: self.analyze(self.analysis))
+        layout.addWidget(self.rerun)
         self.method_label = text(layout, "")
         self.error = QComboBox()
         self.error.addItems(ERRORS)
@@ -145,7 +150,9 @@ class Pages(QWidget):
             page = Grid(obj)
             page.edited.connect(lambda: self.edit_table(uid))
         elif obj["kind"] == "analysis":
-            page = ResultTable()
+            page = Report() if "plan" in obj else ResultTable()
+            if isinstance(page,Report):
+                page.refreshed.connect(lambda: self.report_changed(uid,page))
         else:
             page = Preview()
         self.pages[uid] = page
@@ -172,6 +179,16 @@ class Pages(QWidget):
             if obj["kind"] == "table":
                 continue
             analysis = chain[1]
+            if "plan" in self.book.items[analysis]:
+                report = self.pages[analysis]
+                if obj["kind"] == "analysis":
+                    report.bind(path,self.book.versions.get(uid,0))
+                else:
+                    page.external = report.image
+                    page.groups = []
+                    page.problem = report.message.text()
+                    page.update()
+                continue
             result = self.book.result(analysis)
             error = self.book.items[analysis]["error"]
             if obj["kind"] == "graph":
@@ -204,9 +221,13 @@ class Pages(QWidget):
         graphs = chain[2:] or (book.children(self.analysis) if self.analysis else [])
         self.results = self.pages.get(self.analysis)
         self.plot = self.pages.get(graphs[0]) if len(graphs) == 1 else None
+        advanced = self.analysis and "plan" in book.items[self.analysis]
+        self.rerun.setVisible(bool(advanced))
+        if advanced:
+            self.rerun.setEnabled(self.results.job is None)
         for field in (self.error,self.method_label,self.method_note):
-            field.setVisible(bool(self.analysis))
-        if self.analysis:
+            field.setVisible(bool(self.analysis) and not advanced)
+        if self.analysis and not advanced:
             obj = book.items[self.analysis]
             self.method_label.setText(f"{obj['name']}  ·  修改将同步到 {len(book.children(self.analysis))} 张图")
             with QSignalBlocker(self.error):
@@ -214,8 +235,8 @@ class Pages(QWidget):
             self.method_note.setText("Median [Q1, Q3] · 四分位区间描述分布" if obj["error"] == "IQR"
                                      else "Mean ± "+obj["error"]+" · 按独立观测计算")
         for field in (self.chart,self.points,self.style_label):
-            field.setVisible(len(chain) == 3)
-        if len(chain) == 3:
+            field.setVisible(len(chain) == 3 and not advanced)
+        if len(chain) == 3 and not advanced:
             with QSignalBlocker(self.chart), QSignalBlocker(self.points):
                 self.points.setChecked(book.items[uid]["points"])
                 self.chart.setCurrentIndex(STYLES.index(book.items[uid]["style"]))
@@ -246,8 +267,35 @@ class Pages(QWidget):
                 QMessageBox.warning(self.tabs,"未创建表格",str(exc))
         dialog.deleteLater()
 
+    def report_changed(self,uid,page):
+        if self.pages.get(uid) is page:
+            self.redraw(self.book.affected(uid))
+            self.refresh()
+
+    def analyze(self,uid=None):
+        dialog = Analyze(self,uid)
+        if dialog.exec():
+            target = dialog.target
+            obj = self.book.items[target]
+            if target not in self.pages:
+                self.make_page(target)
+            page = self.pages[target]
+            self.tabs.setTabText(self.tabs.indexOf(page),obj["name"].replace("&","&&"))
+            self.redraw(self.book.affected(target))
+            with QSignalBlocker(self.tabs):
+                self.tabs.setCurrentWidget(page)
+            self.mark()
+            self.refresh()
+            self.structure.emit()
+            if "plan" in obj:
+                page.start(prepare_input(self.book.items[obj["source"]],obj["plan"]))
+        dialog.deleteLater()
+
+    def running(self):
+        return any(isinstance(p,Report) and p.job is not None for p in self.pages.values())
+
     def next_object(self):
-        op = {"table":"analysis","analysis":"graph","graph":"copy"}[self.book.items[self.current]["kind"]]
+        op = {"table":"analyze","analysis":"graph","graph":"copy"}[self.book.items[self.current]["kind"]]
         self.manage(op)
 
     def method(self, value):
@@ -279,11 +327,15 @@ class Pages(QWidget):
     def manage(self, op):
         if op == "sheet":
             return self.new_sheet()
+        if op == "analyze":
+            return self.analyze()
         book, uid = self.book, self.current
         obj = book.items[uid]
         kind = obj["kind"]
         try:
             if op == "remove":
+                if isinstance(self.pages[uid],Report) and self.pages[uid].job is not None:
+                    raise ValueError("此分析正在运行，请稍后再移除")
                 if book.children(uid):
                     raise ValueError("此对象仍被引用，请先更改下游来源：" +
                                      "、".join(book.items[k]["name"] for k in book.children(uid)))

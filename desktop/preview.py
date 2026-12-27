@@ -16,6 +16,7 @@ class Preview(QWidget):
         self.error = "SD"
         self.points = True
         self.style = "dot"
+        self.external = None
 
     def refresh(self, rows, error, points):
         self.error, self.points = error, points
@@ -27,6 +28,7 @@ class Preview(QWidget):
         self.update()
 
     def display(self, result, error, points, style):
+        self.external = None
         self.groups, self.problem = result
         self.error, self.points, self.style = error, points, style
         if len(self.groups) > 12:
@@ -40,8 +42,13 @@ class Preview(QWidget):
         ink = QColor("#223548")
         p.setPen(ink)
         center = Qt.AlignmentFlag.AlignCenter
+        if self.external is not None and not self.external.isNull():
+            img = self.external.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation)
+            p.drawPixmap((self.width()-img.width())//2,(self.height()-img.height())//2,img)
+            return
         if self.problem or not self.groups:
-            p.drawText(self.rect(), center, self.problem)
+            p.drawText(self.rect(), center | Qt.TextFlag.TextWordWrap, self.problem)
             return
         left, top = 80, 70
         width, height = self.width()-left-24, self.height()-top-72

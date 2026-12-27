@@ -1,0 +1,300 @@
+"""Explicit statistical runs. No interpreter or path comes from a project."""
+import csv
+import json
+import os
+from pathlib import Path
+import tempfile
+import zipfile
+
+from PySide6.QtCore import Qt, QProcess, QTimer, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QCheckBox,QComboBox,QDialog,QFormLayout,QLabel,QLineEdit,QMessageBox,
+    QPlainTextEdit,QPushButton,QTabWidget,QVBoxLayout,QWidget,QFileDialog,
+    QTableWidget,QTableWidgetItem,QApplication,
+)
+from methods import METHODS,COMPARE,prepare_input
+from sheet_formats import layout,headers,descriptive
+
+WORKER = Path(__file__).with_name("analysis_worker.py").resolve()
+
+
+def python_path():
+    root = Path(os.getenv("SCI_FIG_ROOT") or "D:/app")
+    return Path(os.getenv("SCI_FIG_PYTHON") or root/"envs/figkit/Scripts/python.exe")
+
+
+def label(text=""):
+    widget = QLabel(text)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setWordWrap(True)
+    return widget
+
+
+class Analyze(QDialog):
+    def __init__(self,doc,uid=None):
+        super().__init__(doc.tabs)
+        self.setWindowTitle("Analyze   ·   分析数据表")
+        self.setMinimumWidth(490)
+        self.book = doc.book
+        self.uid = uid
+        source = doc.book.lineage(doc.current)[0]
+        form = QFormLayout(self)
+        self.source = QComboBox()
+        for key,item in self.book.items.items():
+            if item["kind"]=="table":
+                self.source.addItem(item["name"],key)
+        self.source.setCurrentIndex(self.source.findData(source))
+        form.addRow("来源表",self.source)
+        self.details = label()
+        form.addRow(self.details)
+        self.method = QComboBox()
+        form.addRow("分析方法",self.method)
+        self.notes = label()
+        form.addRow(self.notes)
+        self.error = QComboBox()
+        form.addRow("误差与区间",self.error)
+        self.annotation = QComboBox()
+        for title,key in [("无","none"),("Holm · 字母","letters"),("Holm · 括号","brackets")]:
+            self.annotation.addItem(title,key)
+        form.addRow("显著性标注",self.annotation)
+        self.unit = QLineEdit()
+        self.unit.setPlaceholderText("填写独立实验单位，如独立样本")
+        form.addRow("实验单位",self.unit)
+        self.confirm = QCheckBox()
+        form.addRow(self.confirm)
+        self.name = QLineEdit()
+        form.addRow("结果名称",self.name)
+        self.run = QPushButton("运行分析")
+        form.addRow(self.run)
+        self.run.clicked.connect(self.accept)
+        self.source.currentIndexChanged.connect(self.update_source)
+        self.method.currentIndexChanged.connect(self.update_method)
+        self.update_source()
+        self.error.setCurrentText(doc.default_error)
+        if uid:
+            obj = self.book.items[uid]
+            plan = obj["plan"]
+            self.source.setEnabled(False)
+            self.method.setCurrentIndex(self.method.findData(plan["method"]))
+            self.name.setText(obj["name"])
+            self.unit.setText(plan["unit"])
+            self.annotation.setCurrentIndex(self.annotation.findData(plan["annotation"]))
+            self.error.setCurrentText(plan["interval"])
+
+    def update_source(self):
+        table = self.book.items[self.source.currentData()]
+        kind = layout(table)
+        self.details.setText(kind+"   ·   "+"  /  ".join(headers(table))[:100])
+        self.method.clear()
+        for key,(title,kinds,_) in METHODS.items():
+            if kind in kinds and not (self.uid and key=="describe"):
+                self.method.addItem(title,key)
+        self.update_method()
+
+    def update_method(self):
+        key = self.method.currentData()
+        if not key:
+            return
+        basic = key=="describe"
+        self.notes.setText(METHODS[key][2])
+        self.error.clear()
+        self.error.addItems(["SD","SEM","IQR"] if basic else
+                            ["95% CI"] if key in ("fit","dose") else ["SD","SEM","95% CI"])
+        self.annotation.setEnabled(key in COMPARE)
+        self.annotation.setCurrentIndex(0)
+        self.unit.setEnabled(not basic)
+        self.confirm.setChecked(False)
+        self.confirm.setVisible(not basic)
+        self.confirm.setText("确认每行是同一实验单位的完整配对，各行独立" if key=="paired"
+                             else "确认每个数值为独立观测，已处理技术重复")
+        if not self.uid:
+            base = self.method.currentText()
+            used = {v["name"].casefold() for v in self.book.items.values()}
+            i = 1
+            while f"{base} {i}".casefold() in used:
+                i += 1
+            self.name.setText(f"{base} {i}")
+
+    def accept(self):
+        key = self.method.currentData()
+        src = self.source.currentData()
+        table = self.book.items[src]
+        try:
+            error = self.error.currentText()
+            if key=="describe":
+                descriptive(table)
+                self.target = self.book.create("analysis",self.name.text(),src,error)
+            else:
+                if not self.unit.text().strip() or not self.confirm.isChecked():
+                    raise ValueError("请填写实验单位并确认设计")
+                plan = dict(method=key,unit=self.unit.text().strip(),annotation=self.annotation.currentData(),
+                            interval=error)
+                prepare_input(table,plan)
+                if not python_path().is_file():
+                    raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")
+                self.target = self.book.analysis(src,self.name.text(),plan,self.uid)
+        except ValueError as exc:
+            QMessageBox.warning(self,"不能运行",str(exc))
+            return
+        super().accept()
+
+
+class Report(QWidget):
+    refreshed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        box = QVBoxLayout(self)
+        self.path = label()
+        self.path.setObjectName("heading")
+        box.addWidget(self.path)
+        self.message = label("待计算 · 请在右侧确认参数并运行")
+        box.addWidget(self.message)
+        self.tabs = QTabWidget()
+        box.addWidget(self.tabs)
+        self.export = QPushButton("导出结果包 · 包含输入数据、图形、统计表和参数")
+        self.export.setEnabled(False)
+        self.export.clicked.connect(self.save)
+        box.addWidget(self.export)
+        self.image = QPixmap()
+        self.token = None
+        self.job = None
+        self.tmp = None
+        self.tables = {}
+
+    def bind(self, path, token):
+        self.path.setText(path)
+        if self.token != token:
+            self.token = token
+            self.clear("来源或参数已变化，请重新运行" if self.job or self.tmp else "待计算 · 请在右侧确认参数并运行")
+
+    def clear(self,message):
+        self.message.setText(message)
+        self.image = QPixmap()
+        self.export.setEnabled(False)
+        while self.tabs.count():
+            item = self.tabs.widget(0)
+            self.tabs.removeTab(0)
+            item.deleteLater()
+        self.tables.clear()
+        self.tmp = None
+
+    def start(self,request):
+        if self.job is not None:
+            return
+        self.clear("分析中…")
+        token = self.token
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        (root/"request.json").write_text(json.dumps(request,ensure_ascii=False),encoding="utf8")
+        proc = self.job = QProcess(self)
+        proc.setWorkingDirectory(tmp.name)
+        timer = QTimer(proc)
+        timer.setSingleShot(True)
+        timer.timeout.connect(proc.kill)
+
+        def finish(code,status):
+            if self.job is not proc:
+                return
+            timer.stop()
+            self.job = None
+            proc.deleteLater()
+            if self.token != token:
+                tmp.cleanup()
+                self.refreshed.emit()
+                return
+            try:
+                if code or status!=QProcess.ExitStatus.NormalExit:
+                    err = bytes(proc.readAllStandardError()).decode("utf8","replace")[-700:]
+                    raise ValueError(err or "后端未能启动、异常退出或已超时")
+                self.read(root)
+                self.tmp = tmp
+                self.export.setEnabled(True)
+            except (OSError,ValueError,KeyError,TypeError,csv.Error) as exc:
+                self.clear("分析未完成 · "+str(exc))
+                tmp.cleanup()
+            self.refreshed.emit()
+        proc.finished.connect(finish)
+        proc.errorOccurred.connect(lambda e:finish(-1,None) if e==QProcess.ProcessError.FailedToStart else None)
+        timer.start(240000)
+        proc.start(str(python_path()),["-I","-X","utf8",str(WORKER)])
+        self.refreshed.emit()
+
+    def add_table(self,title,rows):
+        if len(rows)<2:
+            return
+        if title=="Comparisons":
+            order = [rows[0].index(k) for k in ["first","second","p_holm","p","difference","lower95","upper95","df"]]
+            rows = [[r[j] for j in order] for r in rows]
+        page = QWidget()
+        box = QVBoxLayout(page)
+        grid = QTableWidget(len(rows)-1,len(rows[0]))
+        grid.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        grid.setHorizontalHeaderLabels(rows[0])
+        widths = [grid.fontMetrics().horizontalAdvance(k)+26 for k in rows[0]]
+        for i,row in enumerate(rows[1:]):
+            for j,value in enumerate(row):
+                shown = str(value)
+                if rows[0][j] not in ("first","second","series","x","term","Metric"):
+                    try:
+                        shown = f"{float(value):.5g}"
+                    except (TypeError,ValueError):
+                        pass
+                item = QTableWidgetItem(shown)
+                item.setToolTip(str(value))
+                grid.setItem(i,j,item)
+                widths[j] = max(widths[j],grid.fontMetrics().horizontalAdvance(shown)+20)
+        for j,width in enumerate(widths):
+            grid.setColumnWidth(j,min(width,235))
+        grid.setAlternatingRowColors(True)
+        box.addWidget(grid)
+        copy = QPushButton("复制结果表")
+        def copy_table():
+            def safe(value):
+                s = str(value)
+                try:
+                    float(s)
+                    return s
+                except ValueError:
+                    return ("'" if s.lstrip().startswith(("=","+","-","@")) else "") + s.replace("\t"," ").replace("\n"," ")
+            QApplication.clipboard().setText("\n".join("\t".join(map(safe,row)) for row in rows))
+        copy.clicked.connect(copy_table)
+        box.addWidget(copy)
+        self.tabs.addTab(page,title)
+        self.tables[title] = rows
+
+    def read(self,root):
+        audit = json.loads((root/"analysis.json").read_text("utf8"))
+        plan = audit["desktop_plan"]
+        self.image = QPixmap(str(root/"out.png"))
+        if self.image.isNull():
+            raise ValueError("图形生成失败")
+        for record in audit["diagnostics"]:
+            for field,title in [("anova","ANOVA"),("effective_doses","ED")]:
+                if record.get(field):
+                    rows = record[field]
+                    self.add_table(title,[list(rows[0])]+[list(r.values()) for r in rows])
+            if "slope" in record:
+                self.add_table("Regression",[["Metric","Estimate"]]+[[k,v] for k,v in record.items()])
+        for filename,title in [("comparisons","Comparisons"),("estimates","Estimates")]:
+            with (root/(filename+".csv")).open(encoding="utf-8-sig",newline="") as f:
+                self.add_table(title,list(csv.reader(f)))
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setPlainText(json.dumps(audit,indent=2,ensure_ascii=False))
+        self.tabs.addTab(details,"Diagnostics")
+        self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
+            ("\n双侧比较 · p_holm 已校正，差值 95% CI 未校正。" if audit["comparison"] else
+             "\n"+METHODS[plan["method"]][2]))
+
+    def save(self):
+        filename,_ = QFileDialog.getSaveFileName(self,"保存结果包","results.zip","ZIP (*.zip)")
+        if filename and self.tmp:
+            try:
+                with zipfile.ZipFile(filename,"x",zipfile.ZIP_DEFLATED) as archive:
+                    for name in ("request.json","settings.json","analysis.json","data.csv","estimates.csv",
+                                 "comparisons.csv","out.png","out.svg","out.pdf"):
+                        archive.write(Path(self.tmp.name)/name,name)
+            except OSError as exc:
+                QMessageBox.warning(self,"请另选新文件名",str(exc))

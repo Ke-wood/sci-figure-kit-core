@@ -7,10 +7,10 @@ from graph_style import COLORS, defaults
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QWidget
+from canvas_view import Canvas
 
 
-class Preview(QWidget):
+class Preview(Canvas):
     def __init__(self):
         super().__init__()
         self.history = GraphHistory()
@@ -37,6 +37,7 @@ class Preview(QWidget):
 
     def display(self, result, error, points, style, appearance=None):
         self.external = None
+        self.clear_map()
         self.appearance = appearance
         self.render_key = self.rendered = self.last_source = None
         self.graph_message = ""
@@ -68,13 +69,14 @@ class Preview(QWidget):
         p.setPen(ink)
         center = Qt.AlignmentFlag.AlignCenter
         if self.external is not None and not self.external.isNull():
-            img = self.external.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio,
-                                       Qt.TransformationMode.SmoothTransformation)
-            p.drawPixmap((self.width()-img.width())//2,(self.height()-img.height())//2,img)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            p.drawPixmap(self.frame(),self.external,QRectF(self.external.rect()))
+            self.overlay(p)
             return
         if self.problem or not self.groups:
             p.drawText(self.rect(), center | Qt.TextFlag.TextWordWrap, self.problem)
             return
+        self.hits = []
         prefs = self.appearance or defaults({})
         font = p.font()
         font.setPointSizeF(max(5,font.pointSizeF()*prefs["font"]/100))
@@ -93,9 +95,19 @@ class Preview(QWidget):
         def y(v):
             return top + height * max(-2,min(3,(hi-v)/(hi-lo)))
         label = "Median [Q1, Q3]" if self.error == "IQR" else f"Mean ± {self.error}"
+        self.local_hit("axis","y",QRectF(0,top,left,height))
+        def text_at(key,caption,rect,kind="text"):
+            dx,dy = fine.get("moves",{}).get(key,[0,0])
+            rect.translate(dx*self.width(),dy*self.height())
+            self.local_hit(kind,key,rect,caption)
+            p.drawText(rect,center,caption)
+        def heading(key,caption,pos):
+            size = p.fontMetrics()
+            text_at(key,caption,QRectF(20,pos-size.ascent(),size.horizontalAdvance(caption)+2,size.height()),
+                    "title" if key=="title" else "text")
         if prefs["title"]:
-            p.drawText(20,27,p.fontMetrics().elidedText(prefs["title"],Qt.TextElideMode.ElideRight,self.width()-40))
-        p.drawText(20, top-35, "Response (a.u.)     •     " + label)
+            heading("title",p.fontMetrics().elidedText(prefs["title"],Qt.TextElideMode.ElideRight,self.width()-40),27)
+        heading("summary","Response (a.u.)     •     " + label,top-35)
         target = (hi-lo)/6
         unit = 10 ** math.floor(math.log10(target)) if target > 1e-300 else 1
         tick = next(f * unit for f in (1, 2, 2.5, 5, 10, 20) if f * unit >= target)
@@ -122,10 +134,12 @@ class Preview(QWidget):
                 fill.setAlpha(80)
                 p.fillRect(QRectF(x-step*0.31, min(y(0), y(m)), step*0.62, abs(y(0)-y(m))), fill)
             if self.points:
-                p.setPen(QPen(color, 1.5))
+                points = []
                 for k, v in enumerate(vals):
                     offset = (-1 if k % 2 else 1) * (1+k//2)*min(11, step*0.25/math.ceil(len(vals)/2))
-                    p.drawEllipse(QPointF(x+offset, y(v)), 3.5*marker, 3.5*marker)
+                    points.append((x+offset,y(v)))
+                self.draw_points(p,fine,name,points,color,3.5*marker)
+            self.local_hit("error","",QRectF(x-3,y(high),6,y(low)-y(high)))
             pen = QPen(QColor(fine.get("ink",ink)),2*weight*fine.get("width",100)/100)
             pen.setStyle({"dashed":Qt.PenStyle.DashLine,"dotted":Qt.PenStyle.DotLine}.get(
                 fine.get("line"),Qt.PenStyle.SolidLine))
@@ -146,4 +160,7 @@ class Preview(QWidget):
             p.restore()
             p.setPen(ink)
             label = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(step)-3)
-            p.drawText(QRectF(x-step/2, top+height+9, step, 48), center, f"{label}\nn = {len(vals)}")
+            caption = f"{label}\nn = {len(vals)}"
+            w = min(step,p.fontMetrics().horizontalAdvance(max(caption.splitlines(),key=len))+10)
+            text_at("group:"+name,caption,QRectF(x-w/2,top+height+9,w,48))
+        self.overlay(p)

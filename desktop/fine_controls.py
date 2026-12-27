@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QWidget,QFormLayout,QComboBox,QLineEdit,QCheckBox
 from graph_axes import validate_axis,axis_values
 from graph_style import dimensions,LIMITS
 from methods import GROUP_EFFECTS,PAIR_EFFECTS
+from canvas_controls import Symbols,Positions
 
 
 class FineControls(QWidget):
@@ -34,6 +35,10 @@ class FineControls(QWidget):
             layout.setContentsMargins(0,0,0,0)
             self.forms.append(layout)
         axes,groups,errors,sig = self.forms
+        self.symbols = Symbols(self)
+        self.positions = Positions(self)
+        self.stack.addWidget(self.symbols)
+        self.stack.addWidget(self.positions)
         self.axis = QComboBox()
         self.axis.currentIndexChanged.connect(self.load_axis)
         axes.addRow("坐标轴",self.axis)
@@ -87,7 +92,7 @@ class FineControls(QWidget):
         method = plan.get("method")
         self.method = method
         axes = dimensions(method)
-        self.setVisible(bool(axes))
+        self.setVisible(True)
         old = self.axis.currentData()
         self.axis.clear()
         for key,label in axes.items():
@@ -108,11 +113,14 @@ class FineControls(QWidget):
         self.group.clear()
         self.group.addItems(names)
         self.group.setCurrentText(group)
+        self.symbols.bind(names)
+        self.positions.bind(plot)
         old = self.section.currentData()
         self.section.clear()
         post = method in GROUP_EFFECTS
         for i,(name,show) in enumerate((("坐标轴",axes),("分组配色",names),
-                ("置信带" if band else "误差线",True),("显著性标注",post or plan.get("annotation","none")!="none"))):
+                ("置信带" if band else "误差线",axes),("显著性标注",post or plan.get("annotation","none")!="none"),
+                ("数据点",method not in ("intervals","factorial")),("文字位置",True))):
             if show:
                 self.section.addItem(name,i)
         self.section.setCurrentIndex(max(0,self.section.findData(old)))

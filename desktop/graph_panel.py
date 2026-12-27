@@ -108,6 +108,7 @@ class GraphPanel(QWidget):
                 short.setContext(Qt.ShortcutContext.WidgetShortcut)
                 short.activated.connect(btn.click)
             plot.has_shortcuts = True
+        plot.panel = self
         self.fine.bind(style,plan,report,plot)
         self.loading = False
         self.show()
@@ -186,6 +187,59 @@ class GraphPanel(QWidget):
             item.update(style="dot",points=True)
         self.apply_change(item,refresh=True)
 
+    def inspect(self,item):
+        kind,key,_,_ = item
+        doc = self.doc
+        host = self.window()
+        if hasattr(host,"visibility"):
+            host.visibility[-1].setChecked(True)
+        doc.side.setCurrentIndex(0)
+        fine = self.fine
+        target = {"axis":0,"group":1,"error":2,"sig":3,"point":4,"text":5}.get(kind)
+        if kind=="title":
+            widget = self.title
+            widget.selectAll()
+        else:
+            index = fine.section.findData(target)
+            if index<0:
+                index = fine.section.findData(5)
+            fine.section.setCurrentIndex(index)
+            if kind=="axis":
+                fine.axis.setCurrentIndex(fine.axis.findData(key))
+            elif kind=="group":
+                fine.group.setCurrentText(key)
+            elif kind=="point":
+                fine.symbols.scope.setCurrentIndex(max(0,fine.symbols.scope.findData(key)))
+            fine.positions.bind(doc.plot,key)
+            widget = fine.section
+        widget.setFocus()
+        doc.side.widget(0).ensureWidgetVisible(widget,10,80)
+
+    def move_label(self,item,dx,dy):
+        key = item[1]
+        moves = self.fine.data.get("moves",{}).copy()
+        x,y = moves.get(key,[0,0])
+        moves[key] = [round(max(-1,min(1,v)),7) for v in (x+dx,y+dy)]
+        self.fine.set_value("moves",moves)
+        self.fine.positions.bind(self.doc.plot,key)
+
+    def ensure_map(self,page):
+        doc = self.doc
+        if page.hits or page.external is None or page.external.isNull() or page is not doc.plot:
+            return False
+        if page.render_key is None:
+            obj = doc.book.items[doc.current]
+            if not doc.results.snapshot or "appearance" in obj:
+                return False
+            source = obj["source"]
+            style = resolve(obj,doc.book.items[source]["plan"])
+            page.render_key = (source,doc.results.snapshot["sha256"],style,"map")
+            self.waiting[doc.current] = (page,page.render_key)
+            page.graph_message = "正在定位画布元素…"
+            self.status()
+            self.delay.start(40)
+        return True
+
     def request(self,uid,report):
         doc = self.doc
         page = doc.pages[uid]
@@ -195,6 +249,7 @@ class GraphPanel(QWidget):
         key = (source,report.snapshot["sha256"],style) if report.snapshot and "appearance" in obj else None
         if key is not None and page.render_key==key:
             return
+        page.clear_map()
         page.render_key = key
         page.rendered = None
         self.waiting.pop(uid,None)
@@ -253,25 +308,38 @@ class GraphPanel(QWidget):
                     if self.job:
                         uid,page,key,tmp = self.job
                         if self.doc.pages.get(uid) is page and page.render_key==key:
+                            page.hits = json.loads((Path(tmp.name)/"hits.json").read_text("utf8"))
+                            pending,page.pending = page.pending,None
+                            if uid==self.doc.current:
+                                self.fine.positions.bind(page)
                             img = QPixmap(str(Path(tmp.name)/"preview.png"))
-                            if not img.isNull():
+                            if len(key)==3 and not img.isNull():
                                 page.external = img
                                 page.update()
                                 page.graph_message = "预览已更新 · 正在准备导出"
                                 if self.doc.current==uid:
                                     self.status()
-                            self.finish.start(200)
+                            if len(key)==4:
+                                self.commit()
+                            else:
+                                self.finish.start(200)
+                            if pending and uid==self.doc.current and page.hits:
+                                start,end = pending
+                                if end is None:
+                                    page.select_at(start)
+                                else:
+                                    page.finish_move(start,end)
                         else:
                             self.commit()
                     continue
                 self.complete("" if result["ok"] else result["error"],result.get("warning",""))
-            except (ValueError,KeyError,TypeError):
+            except (OSError,ValueError,KeyError,TypeError):
                 self.complete("无效的绘图响应")
 
     def commit(self):
         if self.job:
             uid,page,key,_ = self.job
-            current = self.doc.pages.get(uid) is page and page.render_key==key
+            current = len(key)==3 and self.doc.pages.get(uid) is page and page.render_key==key
             self.proc.write(b"export\n" if current else b"skip\n")
 
     def complete(self,error,warning=""):
@@ -282,15 +350,22 @@ class GraphPanel(QWidget):
         uid,page,key,tmp = self.job
         self.job = None
         if self.doc.pages.get(uid) is page and page.render_key==key:
-            if not error:
+            if len(key)==4:
+                page.render_key = None
+                page.graph_message = ""
+                if error:
+                    page.graph_message = "无法定位元素 · "+error
+                    page.pending = None
+            elif not error:
                 img = QPixmap(str(Path(tmp.name)/"out.png"))
                 if img.isNull():
                     error = "无法读取预览"
                 else:
                     page.external = img
                     page.rendered = tmp
-            page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else warning
-            if error:
+            if len(key)==3:
+                page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else warning
+            if error and len(key)==3:
                 page.external = QPixmap()
                 page.problem = page.graph_message
             page.update()

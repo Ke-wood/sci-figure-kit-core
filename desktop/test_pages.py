@@ -40,6 +40,32 @@ class PagesTests(unittest.TestCase):
         self.w.show()
         self.app.processEvents()
 
+    def test_point_and_text_gestures(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import QPoint
+        doc = self.w.active
+        plot,panel = doc.plot,doc.graph_panel
+        self.app.processEvents()
+        plot.grab()
+        def center(kind):
+            return plot.box(next(item for item in plot.hits if item[0]==kind)).center().toPoint()
+        left = Qt.MouseButton.LeftButton
+        QTest.mouseDClick(plot,left,pos=center("point"))
+        symbols = panel.fine.symbols
+        self.assertEqual(panel.fine.section.currentData(),4)
+        self.assertEqual(symbols.scope.currentData(),"Control")
+        symbols.shape.setCurrentIndex(symbols.shape.findData("triangle"))
+        symbols.change("fill","#1432ac")
+        plot.grab()
+        start = center("text")
+        QTest.mousePress(plot,left,pos=start)
+        QTest.mouseRelease(plot,left,pos=start+QPoint(36,12))
+        plot.grab()
+        self.assertEqual(center("text"),start+QPoint(36,12))
+        panel.undo.click()
+        plot.grab()
+        self.assertEqual(center("text"),start)
+
     def test_fine_descriptive_graph(self):
         doc = self.w.active
         panel = doc.graph_panel

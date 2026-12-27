@@ -1,5 +1,6 @@
 """Presentation only. No statistical parameters or filesystem references."""
 import re
+from canvas_spec import validate_canvas
 from graph_axes import validate_axis
 from methods import GROUP_EFFECTS, VIEWS, THEMES, PAIR_EFFECTS
 
@@ -27,7 +28,10 @@ def validate_fine(fine):
         return isinstance(c,str) and re.fullmatch("#[0-9a-fA-F]{6}",c)
     if not isinstance(fine,dict):
         raise ValueError("精修参数无效")
+    validate_canvas(fine)
     for key,value in fine.items():
+        if key in ("symbols","moves"):
+            continue
         if key=="axes" and isinstance(value,dict) and set(value)<={"x","y","x2","y2"}:
             for spec in value.values():
                 validate_axis(spec)

@@ -1,0 +1,192 @@
+"""Hit testing in normalized figure coordinates, also for letterboxed images."""
+from PySide6.QtCore import QPointF,QRectF,Qt
+from PySide6.QtGui import QColor,QPen,QPolygonF
+from PySide6.QtWidgets import QWidget,QApplication
+from canvas_spec import symbol_style
+
+MOVABLE = ("text","title","sig")
+
+
+class Canvas(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.panel = None
+        self.clear_map()
+        self.setMouseTracking(True)
+        self.setToolTip("双击元素调整属性 · 拖动文字或显著性标注 · Esc 取消")
+
+    def clear_map(self):
+        self.hits = []
+        self.drag = self.pending = self.hover = self.early_press = None
+        self.unsetCursor()
+
+    def active(self):
+        return self.panel is not None and self.panel.doc.tabs.currentWidget() is self
+
+    def enterEvent(self,event):
+        if self.active():
+            self.panel.ensure_map(self)
+        super().enterEvent(event)
+
+    def frame(self):
+        if self.external is not None and not self.external.isNull():
+            s = self.external.size().scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio)
+            return QRectF((self.width()-s.width())//2,(self.height()-s.height())//2,s.width(),s.height())
+        return QRectF(self.rect())
+
+    def box(self,hit):
+        f = self.frame()
+        x,y,w,h = hit[2]
+        return QRectF(f.x()+x*f.width(),f.y()+y*f.height(),w*f.width(),h*f.height())
+
+    def local_hit(self,kind,key,rect,label=""):
+        self.hits.append((kind,key,[rect.x()/self.width(),rect.y()/self.height(),
+                                    rect.width()/self.width(),rect.height()/self.height()],label))
+
+    def hit(self,pos):
+        f = self.frame()
+        if not f.contains(pos):
+            return None
+        x,y = (pos.x()-f.x())/f.width(),(pos.y()-f.y())/f.height()
+        pad,dy = 4/f.width(),4/f.height()
+        best = None
+        distance = float("inf")
+        for item in reversed(self.hits):
+            kind,key,(a,b,w,h),label = item
+            if a-pad<=x<=a+w+pad and b-dy<=y<=b+h+dy:
+                if kind in MOVABLE:
+                    return item
+                score = ((x-a-w/2)/pad)**2+((y-b-h/2)/dy)**2 if kind=="point" else (
+                    30 if kind=="error" else 40 if kind=="axis" else 50)
+                if score<distance:
+                    distance,best = score,item
+        return best
+
+    def mouseDoubleClickEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton and self.active():
+            self.drag = self.early_press = None
+            self.select_at(event.position())
+            event.accept()
+
+    def select_at(self,pos):
+        if not self.hits and self.panel.ensure_map(self):
+            self.pending = (QPointF(pos),None)
+            return
+        item = self.hit(pos)
+        self.panel.inspect(item if item else ("title","title",[],"图标题"))
+
+    def mousePressEvent(self,event):
+        if not self.active() or event.button()!=Qt.MouseButton.LeftButton:
+            return
+        self.setFocus()
+        if not self.hits and self.panel.ensure_map(self):
+            self.early_press = event.position()
+            return
+        item = self.hit(event.position())
+        if item and item[0] in MOVABLE:
+            self.drag = (item,event.position(),QPointF())
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self,event):
+        if self.drag:
+            item,start,_ = self.drag
+            self.drag = item,start,event.position()-start
+            self.update()
+        else:
+            item = self.hit(event.position())
+            if item!=self.hover:
+                self.hover = item
+                self.setCursor(Qt.CursorShape.OpenHandCursor if item and item[0] in MOVABLE else
+                               Qt.CursorShape.PointingHandCursor if item else Qt.CursorShape.ArrowCursor)
+                self.update()
+
+    def mouseReleaseEvent(self,event):
+        if self.early_press is not None:
+            start,self.early_press = self.early_press,None
+            if (event.position()-start).manhattanLength()>=QApplication.startDragDistance():
+                if not self.hits:
+                    self.pending = (start,event.position())
+                else:
+                    self.finish_move(start,event.position())
+            return
+        if not self.drag or event.button()!=Qt.MouseButton.LeftButton:
+            return
+        item,start,_ = self.drag
+        self.drag = self.hover = None
+        self.unsetCursor()
+        self.update()
+        self.finish_move(start,event.position(),item)
+
+    def finish_move(self,start,end,item=None):
+        item = item or self.hit(start)
+        if not item or item[0] not in MOVABLE:
+            return
+        d = end-start
+        if self.active() and d.manhattanLength()>=QApplication.startDragDistance():
+            f = self.frame()
+            b = self.union_box(item)
+            dx = max(f.left()-b.left(),min(d.x(),f.right()-b.right()))
+            dy = max(f.top()-b.top(),min(d.y(),f.bottom()-b.bottom()))
+            self.panel.move_label(item,dx/f.width(),dy/f.height())
+
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key.Key_Escape:
+            self.drag = self.hover = self.pending = self.early_press = None
+            self.unsetCursor()
+            self.update()
+        else:
+            super().keyPressEvent(event)
+
+    def leaveEvent(self,event):
+        self.hover = None
+        self.update()
+        super().leaveEvent(event)
+
+    def union_box(self,item):
+        box = self.box(item)
+        if item[0]=="sig":
+            for other in self.hits:
+                if other[:2]==item[:2]:
+                    box = box.united(self.box(other))
+        return box
+
+    def overlay(self,p):
+        item = self.drag[0] if self.drag else self.hover
+        if not item:
+            return
+        box = self.union_box(item).adjusted(-3,-3,3,3)
+        if self.drag:
+            box.translate(self.drag[2])
+        p.save()
+        p.setPen(QPen(QColor("#127b76"),1,Qt.PenStyle.DashLine))
+        p.setBrush(QColor(14,135,130,24))
+        p.drawRoundedRect(box,3,3)
+        if self.drag:
+            p.drawText(box,Qt.AlignmentFlag.AlignCenter,item[3])
+        p.restore()
+
+    def draw_points(self,p,fine,name,points,color,r):
+        s = symbol_style(fine,name)
+        p.save()
+        p.setOpacity(s.get("alpha",100)/100)
+        edge = s.get("edge",color)
+        width = s["width"]*self.logicalDpiX()/720 if "width" in s else 1.5
+        p.setPen(Qt.PenStyle.NoPen if edge=="none" or not width else QPen(QColor(edge),width))
+        fill = s.get("fill",color if s.get("edge")=="none" or not width else "none")
+        p.setBrush(Qt.BrushStyle.NoBrush if fill=="none" else QColor(fill))
+        shape = s.get("shape","circle")
+        polygons = {"triangle":[(0,-1),(1,1),(-1,1)],"diamond":[(0,-1),(1,0),(0,1),(-1,0)],
+                    "cross":[(-1,-.3),(-.3,-.3),(-.3,-1),(.3,-1),(.3,-.3),(1,-.3),
+                             (1,.3),(.3,.3),(.3,1),(-.3,1),(-.3,.3),(-1,.3)]}
+        for x,y in points:
+            rect = QRectF(x-r,y-r,2*r,2*r)
+            if not p.clipBoundingRect().intersects(rect):
+                continue
+            self.local_hit("point",name,rect)
+            if shape=="circle":
+                p.drawEllipse(rect)
+            elif shape=="square":
+                p.drawRect(rect)
+            else:
+                p.drawPolygon(QPolygonF([QPointF(x+r*i,y+r*j) for i,j in polygons[shape]]))
+        p.restore()

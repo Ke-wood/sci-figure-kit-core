@@ -17,6 +17,7 @@ from matplotlib.text import Text
 from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
+from canvas_artists import prepare,write_map
 
 
 @lru_cache(maxsize=2)
@@ -132,9 +133,12 @@ def render(folder,style,preview=None):
             audit = json.loads((folder/"analysis.json").read_text("utf8"))
             decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS)
             warning = apply_fine(fig,style.get("fine",{}),audit)
+            method = audit["desktop_plan"]["method"]
+            fig.set_dpi(144)
+            prepared = prepare(fig,method,style.get("fine",{}))
             if preview:
-                fig.set_dpi(144)
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
+                write_map(fig,method,prepared,folder/"hits.json")
                 if not preview():
                     return
                 fig.set_layout_engine("none")

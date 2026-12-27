@@ -20,10 +20,7 @@ def group_colors(ax, colors):
         for bars in ax.containers:
             if isinstance(bars,BarContainer) and len(bars)==len(names):
                 bars[i].set_edgecolor(color)
-        linked = [l for l in ax.lines if l.get_marker()=="." and len(l.get_xdata())==len(names)]
-        if linked:
-            ax.scatter([i]*len(linked),[l.get_ydata()[i] for l in linked],
-                       color=color,s=linked[0].get_markersize()**2,linewidths=0,zorder=2.1)
+
 
 
 def intervals(ax,f,names):
@@ -79,7 +76,7 @@ def annotations(fig,f,audit):
             p = pair["p_adjusted"]
             ax.annotate(f"adj. p = {p:.3g}",(.5,i),xycoords=("axes fraction","data"),
                         xytext=(f.get("offset",0),5+f.get("rise",0)),textcoords="offset points",
-                        ha="center",va="bottom",fontsize=7,annotation_clip=True,
+                        ha="center",va="bottom",fontsize=7,annotation_clip=True,gid=f"sig-pair-{i}",
                         bbox=dict(facecolor="white",edgecolor="none",pad=.3,alpha=.85))
         return
     lo,hi = ax.get_ylim()

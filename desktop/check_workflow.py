@@ -54,6 +54,19 @@ def check(root):
         doc.manage("graph")
     assert not doc.plot.external.isNull()
     capture("figure")
+    graph=doc.current
+    with patch.object(QInputDialog,"getItem",return_value=(doc.book.items[doc.analysis]["name"],True)), \
+            patch.object(QInputDialog,"getText",return_value=("Adjusted",True)):
+        doc.manage("adjustment")
+    follow=doc.pages[doc.current]
+    assert len(follow.rows)==4
+    for r,original in zip(follow.rows[1:],report.tables["Comparisons"][1:]):
+        assert abs(float(r[-1])-float(original[2]))<1e-12
+    doc.correct.setCurrentIndex(2)
+    follow.tabs.setCurrentIndex(1)
+    capture("adjusted")
+    adjustment=doc.current
+    doc.tabs.setCurrentWidget(doc.pages[graph])
     saved=Path(root)/"saved"
     saved.mkdir()
     other=Studio(root)
@@ -61,14 +74,17 @@ def check(root):
         other.new_path(saved,doc.data())
         reopened=other.active.pages[doc.analysis]
         assert reopened.tables==report.tables and reopened.export.isEnabled()
+        assert other.active.pages[adjustment].rows==follow.rows
         assert not other.active.pages[doc.current].external.isNull()
         assert other.active.data()==doc.data()
         changed=doc.data()
         changed["objects"][0]["rows"][0][1]="900"
         other.active.populate(changed)
+        assert not other.active.pages[adjustment].rows
         assert not other.active.pages[doc.analysis].export.isEnabled()
         assert other.active.pages[doc.current].external.isNull()
     doc.table.item(0,1).setText("5")
+    assert not follow.rows
     assert doc.plot.external.isNull() and not report.export.isEnabled()
     with patch.object(Analyze,"exec",configure),patch.object(QMessageBox,"warning",side_effect=AssertionError):
         doc.analyze(doc.analysis)

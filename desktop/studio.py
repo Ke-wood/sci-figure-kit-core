@@ -315,7 +315,7 @@ class Studio(QMainWindow):
         sections = {kind:QTreeWidgetItem(self.objects,[name]) for kind,name in
                     [("table","Data Tables"),("analysis","Analyses"),("graph","Graphs")]}
         for index, (uid, item) in enumerate(doc.book.items.items()):
-            node = QTreeWidgetItem(sections[item["kind"]],[item["name"]])
+            node = QTreeWidgetItem(sections["analysis" if item["kind"]=="adjustment" else item["kind"]],[item["name"]])
             node.setData(0,Qt.ItemDataRole.UserRole,index)
             node.setToolTip(0,doc.tabs.tabToolTip(index))
             self.nav.append(node)

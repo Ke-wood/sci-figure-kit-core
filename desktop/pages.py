@@ -10,9 +10,10 @@ from PySide6.QtWidgets import (
 from linked import Book, ERRORS, PARENT, STYLES
 from preview import Preview
 from analyze import Analyze, Report
-from methods import prepare_input
+from methods import prepare_input, COMPARE, ADJUST
+from followup import Followup
 
-TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph"}
+TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted"}
 
 
 def text(layout, caption):
@@ -107,6 +108,13 @@ class Pages(QWidget):
         self.rerun = QPushButton("修改参数 / 重新运行")
         self.rerun.clicked.connect(lambda: self.analyze(self.analysis))
         layout.addWidget(self.rerun)
+        self.adjust_button = QPushButton("＋ 下游多重校正与区间图")
+        self.adjust_button.clicked.connect(lambda:self.manage("adjustment"))
+        layout.addWidget(self.adjust_button)
+        self.correct = QComboBox()
+        self.correct.addItems(ADJUST)
+        self.correct.currentTextChanged.connect(self.set_correction)
+        layout.addWidget(self.correct)
         self.method_label = text(layout, "")
         self.error = QComboBox()
         self.error.addItems(ERRORS)
@@ -159,6 +167,8 @@ class Pages(QWidget):
         if obj["kind"] == "table":
             page = Grid(obj)
             page.edited.connect(lambda: self.edit_table(uid))
+        elif obj["kind"] == "adjustment":
+            page = Followup()
         elif obj["kind"] == "analysis":
             page = Report() if "plan" in obj else ResultTable()
             if isinstance(page,Report):
@@ -193,6 +203,8 @@ class Pages(QWidget):
                 report = self.pages[analysis]
                 if obj["kind"] == "analysis":
                     report.bind(path,self.book.versions.get(uid,0))
+                elif obj["kind"]=="adjustment":
+                    page.display(path,report.tables.get("Comparisons"),obj["correction"])
                 else:
                     page.external = report.image
                     page.groups = []
@@ -228,10 +240,18 @@ class Pages(QWidget):
         self.new_child.setText(["＋ 从此表新建分析","＋ 从结果新建图形","＋ 复制图形"][len(chain)-1])
         analyses = chain[1:2] or book.children(uid)
         self.analysis = analyses[0] if len(analyses) == 1 else None
-        graphs = chain[2:] or (book.children(self.analysis) if self.analysis else [])
+        graphs = [k for k in (chain[2:] or (book.children(self.analysis) if self.analysis else []))
+                  if book.items[k]["kind"]=="graph"]
         self.results = self.pages.get(self.analysis)
         self.plot = self.pages.get(graphs[0]) if len(graphs) == 1 else None
         advanced = self.analysis and "plan" in book.items[self.analysis]
+        adjusted = book.items[uid]["kind"]=="adjustment"
+        self.adjust_button.setVisible(bool(advanced and book.items[self.analysis]["plan"]["method"] in COMPARE))
+        self.correct.setVisible(adjusted)
+        if adjusted:
+            self.new_child.setText("＋ 复制校正分析")
+            with QSignalBlocker(self.correct):
+                self.correct.setCurrentText(book.items[uid]["correction"])
         self.rerun.setVisible(bool(advanced))
         if advanced:
             self.rerun.setEnabled(self.results.job is None)
@@ -306,8 +326,12 @@ class Pages(QWidget):
     def running(self):
         return any(isinstance(p,Report) and p.job is not None for p in self.pages.values())
 
+    def set_correction(self,method):
+        self.book.change(self.current,correction=method)
+        self.update_branch(self.current)
+
     def next_object(self):
-        op = {"table":"analyze","analysis":"graph","graph":"copy"}[self.book.items[self.current]["kind"]]
+        op = {"table":"analyze","analysis":"graph","graph":"copy","adjustment":"copy"}[self.book.items[self.current]["kind"]]
         self.manage(op)
 
     def method(self, value):
@@ -328,6 +352,8 @@ class Pages(QWidget):
 
     def choose_source(self, kind, preferred):
         options = {v["name"]:k for k,v in self.book.items.items() if v["kind"] == PARENT[kind]}
+        if kind=="adjustment":
+            options = {n:k for n,k in options.items() if self.book.items[k].get("plan",{}).get("method") in COMPARE}
         if not options:
             raise ValueError("请先从数据表新建分析")
         names = list(options)

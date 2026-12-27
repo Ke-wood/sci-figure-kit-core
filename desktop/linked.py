@@ -1,12 +1,12 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
-from methods import validate_plan, METHODS
+from methods import validate_plan, METHODS, ADJUST, COMPARE
 import math
 import statistics
 from uuid import uuid4, UUID
 
-PARENT = {"analysis": "table", "graph": "analysis"}
+PARENT = {"analysis": "table", "graph": "analysis","adjustment":"analysis"}
 ERRORS = ("SD", "SEM", "IQR")
 STYLES = ("dot", "bar")
 
@@ -16,7 +16,7 @@ def validate_links(data):
             not isinstance(data["draft"], str) or not isinstance(data["objects"], list)):
         raise ValueError("项目对象格式无效")
     ids, names = {}, set()
-    required = {"table": {"rows"}, "analysis": {"source","error"},
+    required = {"table": {"rows"}, "analysis": {"source","error"}, "adjustment":{"source","correction"},
                 "graph": {"source","points","style"}}
     for obj in data["objects"]:
         if not isinstance(obj, dict) or obj.get("kind") not in tuple(required):
@@ -53,6 +53,9 @@ def validate_links(data):
             source = obj["source"]
             if not isinstance(source,str) or ids.get(source) != PARENT[obj["kind"]]:
                 raise ValueError(f"{obj['name']} 的来源缺失或类型不符")
+            if obj["kind"]=="adjustment" and (obj["correction"] not in ADJUST or
+                    by_id[source].get("plan",{}).get("method") not in COMPARE):
+                raise ValueError("下游校正依赖两两比较，请先更改其来源或移除引用")
             if "plan" in obj and by_id[source].get("layout","Long") not in METHODS[obj["plan"]["method"]][1]:
                 raise ValueError("此来源表结构不适用于当前分析")
 
@@ -189,6 +192,8 @@ class Book:
             item.update(source=source, error=error)
         elif kind == "graph":
             item.update(source=source, points=True, style="dot")
+        elif kind == "adjustment":
+            item.update(source=source,correction=ADJUST[0])
         return self.put(item)
 
     def copy(self, uid, name):

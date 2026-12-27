@@ -11,6 +11,7 @@ METHODS = {
     "dose": ("Dose-response · LL.4", ("XY",), "单系列，至少五个不同正剂量。需要 R 与 drc，阴影为均值逐点 95% CI。"),
 }
 COMPARE = ("welch","paired")
+ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
 
 
 def validate_plan(plan):

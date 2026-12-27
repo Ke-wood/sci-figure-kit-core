@@ -94,11 +94,10 @@ def check(root,method,kind,source,out=None,view=None):
             assert saved_dialog.theme.currentData()==audit["template_result"]["theme"]
     if view=="raincloud":
         current, count = doc.current,len(doc.book.items)
-        with patch.object(Analyze,"exec",run),patch.object(QMessageBox,"warning",side_effect=AssertionError):
+        with patch.object(Analyze,"exec",side_effect=AssertionError("Graph opened Analyze")):
             doc.graph()
         assert doc.current==current and len(doc.book.items)==count
-        assert doc.running()
-        wait.exec()
+        assert doc.graph_panel.isEnabled()
         assert not doc.running() and doc.save_figure.isEnabled(),report.message.text()
     doc.table.item(0,1).setText("999")
     assert not doc.export_graph.isEnabled() and doc.plot.external.isNull()

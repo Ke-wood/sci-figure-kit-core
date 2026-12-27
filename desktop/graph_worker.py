@@ -1,0 +1,159 @@
+"""Long-lived drawing process. Receives only local workspace paths from Qt."""
+import json
+from pathlib import Path
+import runpy
+import sys
+from functools import lru_cache
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE),str(HERE.parent/"scripts")]
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import colors
+from matplotlib.collections import PathCollection
+from matplotlib.text import Text
+from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan
+from graph_style import COLORS,validate_style
+
+
+@lru_cache(maxsize=2)
+def template(name):
+    core = HERE.parent
+    root = core.parent/"mods/mods"
+    if not root.is_dir():
+        root = core/"mods"
+    return runpy.run_path(str(root/"sci-figure/templates"/name))
+
+
+def figure(folder,style):
+    request = json.loads((folder/"request.json").read_text("utf8"))
+    audit = json.loads((folder/"analysis.json").read_text("utf8"))
+    plan = request["plan"]
+    validate_plan(plan)
+    if audit["desktop_plan"]!=plan:
+        raise ValueError("统计结果与参数不一致")
+    method = plan["method"]
+    if method in GROUP_EFFECTS:
+        group = template("group_effects.py")
+        data = group["read"]((folder/"data.csv").read_bytes())
+        stats = audit["template_result"]
+        if list(data)!=[s["group"] for s in stats["groups"]]:
+            raise ValueError("原始数据和估计结果的组别不匹配")
+        return group["plot"](data,stats,None,stats["ylabel"],style["view"],style["theme"])
+    if method=="intervals":
+        intervals = template("interval_plot.py")
+        rows = intervals["load"]((folder/"data.csv").read_bytes())
+        return intervals["render"](rows,None,audit["template_result"]["reference"])
+    if method in PAIR_EFFECTS:
+        from graph_special import paired
+        return paired(request,audit)
+    if method in RANK:
+        from graph_special import rank
+        return rank(request,audit,folder)
+    from studio_chart import from_snapshot
+    return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None)
+
+
+def decorate(fig,style):
+    stroke,marker,font = [style[k]/100 for k in ("stroke","marker","font")]
+    theme = COLORS[style["theme"]]
+    palette = dict(zip(("#0072b2","#d55e00","#009e73","#cc79a7","#e69f00","#56b4e9"),theme))
+    palette.update({"#137e78":theme[2],"#064f54":theme[2]})
+
+    def recolor(c):
+        if isinstance(c,str) and c in ("none","auto"):
+            return c
+        rgba = colors.to_rgba(c)
+        target = palette.get(colors.to_hex(rgba))
+        return colors.to_rgba(target,rgba[3]) if target else c
+
+    if style["title"].strip():
+        if fig.get_layout_engine() is None:
+            fig.subplots_adjust(top=.81)
+        fig.suptitle(style["title"],fontsize=11,weight="bold",parse_math=False,wrap=True)
+    for ax in fig.axes:
+        if ax.get_label()=="<colorbar>":
+            continue
+        heat = bool(ax.images)
+        if heat:
+            import numpy as np
+            image = ax.images[0]
+            image.set_cmap({"mono":"Greys","muted":"viridis","color":"cividis"}[style["theme"]])
+            matrix = image.get_array()
+            for text in ax.texts:
+                x,y = map(int,text.get_position())
+                rgb = np.array(image.cmap(image.norm(matrix[y,x]))[:3])
+                linear = np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4)
+                text.set_color("black" if linear @ [.2126,.7152,.0722]>.18 else "white")
+            if style["grid"]:
+                ax.set_xticks(np.arange(matrix.shape[1]-1)+.5,minor=True)
+                ax.set_yticks(np.arange(matrix.shape[0]-1)+.5,minor=True)
+                ax.tick_params(which="minor",length=0)
+                ax.grid(which="minor",color="white",linewidth=.7*stroke)
+            continue
+        if not style["grid"]:
+            ax.grid(False)
+        elif not any(line.get_visible() for line in ax.get_xgridlines()+ax.get_ygridlines()):
+            ax.set_axisbelow(True)
+            ax.grid(axis="y",color="#e2e6e9",linewidth=.5)
+        for line in ax.lines:
+            line.set_color(recolor(line.get_color()))
+            line.set_linewidth(line.get_linewidth()*stroke)
+            line.set_markersize(line.get_markersize()*marker)
+        for patch in ax.patches:
+            patch.set_facecolor(recolor(patch.get_facecolor()))
+            patch.set_edgecolor(recolor(patch.get_edgecolor()))
+            patch.set_linewidth(patch.get_linewidth()*stroke)
+        for col in ax.collections:
+            if col.get_array() is None:
+                for get,setter in ((col.get_facecolors,col.set_facecolors),(col.get_edgecolors,col.set_edgecolors)):
+                    values = get()
+                    if len(values):
+                        setter([recolor(c) for c in values])
+            if isinstance(col,PathCollection):
+                col.set_sizes(col.get_sizes()*marker**2)
+            col.set_linewidth([v*stroke for v in col.get_linewidths()])
+    for text in fig.findobj(Text):
+        text.set_parse_math(False)
+        text.set_fontsize(text.get_fontsize()*font)
+
+
+def render(folder,style,preview=None):
+    validate_style(style)
+    try:
+        with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
+                             "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
+            fig = figure(folder,style)
+            decorate(fig,style)
+            if preview:
+                fig.set_dpi(144)
+                fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
+                if not preview():
+                    return
+                fig.set_layout_engine("none")
+            for ext in ("png","pdf","svg"):
+                fig.savefig(folder/("out."+ext),dpi=300)
+    finally:
+        plt.close("all")
+
+
+def preview_ready():
+    print('{"preview":true}',flush=True)
+    return sys.stdin.readline().strip()=="export"
+
+
+if __name__=="__main__":
+    for line in sys.stdin:
+        try:
+            message = json.loads(line)
+            if message.get("warm"):
+                if message["warm"] in GROUP_EFFECTS:
+                    template("group_effects.py")
+                continue
+            render(Path(message["folder"]),message["style"],preview_ready)
+            response = {"ok":True}
+        except Exception as exc:
+            response = {"ok":False,"error":str(exc)[:350]}
+        print(json.dumps(response),flush=True)

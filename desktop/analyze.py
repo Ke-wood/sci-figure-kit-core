@@ -345,7 +345,7 @@ class Report(QWidget):
             ("\n双侧比较 · p_holm 已校正，差值 95% CI 未校正。" if audit["comparison"] else
              "\n"+METHODS[plan["method"]][2])+("\n"+audit["caution"] if audit.get("caution") else ""))
 
-    def save_figure(self):
+    def save_figure(self,rendered=None):
         if not self.tmp or not self.snapshot:
             return
         filename,selected = QFileDialog.getSaveFileName(
@@ -360,18 +360,21 @@ class Report(QWidget):
             QMessageBox.warning(self,"无法导出","请使用 PDF、SVG 或 PNG 扩展名")
             return
         try:
-            content = (Path(self.tmp.name)/("out"+ext)).read_bytes()
+            content = (Path((rendered or self.tmp).name)/("out"+ext)).read_bytes()
             with path.open("xb") as stream:
                 stream.write(content)
         except OSError as exc:
             QMessageBox.warning(self,"请另选新文件名",str(exc))
 
-    def save(self):
+    def save(self,checked=False,*,rendered=None):
         filename,_ = QFileDialog.getSaveFileName(self,"保存结果包","results.zip","ZIP (*.zip)")
         if filename and self.tmp:
             try:
                 with zipfile.ZipFile(filename,"x",zipfile.ZIP_DEFLATED) as archive:
                     for name in FILES:
-                        archive.write(Path(self.tmp.name)/name,name)
+                        root = rendered if rendered and name.startswith("out.") else self.tmp
+                        archive.write(Path(root.name)/name,name)
+                    if rendered:
+                        archive.write(Path(rendered.name)/"appearance.json","appearance.json")
             except OSError as exc:
                 QMessageBox.warning(self,"请另选新文件名",str(exc))

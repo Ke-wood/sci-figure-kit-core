@@ -1,6 +1,7 @@
 """Synthetic data only. The preview deliberately performs no inferential testing."""
 import math
 from linked import interval, summarize
+from graph_style import COLORS, defaults
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -17,6 +18,9 @@ class Preview(QWidget):
         self.points = True
         self.style = "dot"
         self.external = None
+        self.render_key = self.rendered = self.last_source = None
+        self.graph_message = ""
+        self.appearance = None
 
     def refresh(self, rows, error, points):
         self.error, self.points = error, points
@@ -27,8 +31,11 @@ class Preview(QWidget):
             self.groups, self.problem = [], str(exc)
         self.update()
 
-    def display(self, result, error, points, style):
+    def display(self, result, error, points, style, appearance=None):
         self.external = None
+        self.appearance = appearance
+        self.render_key = self.rendered = self.last_source = None
+        self.graph_message = ""
         self.groups, self.problem = result
         self.error, self.points, self.style = error, points, style
         if len(self.groups) > 12:
@@ -50,7 +57,13 @@ class Preview(QWidget):
         if self.problem or not self.groups:
             p.drawText(self.rect(), center | Qt.TextFlag.TextWordWrap, self.problem)
             return
-        left, top = 80, 70
+        prefs = self.appearance or defaults({})
+        font = p.font()
+        font.setPointSizeF(max(5,font.pointSizeF()*prefs["font"]/100))
+        p.setFont(font)
+        weight = prefs["stroke"]/100
+        marker = prefs["marker"]/100
+        left, top = 80, 90 if prefs["title"] else 70
         width, height = self.width()-left-24, self.height()-top-72
         extents = [v for _, vals, m, e in self.groups for v in (*vals, *interval(m,e))]
         if self.style == "bar":
@@ -61,7 +74,9 @@ class Preview(QWidget):
         def y(v):
             return top + height * (hi-v)/(hi-lo)
         label = "Median [Q1, Q3]" if self.error == "IQR" else f"Mean ± {self.error}"
-        p.drawText(20, 31, "Response (a.u.)     •     " + label)
+        if prefs["title"]:
+            p.drawText(20,27,p.fontMetrics().elidedText(prefs["title"],Qt.TextElideMode.ElideRight,self.width()-40))
+        p.drawText(20, top-35, "Response (a.u.)     •     " + label)
         target = (hi-lo)/6
         unit = 10 ** math.floor(math.log10(target)) if target > 1e-300 else 1
         tick = next(f * unit for f in (1, 2, 2.5, 5, 10, 20) if f * unit >= target)
@@ -69,14 +84,16 @@ class Preview(QWidget):
             v = i * tick
             pos = y(v)
             p.setPen(QColor("#e6ebef"))
-            p.drawLine(QPointF(left, pos), QPointF(left+width, pos))
+            if prefs["grid"]:
+                p.drawLine(QPointF(left, pos), QPointF(left+width, pos))
             p.setPen(ink)
             p.drawText(QRectF(0, pos-12, left-9, 24), Qt.AlignmentFlag.AlignRight |
                        Qt.AlignmentFlag.AlignVCenter, f"{v:.4g}")
         step = width/len(self.groups)
         for i, (name, vals, m, e) in enumerate(self.groups):
             x = left + step*(i+0.5)
-            color = QColor(("#167c79", "#475db0", "#bb6332")[i % 3])
+            palette = COLORS[prefs["theme"]] if self.appearance else ("#167c79", "#475db0", "#bb6332")
+            color = QColor(palette[i % len(palette)])
             low, high = interval(m, e)
             if self.style == "bar":
                 fill = QColor(color)
@@ -86,13 +103,13 @@ class Preview(QWidget):
                 p.setPen(QPen(color, 1.5))
                 for k, v in enumerate(vals):
                     offset = (-1 if k % 2 else 1) * (1+k//2)*min(11, step*0.25/math.ceil(len(vals)/2))
-                    p.drawEllipse(QPointF(x+offset, y(v)), 3.5, 3.5)
-            p.setPen(QPen(ink, 2))
+                    p.drawEllipse(QPointF(x+offset, y(v)), 3.5*marker, 3.5*marker)
+            p.setPen(QPen(ink, 2*weight))
             p.drawLine(QPointF(x, y(low)), QPointF(x, y(high)))
             for v in (low, high):
                 p.drawLine(QPointF(x-7, y(v)), QPointF(x+7, y(v)))
             p.setBrush(color)
-            p.drawEllipse(QPointF(x, y(m)), 5, 5)
+            p.drawEllipse(QPointF(x, y(m)), 5*marker, 5*marker)
             p.setBrush(Qt.BrushStyle.NoBrush)
             label = p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, int(step)-3)
             p.drawText(QRectF(x-step/2, top+height+9, step, 48), center, f"{label}\nn = {len(vals)}")

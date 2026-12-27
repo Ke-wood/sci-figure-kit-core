@@ -1,0 +1,258 @@
+"""Graph-local controls and a coalescing queue for the isolated drawing process."""
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+from PySide6.QtCore import QProcess,QTimer,Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QWidget,QComboBox,QCheckBox,QFormLayout,QLabel,
+                               QLineEdit,QSpinBox,QPushButton)
+from analyze import python_path
+from graph_style import THEMES,views,resolve
+
+
+class GraphPanel(QWidget):
+    def __init__(self,doc):
+        super().__init__()
+        self.doc = doc
+        self.loading = True
+        form = QFormLayout(self)
+        form.setContentsMargins(0,0,0,0)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        form.addRow(self.note)
+        self.title = QLineEdit()
+        self.title.setMaxLength(64)
+        self.title.setPlaceholderText("可选标题")
+        form.addRow("标题",self.title)
+        self.view = QComboBox()
+        self.theme = QComboBox()
+        for key,title in THEMES.items():
+            self.theme.addItem(title,key)
+        form.addRow("图型",self.view)
+        form.addRow("配色",self.theme)
+        self.sizes = {}
+        for key,name in (("font","字号"),("stroke","线宽"),("marker","点大小")):
+            spin = QSpinBox()
+            spin.setRange(60,160)
+            spin.setSingleStep(5)
+            spin.setSuffix(" %")
+            form.addRow(name,spin)
+            spin.valueChanged.connect(self.changed)
+            self.sizes[key] = spin
+        self.grid = QCheckBox("显示参考网格")
+        form.addRow(self.grid)
+        reset = QPushButton("恢复此图原始外观")
+        form.addRow(reset)
+        self.title.textChanged.connect(self.changed)
+        self.theme.currentIndexChanged.connect(self.changed)
+        self.view.currentIndexChanged.connect(self.changed)
+        self.grid.toggled.connect(self.changed)
+        reset.clicked.connect(self.reset)
+        self.delay = QTimer(self,singleShot=True)
+        self.delay.timeout.connect(self.draw)
+        self.timeout = QTimer(self,singleShot=True)
+        self.timeout.timeout.connect(self.abort)
+        self.finish = QTimer(self,singleShot=True)
+        self.finish.timeout.connect(self.commit)
+        self.proc = QProcess(self)
+        self.proc.readyReadStandardOutput.connect(self.receive)
+        self.proc.finished.connect(self.exited)
+        self.proc.errorOccurred.connect(self.failed)
+        self.job = None
+        self.waiting = {}
+        self.hide()
+
+    def bind(self,obj,analysis,report):
+        plan = analysis.get("plan",{})
+        method = plan.get("method")
+        style = resolve(obj,plan)
+        self.loading = True
+        self.title.setText(style["title"])
+        self.view.clear()
+        for key,name in views(method).items():
+            self.view.addItem(name,key)
+        self.layout().setRowVisible(self.view, bool(self.view.count()))
+        self.view.setCurrentIndex(self.view.findData(style["view"]))
+        self.theme.setCurrentIndex(self.theme.findData(style["theme"]))
+        for k,spin in self.sizes.items():
+            spin.setValue(style[k])
+        self.layout().setRowVisible(self.sizes["marker"],method!="factorial")
+        self.grid.setChecked(style["grid"])
+        self.loading = False
+        self.show()
+        self.setEnabled(not plan or bool(report.snapshot))
+        self.status()
+
+    def status(self):
+        doc = self.doc
+        obj = doc.book.items[doc.current]
+        if obj["kind"]!="graph":
+            return
+        page = doc.pages[doc.current]
+        plan = doc.book.items[obj["source"]].get("plan")
+        ready = bool(plan and doc.results.snapshot and
+                     ("appearance" not in obj or page.rendered is not None))
+        doc.export_graph.setEnabled(ready)
+        doc.save_figure.setEnabled(ready)
+        self.note.setText(page.graph_message or "仅修改此图 · 分析结果保持不变")
+
+    def changed(self,*_):
+        if self.loading:
+            return
+        doc = self.doc
+        obj = doc.book.items[doc.current]
+        if obj["kind"]!="graph":
+            return
+        style = dict(title="".join(c for c in self.title.text() if c.isprintable()),
+                     view=self.view.currentData() or "original",theme=self.theme.currentData(),
+                     grid=self.grid.isChecked(),**{k:v.value() for k,v in self.sizes.items()})
+        doc.book.change(doc.current,appearance=style)
+        doc.mark()
+        doc.redraw([doc.current])
+        self.status()
+
+    def reset(self):
+        doc = self.doc
+        item = doc.book.items[doc.current].copy()
+        item.pop("appearance",None)
+        if "plan" not in doc.book.items[item["source"]]:
+            item.update(style="dot",points=True)
+        doc.book.put(item)
+        doc.update_branch(doc.current)
+
+    def request(self,uid,report):
+        doc = self.doc
+        page = doc.pages[uid]
+        obj = doc.book.items[uid]
+        source = obj["source"]
+        style = resolve(obj,doc.book.items[source]["plan"])
+        key = (source,report.snapshot["sha256"],style) if report.snapshot and "appearance" in obj else None
+        if key is not None and page.render_key==key:
+            return
+        page.render_key = key
+        page.rendered = None
+        self.waiting.pop(uid,None)
+        page.graph_message = ""
+        if key is None:
+            page.external = report.image
+        else:
+            if page.external is None or page.external.isNull() or page.last_source!=key[:2]:
+                page.external = report.image
+            page.graph_message = "正在绘制 · 完成后可导出"
+            self.waiting[uid] = (page,key)
+            self.delay.start(110)
+        page.last_source = key[:2] if key else None
+
+    def start(self):
+        if self.proc.state()==QProcess.ProcessState.NotRunning:
+            self.proc.start(str(python_path()),["-I","-X","utf8","-u",str(Path(__file__).with_name("graph_worker.py").resolve())])
+
+    def warm(self):
+        if self.job or self.proc.state()!=QProcess.ProcessState.NotRunning:
+            return
+        plan = self.doc.book.items[self.doc.analysis].get("plan")
+        if plan and self.doc.results.snapshot:
+            self.start()
+            self.proc.write((json.dumps({"warm":plan["method"]})+"\n").encode())
+
+    def draw(self):
+        if self.job or not self.waiting:
+            return
+        uid = self.doc.current if self.doc.current in self.waiting else next(iter(self.waiting))
+        page,key = self.waiting.pop(uid)
+        if self.doc.pages.get(uid) is not page or key!=page.render_key:
+            self.delay.start(0)
+            return
+        report = self.doc.pages[key[0]]
+        tmp = tempfile.TemporaryDirectory()
+        self.job = (uid,page,key,tmp)
+        try:
+            root = Path(tmp.name)
+            (root/"appearance.json").write_text(json.dumps(key[2],ensure_ascii=False,indent=2),"utf8")
+            for name in ("request.json","data.csv","settings.json","analysis.json","comparisons.csv","estimates.csv"):
+                shutil.copyfile(Path(report.tmp.name)/name,root/name)
+            self.start()
+            self.timeout.start(60000)
+            message = dict(folder=tmp.name,style=key[2])
+            self.proc.write((json.dumps(message)+"\n").encode())
+        except OSError as exc:
+            self.complete(str(exc))
+
+    def receive(self):
+        while self.proc.canReadLine():
+            line = bytes(self.proc.readLine())
+            try:
+                result = json.loads(line)
+                if result.get("preview"):
+                    if self.job:
+                        uid,page,key,tmp = self.job
+                        if self.doc.pages.get(uid) is page and page.render_key==key:
+                            img = QPixmap(str(Path(tmp.name)/"preview.png"))
+                            if not img.isNull():
+                                page.external = img
+                                page.update()
+                                page.graph_message = "预览已更新 · 正在准备导出"
+                                if self.doc.current==uid:
+                                    self.status()
+                            self.finish.start(200)
+                        else:
+                            self.commit()
+                    continue
+                self.complete("" if result["ok"] else result["error"])
+            except (ValueError,KeyError,TypeError):
+                self.complete("无效的绘图响应")
+
+    def commit(self):
+        if self.job:
+            uid,page,key,_ = self.job
+            current = self.doc.pages.get(uid) is page and page.render_key==key
+            self.proc.write(b"export\n" if current else b"skip\n")
+
+    def complete(self,error):
+        if not self.job:
+            return
+        self.timeout.stop()
+        self.finish.stop()
+        uid,page,key,tmp = self.job
+        self.job = None
+        if self.doc.pages.get(uid) is page and page.render_key==key:
+            if not error:
+                img = QPixmap(str(Path(tmp.name)/"out.png"))
+                if img.isNull():
+                    error = "无法读取预览"
+                else:
+                    page.external = img
+                    page.rendered = tmp
+            page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else ""
+            if error:
+                page.external = QPixmap()
+                page.problem = page.graph_message
+            page.update()
+            if uid==self.doc.current:
+                self.status()
+        if self.waiting and not self.delay.isActive():
+            self.delay.start(0)
+
+    def failed(self,reason):
+        if reason==QProcess.ProcessError.FailedToStart:
+            self.complete("无法启动绘图环境")
+
+    def exited(self,*_):
+        if self.job:
+            self.complete("绘图进程退出，请重试")
+
+    def abort(self):
+        self.proc.kill()
+
+    def stop(self):
+        self.delay.stop()
+        self.finish.stop()
+        self.timeout.stop()
+        self.waiting.clear()
+        if self.proc.state()!=QProcess.ProcessState.NotRunning:
+            self.proc.kill()
+            self.proc.waitForFinished(2000)
+        self.job = None

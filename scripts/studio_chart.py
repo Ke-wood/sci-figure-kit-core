@@ -39,14 +39,18 @@ def compact_letters(labels, pairs):
     return out
 
 
-def annotate(ax, stats, df, opt):
+def annotate(ax, stats, df, opt, comparisons=None):
     style = opt.get("annotation","none")
     if style=="none":
         return ""
     if not opt.get("compare") or style not in ("letters","brackets"):
         raise ValueError("显著性标注需要先启用两两比较")
-    tab = pd.read_csv("comparisons.csv",dtype={"first":str,"second":str},
-                      keep_default_na=False,float_precision="round_trip")
+    if isinstance(comparisons,pd.DataFrame):
+        tab = comparisons
+    else:
+        tab = pd.read_csv("comparisons.csv" if comparisons is None else comparisons,
+                          dtype={"first":str,"second":str},
+                          keep_default_na=False,float_precision="round_trip")
     pairs = list(tab[["first","second","p_holm"]].itertuples(index=False,name=None))
     labels = list(stats.x)
     if len(pairs)!=len(labels)*(len(labels)-1)//2:
@@ -142,7 +146,7 @@ def export(fig):
     plt.close(fig)
 
 
-def draw(df, stats, opt, audit):
+def _render_figure(df, stats, opt, audit, comparisons=None, record=False):
     kind, group, x, y = (opt[k] for k in ("chart","group","x","y"))
     colors = ["#126D83","#C4562A","#6252A2","#168469","#A33762","#947122"]
     if opt.get("palette")=="okabe":
@@ -158,20 +162,21 @@ def draw(df, stats, opt, audit):
                          "font.size":8,"axes.spines.right":False,"axes.spines.top":False,
                          "axes.linewidth":.7,"text.parse_math":False})
     width = 89 if opt.get("single") else 183
-    audit["presentation"] = dict(
-        chart=kind, template="studio_chart.py", version=3,
-        template_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        size_mm=[width,60],dpi=300,units=[opt.get("xunit",""),opt.get("yunit","")],
-        axes=[axis_title(opt,"x"),axis_title(opt,"y")],
-        scale=["log" if kind=="dose" else "category" if kind in ("heat","panels","bar","dot") else "linear",
-               "category" if kind=="heat" else "linear"],
-        colors=colors[:stats.series.nunique()] if kind!="heat" else
-               ("Greys" if opt.get("mono") else "cividis" if opt.get("palette")=="okabe" else "viridis"),
-        annotation=opt.get("annotation","none"), identity=bool(opt.get("identity")),
-        grid=bool(opt.get("heat_lines") if kind=="heat" else opt.get("grid",True)),
-        domain=opt.get("domain","general"),selection=opt.get("selection","manual"),
-        mono=bool(opt.get("mono")))
-    Path("analysis.json").write_text(json.dumps(audit,indent=2,allow_nan=False),encoding="utf8")
+    if record:
+        audit["presentation"] = dict(
+            chart=kind, template="studio_chart.py", version=3,
+            template_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            size_mm=[width,60],dpi=300,units=[opt.get("xunit",""),opt.get("yunit","")],
+            axes=[axis_title(opt,"x"),axis_title(opt,"y")],
+            scale=["log" if kind=="dose" else "category" if kind in ("heat","panels","bar","dot") else "linear",
+                   "category" if kind=="heat" else "linear"],
+            colors=colors[:stats.series.nunique()] if kind!="heat" else
+                   ("Greys" if opt.get("mono") else "cividis" if opt.get("palette")=="okabe" else "viridis"),
+            annotation=opt.get("annotation","none"), identity=bool(opt.get("identity")),
+            grid=bool(opt.get("heat_lines") if kind=="heat" else opt.get("grid",True)),
+            domain=opt.get("domain","general"),selection=opt.get("selection","manual"),
+            mono=bool(opt.get("mono")))
+        Path("analysis.json").write_text(json.dumps(audit,indent=2,allow_nan=False),encoding="utf8")
     fig, ax = plt.subplots(figsize=(width/25.4, 60/25.4), dpi=300, layout="constrained")
     ax.set_axisbelow(True)
     if opt.get("grid",True):
@@ -207,7 +212,7 @@ def draw(df, stats, opt, audit):
         desc += "   paired" if english else "   同一 ID 连线"
     if kind in ("heat","panels"):
         cells(fig,ax,stats,opt,desc,colors)
-        return export(fig)
+        return fig
     if group and stats.series.nunique() > len(colors):
         raise ValueError("系列超过 6 组，请分面或筛选后再绘图")
     for i,(label, s) in enumerate(stats.groupby("series", sort=False)):
@@ -251,7 +256,7 @@ def draw(df, stats, opt, audit):
         ax.plot([low,high],[low,high],ls="--",lw=.8,color="#666666",zorder=0)
         ax.set(xlim=(low,high),ylim=(low,high),aspect="equal")
         desc += "   1:1"
-    note = annotate(ax,stats,df,opt)
+    note = annotate(ax,stats,df,opt) if comparisons is None else annotate(ax,stats,df,opt,comparisons)
     if kind=="dose":
         ed = audit["diagnostics"][0]["effective_doses"][1]
         note = f"ED50 {ed['Estimate']:.3g} (95% CI {ed['Lower']:.3g} to {ed['Upper']:.3g}) " + opt.get("xunit","")
@@ -267,7 +272,81 @@ def draw(df, stats, opt, audit):
         fig.suptitle(note,fontsize=7,color=dark,x=.5)
     ax.set(xlabel=axis_title(opt,"x"),ylabel=axis_title(opt,"y"))
     ax.set_title(desc,fontsize=8,color=dark,loc="left")
+    return fig
+
+
+def draw(df, stats, opt, audit):
+    fig = _render_figure(df, stats, opt, audit, record=True)
     export(fig)
+
+
+def from_snapshot(request, audit, folder, view=None):
+    if view not in (None,"dot","bar"):
+        raise ValueError("view 仅支持 dot 或 bar")
+    if not isinstance(request,dict) or not isinstance(audit,dict):
+        raise ValueError("快照参数无效")
+    plan = request.get("plan")
+    if not isinstance(plan,dict):
+        raise ValueError("缺少分析参数")
+    method = plan.get("method")
+    if method not in ("welch","paired","oneway","welch_anova","fit","dose","factorial"):
+        raise ValueError("仅支持旧版非秩检验图")
+    columns, rows = request.get("columns"), request.get("rows")
+    if (not isinstance(columns,list) or not columns
+            or any(not isinstance(name,str) or not name for name in columns)
+            or len(set(columns))!=len(columns)
+            or not isinstance(rows,list) or not rows
+            or any(not isinstance(row,(list,tuple)) or len(row)!=len(columns) for row in rows)):
+        raise ValueError("原始观测格式无效")
+
+    paired, factor, xy = method=="paired", method=="factorial", method in ("fit","dose")
+    chart = method if xy else "heat" if factor else view or "dot"
+    x = columns[0]
+    y = "Y" if xy else "Response"
+    group = "Factor B" if factor else ""
+    subject = "Subject" if paired else ""
+    needed = [x,y] + ([group] if group else []) + ([subject] if subject else [])
+    if len(set(needed))!=len(needed) or not set(needed)<=set(columns):
+        raise ValueError("快照列名与分析请求不匹配")
+
+    records = [["" if value is None else str(value) for value in row] for row in rows]
+    frame = pd.DataFrame(records, columns=columns, dtype=str)
+    for column in [y] + ([x] if xy else []):
+        values = pd.to_numeric(frame[column], errors="coerce")
+        if not np.isfinite(values.to_numpy(dtype=float)).all():
+            raise ValueError(f"原始观测列 {column} 含非有限数字")
+        frame[column] = values.astype(float)
+
+    if paired:
+        design = "paired" if len(set(frame[x]))==2 else "repeated"
+    else:
+        design = "factorial" if factor else "independent"
+    opt = dict(
+        x=x,y=y,chart=chart,group=group,subject=subject,
+        compare=method in ("welch","paired"),annotation=plan.get("annotation","none"),
+        independent=not paired,design=design,experimental_unit=plan.get("unit",""),
+        error=plan.get("interval","95% CI"),english=True,palette="okabe",
+    )
+    if xy or request.get("source_layout")=="Long":
+        source_columns = request.get("source_columns")
+        if not isinstance(source_columns,list) or len(source_columns)<2:
+            raise ValueError("缺少原始列名")
+        opt.update(xlabel=str(source_columns[0]), ylabel=str(source_columns[1]))
+
+    folder = Path(folder)
+    types = {"series":str}
+    if not xy:
+        types["x"] = str
+    stats = pd.read_csv(folder/"estimates.csv", dtype=types, keep_default_na=False,
+                        na_values={"n":[""],"lower":[""],"upper":[""]},
+                        float_precision="round_trip")
+    if not {"series","x","n","mean","lower","upper"} <= set(stats.columns):
+        raise ValueError("estimates.csv 字段不完整")
+    if xy:
+        stats["x"] = pd.to_numeric(stats["x"], errors="raise")
+    for column in ("n","mean","lower","upper"):
+        stats[column] = pd.to_numeric(stats[column], errors="coerce")
+    return _render_figure(frame, stats, opt, audit, comparisons=folder/"comparisons.csv")
 
 
 if __name__ == "__main__":

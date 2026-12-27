@@ -34,6 +34,10 @@ class LinkedFiles(unittest.TestCase):
     def replace(self,n):
         tmp=self.csv.with_suffix(".tmp")
         tmp.write_text(f"Group,Value\nA,1\nA,{n}\nB,4\nB,5\n",encoding="utf8")
+        # Windows cannot replace a destination held open by the initial link scan.
+        # Let that read finish before simulating the next external save.
+        if os.name=="nt" and hasattr(self,"links") and self.uid in self.links.jobs:
+            self.links.jobs[self.uid].result(timeout=5)
         os.replace(tmp,self.csv)
 
     def open_window(self,new=False):

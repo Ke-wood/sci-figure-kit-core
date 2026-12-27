@@ -2,6 +2,7 @@
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
 from methods import validate_plan, METHODS, ADJUST, COMPARE
+from graph_style import validate_style
 import math
 import statistics
 from uuid import uuid4, UUID
@@ -23,6 +24,9 @@ def validate_links(data):
             raise ValueError("项目对象类型无效")
         kind = obj["kind"]
         extras = {"layout","headers"} if kind=="table" and "layout" in obj else set()
+        if kind=="graph" and "appearance" in obj:
+            extras = {"appearance"}
+            validate_style(obj["appearance"])
         if kind=="analysis" and "plan" in obj:
             extras = {"plan"}
             if "snapshot" in obj:

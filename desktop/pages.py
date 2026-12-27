@@ -12,6 +12,7 @@ from preview import Preview
 from analyze import Analyze, Report
 from methods import prepare_input, COMPARE, ADJUST
 from followup import Followup
+from graph_panel import GraphPanel
 
 TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted"}
 
@@ -109,14 +110,19 @@ class Pages(QWidget):
         self.new_child = QPushButton()
         self.new_child.clicked.connect(self.next_object)
         layout.addWidget(self.new_child)
+        self.variant = QPushButton("＋ 同一结果新建图形")
+        self.variant.clicked.connect(self.new_variant)
+        layout.addWidget(self.variant)
+        self.graph_panel = GraphPanel(self)
+        layout.addWidget(self.graph_panel)
         self.rerun = QPushButton("修改参数 / 重新运行")
         self.rerun.clicked.connect(lambda: self.analyze(self.analysis))
         layout.addWidget(self.rerun)
         self.export_graph = QPushButton("导出图形和统计结果…")
-        self.export_graph.clicked.connect(lambda: self.results.save())
+        self.export_graph.clicked.connect(self.export_current_graph)
         layout.addWidget(self.export_graph)
         self.save_figure = QPushButton("仅导出图形 · PDF / SVG / PNG")
-        self.save_figure.clicked.connect(lambda: self.results.save_figure())
+        self.save_figure.clicked.connect(lambda: self.results.save_figure(self.pages[self.current].rendered))
         layout.addWidget(self.save_figure)
         self.adjust_button = QPushButton("＋ 下游多重校正与区间图")
         self.adjust_button.clicked.connect(lambda:self.manage("adjustment"))
@@ -150,6 +156,7 @@ class Pages(QWidget):
         return data
 
     def populate(self, data):
+        self.graph_panel.stop()
         self.chat.reset_document()
         self.book = Book(data)
         with QSignalBlocker(self.draft):
@@ -232,7 +239,7 @@ class Pages(QWidget):
                 elif obj["kind"]=="adjustment":
                     page.display(path,report.tables.get("Comparisons"),obj["correction"])
                 else:
-                    page.external = report.image
+                    self.graph_panel.request(uid,report)
                     page.groups = []
                     page.problem = report.message.text()
                     page.update()
@@ -240,7 +247,7 @@ class Pages(QWidget):
             result = self.book.result(analysis)
             error = self.book.items[analysis]["error"]
             if obj["kind"] == "graph":
-                page.display(result,error,obj["points"],obj["style"])
+                page.display(result,error,obj["points"],obj["style"],obj.get("appearance"))
                 continue
             page.display(path, result, error)
 
@@ -291,6 +298,12 @@ class Pages(QWidget):
         self.export_graph.setEnabled(bool(advanced and self.results.snapshot))
         self.save_figure.setVisible(bool(advanced and book.items[uid]["kind"]=="graph"))
         self.save_figure.setEnabled(self.export_graph.isEnabled())
+        self.variant.setVisible(book.items[uid]["kind"] in ("analysis","graph"))
+        self.new_child.setVisible(book.items[uid]["kind"] not in ("analysis","graph"))
+        if book.items[uid]["kind"]=="graph":
+            self.graph_panel.bind(book.items[uid],book.items[self.analysis],self.results)
+        else:
+            self.graph_panel.hide()
         if advanced:
             self.rerun.setEnabled(self.results.job is None)
         for field in (self.error,self.method_label,self.method_note):
@@ -342,10 +355,22 @@ class Pages(QWidget):
             self.redraw(self.book.affected(uid))
             self.refresh()
 
-    def linked_graph(self,analysis):
-        for child in self.book.children(analysis):
-            if self.book.items[child]["kind"]=="graph":
-                return child
+    def export_current_graph(self):
+        page = self.pages[self.current]
+        self.results.save(rendered=page.rendered)
+
+    def new_variant(self):
+        self.graph_panel.warm()
+        uid = self.linked_graph(self.analysis,True)
+        self.redraw([uid])
+        self.tabs.setCurrentWidget(self.pages[uid])
+        self.structure.emit()
+
+    def linked_graph(self,analysis,create=False):
+        if not create:
+            for child in self.book.children(analysis):
+                if self.book.items[child]["kind"]=="graph":
+                    return child
         base = self.book.items[analysis]["name"][:60]+" · Graph"
         used = {v["name"].casefold() for v in self.book.items.values()}
         name = base
@@ -353,7 +378,10 @@ class Pages(QWidget):
         while name.casefold() in used:
             i += 1
             name = f"{base} {i}"
-        graph = self.book.create("graph",name,analysis)
+        if create and self.book.items[self.current]["kind"]=="graph":
+            graph = self.book.copy(self.current,name)
+        else:
+            graph = self.book.create("graph",name,analysis)
         self.make_page(graph)
         self.mark()
         return graph
@@ -366,9 +394,10 @@ class Pages(QWidget):
                       "Intervals":"intervals","XY":"fit","Grouped":"factorial"}.get(kind,"describe")
             return self.analyze(preset=preset,graph=True)
         if self.book.items[self.current]["kind"]=="graph":
-            if "plan" in self.book.items[chain[1]]:
-                return self.analyze(chain[1],graph=True)
-            return self.manage("graph")
+            self.graph_panel.warm()
+            self.side.setCurrentIndex(0)
+            self.graph_panel.title.setFocus()
+            return
         uid = self.linked_graph(chain[1])
         self.redraw([uid])
         self.tabs.setCurrentWidget(self.pages[uid])

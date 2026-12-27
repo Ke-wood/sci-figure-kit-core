@@ -40,6 +40,40 @@ class PagesTests(unittest.TestCase):
         self.w.show()
         self.app.processEvents()
 
+    def test_same_result_independent_appearance(self):
+        doc = self.w.active
+        first, source = doc.current, doc.analysis
+        cached = doc.book.result(source)
+        doc.variant.click()
+        second = doc.current
+        self.assertNotEqual(first,second)
+        self.assertEqual(doc.analysis,source)
+        panel = doc.graph_panel
+        panel.title.setText("Validation")
+        panel.theme.setCurrentIndex(2)
+        panel.sizes["font"].setValue(120)
+        doc.chart.setCurrentIndex(1)
+        self.assertIs(cached,doc.book.result(source))
+        self.assertNotIn("appearance",doc.book.items[first])
+        saved = doc.data()
+        doc.populate(saved)
+        doc.tabs.setCurrentWidget(doc.pages[second])
+        self.assertEqual(panel.title.text(),"Validation")
+        self.assertEqual(panel.theme.currentData(),"mono")
+        self.assertEqual(doc.plot.style,"bar")
+        panel.reset()
+        self.assertNotIn("appearance",doc.book.items[second])
+        self.assertEqual(doc.pages[first].style,"dot")
+
+    def test_reject_invalid_graph_preferences(self):
+        from graph_style import defaults
+        doc = self.w.active
+        for fields in (dict(title="x\ny"), dict(font=500),dict(theme="unknown"),
+                       dict(marker=True),dict(script="bad"),dict(view="unknown")):
+            with self.assertRaises(ValueError):
+                doc.book.change(doc.current,appearance=dict(defaults({}),**fields))
+        self.assertNotIn("appearance",doc.book.items[doc.current])
+
     def test_branch_updates(self):
         doc = self.w.active
         t,g,a,t2,b,h = example(doc)

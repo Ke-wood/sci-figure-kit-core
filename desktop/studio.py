@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QHeaderView, QLabel, QMainWindow,
     QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTabWidget, QToolBar, QTreeWidget, QTreeWidgetItem,
-    QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget, QScrollArea,
 )
 
 from pages import Pages
@@ -79,7 +79,10 @@ class Project(Pages):
         self.side.tabBar().setExpanding(False)
         props = panel("对象与来源")
         self.setup_pages(props.layout())
-        self.side.addTab(props, "属性")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(props)
+        self.side.addTab(scroll, "属性")
         self.ai_busy = False
         self.chat = Chat(self,backend)
         self.side.addTab(self.chat, "AI 助手")
@@ -126,7 +129,7 @@ class Project(Pages):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.4  ·  实时工作台")
+        self.setWindowTitle("Figure Studio    /    P2.5  ·  实时工作台")
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -168,7 +171,7 @@ class Studio(QMainWindow):
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
-        bar.addAction("Graph",lambda:self.active.graph())
+        bar.addAction("Graph",self.open_graph)
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)
@@ -535,6 +538,11 @@ class Studio(QMainWindow):
         else:
             self.save_as()
 
+    def open_graph(self):
+        self.visibility[-1].setChecked(True)
+        self.active.side.setCurrentIndex(0)
+        self.active.graph()
+
     def results_history(self):
         from versions import Versions
         if not self.active.folder:
@@ -608,6 +616,7 @@ class Studio(QMainWindow):
                 event.ignore()
                 return
         for doc in self.projects.values():
+            doc.graph_panel.stop()
             if doc.sources:
                 doc.sources.stop()
             if doc.live:

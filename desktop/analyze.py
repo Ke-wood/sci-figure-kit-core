@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 from methods import METHODS,COMPARE,prepare_input
 from sheet_formats import layout,headers,descriptive
+from receipts import pack, restore, FILES
 
 WORKER = Path(__file__).with_name("analysis_worker.py").resolve()
 
@@ -162,6 +163,7 @@ class Report(QWidget):
         self.job = None
         self.tmp = None
         self.tables = {}
+        self.snapshot = None
 
     def bind(self, path, token):
         self.path.setText(path)
@@ -170,6 +172,7 @@ class Report(QWidget):
             self.clear("来源或参数已变化，请重新运行" if self.job or self.tmp else "待计算 · 请在右侧确认参数并运行")
 
     def clear(self,message):
+        self.snapshot = None
         self.message.setText(message)
         self.image = QPixmap()
         self.export.setEnabled(False)
@@ -180,7 +183,21 @@ class Report(QWidget):
         self.tables.clear()
         self.tmp = None
 
-    def start(self,request):
+    def reopen(self,record,table,plan):
+        tmp = tempfile.TemporaryDirectory()
+        try:
+            root = Path(tmp.name)
+            restore(record,prepare_input(table,plan),table["id"],root)
+            self.read(root)
+            self.tmp = tmp
+            self.snapshot = record
+            self.export.setEnabled(True)
+            self.message.setText("已保存结果 · "+self.message.text())
+        except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError,csv.Error) as exc:
+            self.clear(f"结果不可用，请重新运行 · {exc}")
+            tmp.cleanup()
+
+    def start(self,request,source):
         if self.job is not None:
             return
         self.clear("分析中…")
@@ -209,6 +226,7 @@ class Report(QWidget):
                     err = bytes(proc.readAllStandardError()).decode("utf8","replace")[-700:]
                     raise ValueError(err or "后端未能启动、异常退出或已超时")
                 self.read(root)
+                self.snapshot = pack(root,source)
                 self.tmp = tmp
                 self.export.setEnabled(True)
             except (OSError,ValueError,KeyError,TypeError,csv.Error) as exc:
@@ -293,8 +311,7 @@ class Report(QWidget):
         if filename and self.tmp:
             try:
                 with zipfile.ZipFile(filename,"x",zipfile.ZIP_DEFLATED) as archive:
-                    for name in ("request.json","settings.json","analysis.json","data.csv","estimates.csv",
-                                 "comparisons.csv","out.png","out.svg","out.pdf"):
+                    for name in FILES:
                         archive.write(Path(self.tmp.name)/name,name)
             except OSError as exc:
                 QMessageBox.warning(self,"请另选新文件名",str(exc))

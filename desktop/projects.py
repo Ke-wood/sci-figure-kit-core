@@ -8,7 +8,7 @@ from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
 from linked import validate_links
 
 NAME = "figure-studio.json"
-MAX_BYTES = 4 * 1024 * 1024
+MAX_BYTES = 64 * 1024 * 1024
 
 
 class Conflict(Exception):
@@ -91,7 +91,7 @@ def write_project(folder, data, expected):
         payload = dict(format=fmt, id=uid, version=str(uuid4()), data=data)
         raw = json.dumps(payload,ensure_ascii=False,indent=2).encode("utf-8")
         if len(raw) > MAX_BYTES:
-            raise ValueError("项目超过预览版 4 MiB 上限")
+            raise ValueError("项目超过 64 MiB 上限，请拆分项目")
         atomic(file,raw)
         return hashlib.sha256(raw).hexdigest()
     finally:

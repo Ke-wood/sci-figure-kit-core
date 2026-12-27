@@ -25,6 +25,8 @@ def validate_links(data):
         extras = {"layout","headers"} if kind=="table" and "layout" in obj else set()
         if kind=="analysis" and "plan" in obj:
             extras = {"plan"}
+            if "snapshot" in obj:
+                extras.add("snapshot")
             validate_plan(obj["plan"])
         if set(obj) != {"id", "kind", "name"} | required[kind] | extras:
             raise ValueError("项目对象字段无效")
@@ -124,6 +126,8 @@ class Book:
     def __init__(self, data):
         current = upgrade(data)
         self.items = {obj["id"]:obj for obj in current["objects"]}
+        for obj in self.items.values():
+            obj.pop("snapshot",None)
         self.cache = {}
         self.versions = {}
 

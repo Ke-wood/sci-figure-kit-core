@@ -54,6 +54,20 @@ def check(root):
         doc.manage("graph")
     assert not doc.plot.external.isNull()
     capture("figure")
+    saved=Path(root)/"saved"
+    saved.mkdir()
+    other=Studio(root)
+    with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
+        other.new_path(saved,doc.data())
+        reopened=other.active.pages[doc.analysis]
+        assert reopened.tables==report.tables and reopened.export.isEnabled()
+        assert not other.active.pages[doc.current].external.isNull()
+        assert other.active.data()==doc.data()
+        changed=doc.data()
+        changed["objects"][0]["rows"][0][1]="900"
+        other.active.populate(changed)
+        assert not other.active.pages[doc.analysis].export.isEnabled()
+        assert other.active.pages[doc.current].external.isNull()
     doc.table.item(0,1).setText("5")
     assert doc.plot.external.isNull() and not report.export.isEnabled()
     with patch.object(Analyze,"exec",configure),patch.object(QMessageBox,"warning",side_effect=AssertionError):

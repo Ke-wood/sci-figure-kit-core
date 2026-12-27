@@ -124,7 +124,12 @@ class Pages(QWidget):
         layout.addStretch()
 
     def data(self):
-        return self.book.export(self.draft.toPlainText())
+        data = self.book.export(self.draft.toPlainText())
+        for obj in data["objects"]:
+            report = self.pages[obj["id"]]
+            if isinstance(report,Report) and report.snapshot:
+                obj["snapshot"] = report.snapshot.copy()
+        return data
 
     def populate(self, data):
         self.book = Book(data)
@@ -140,6 +145,11 @@ class Pages(QWidget):
             self.tabs.setCurrentIndex(next((i for i, v in enumerate(self.book.items.values())
                                             if v["kind"] == "graph"), 0))
         self.redraw(self.book.items)
+        for obj in data.get("objects",[]):
+            if "snapshot" in obj:
+                uid = obj["id"]
+                self.pages[uid].reopen(obj["snapshot"],self.book.items[obj["source"]],obj["plan"])
+                self.redraw(self.book.affected(uid))
         self.refresh()
         self.structure.emit()
         self.dirty = False
@@ -269,6 +279,8 @@ class Pages(QWidget):
 
     def report_changed(self,uid,page):
         if self.pages.get(uid) is page:
+            if page.snapshot:
+                self.mark()
             self.redraw(self.book.affected(uid))
             self.refresh()
 
@@ -288,7 +300,7 @@ class Pages(QWidget):
             self.refresh()
             self.structure.emit()
             if "plan" in obj:
-                page.start(prepare_input(self.book.items[obj["source"]],obj["plan"]))
+                page.start(prepare_input(self.book.items[obj["source"]],obj["plan"]),obj["source"])
         dialog.deleteLater()
 
     def running(self):

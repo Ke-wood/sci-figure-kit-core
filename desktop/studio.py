@@ -20,6 +20,7 @@ from grid import NewSheet
 from sheet_formats import FORMATS
 from uuid import uuid4
 from live import LiveProject,compare
+from sources_live import Sources
 from chat import Chat
 from ui_plugins import discover, Preferences, LABELS
 
@@ -71,6 +72,7 @@ class Project(Pages):
         self.timer.setSingleShot(True)
         self.auto = False
         self.live = None
+        self.sources = None
         rows = [[["Control", "Low", "High"][i//4], str(value+offset)]
                 for i,value in enumerate([10,12,11,13,14,17,15,18,21,19,23,20])]
         self.side = QTabWidget()
@@ -164,6 +166,7 @@ class Studio(QMainWindow):
         self.objects = self.tree("项目", "导航")
         self.nav = []
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
+        self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -288,10 +291,23 @@ class Studio(QMainWindow):
             self.split.addWidget(doc.tabs)
             self.split.addWidget(doc.side)
         self.active = doc
+        self.source_status()
         self.sync_status()
         self.objects.setHeaderLabel(item.text(0))
         self.rebuild_nav(doc)
         self.statusBar().showMessage(str(key) if doc.folder else "合成样例   /   " + key)
+
+    def source_status(self):
+        sources=self.active.sources
+        count=len(sources.pending) if sources else 0
+        self.source_action.setText(f"外部数据 · {count} 待查" if count else "外部数据")
+        self.source_action.setToolTip("只读关联磁盘项目中的 Excel、CSV 或 TSV 文件")
+
+    def open_source(self):
+        if not self.active.sources:
+            QMessageBox.information(self,"外部数据","请先新建或另存为本地项目，再关联源文件。")
+            return
+        self.active.sources.open()
 
     def sync_status(self):
         if not hasattr(self,"sync_button"):
@@ -424,6 +440,7 @@ class Studio(QMainWindow):
         doc.node.setData(0, Qt.ItemDataRole.UserRole, folder)
         doc.node.setToolTip(0, str(folder))
         doc.live = LiveProject(self,doc,disk["id"])
+        doc.sources = Sources(self,doc,disk["id"])
         self.watch(doc)
         doc.auto = self.options.value("autosave",False,type=bool)
         doc.timer.timeout.connect(lambda: self.persist(doc))
@@ -590,6 +607,8 @@ class Studio(QMainWindow):
                 event.ignore()
                 return
         for doc in self.projects.values():
+            if doc.sources:
+                doc.sources.stop()
             if doc.live:
                 doc.live.stop()
         event.accept()

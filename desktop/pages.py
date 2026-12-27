@@ -1,0 +1,325 @@
+"""Linked project views. One widget per object and one calculation per analysis."""
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
+from PySide6.QtGui import QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QHeaderView, QInputDialog, QLabel, QMenu, QMessageBox,
+    QVBoxLayout, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QWidget,
+)
+
+from linked import Book, ERRORS, PARENT, STYLES
+from preview import Preview
+
+TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph"}
+
+
+def text(layout, caption):
+    label = QLabel(caption)
+    label.setWordWrap(True)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    layout.addWidget(label)
+    return label
+
+
+class ResultTable(QWidget):
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        self.title = text(layout, "")
+        self.title.setObjectName("heading")
+        self.grid = QTableWidget()
+        self.grid.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.grid.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.grid.setAlternatingRowColors(True)
+        layout.addWidget(self.grid)
+        self.info = text(layout, "")
+        self.copy_button = QPushButton("复制结果表（含列名）")
+        self.copy_button.clicked.connect(self.copy_all)
+        layout.addWidget(self.copy_button)
+
+    def display(self, path, result, error):
+        groups, issue = result
+        self.title.setText(path)
+        self.grid.clear()
+        self.grid.setRowCount(len(groups))
+        self.copy_button.setEnabled(not issue)
+        self.grid.setVisible(not issue)
+        self.info.setText("无法计算 · "+issue if issue else
+                          "Q1 / Q3 为第 25 / 75 百分位数，按包含端点的线性插值计算。" if error == "IQR"
+                          else "按独立观测计算样本标准差。" if error == "SD"
+                          else "按独立观测计算 SEM = SD / √n。")
+        headings = ["Group","n"] + (["Median","Q1","Q3"] if error == "IQR" else ["Mean",error])
+        self.grid.setColumnCount(len(headings))
+        self.grid.setHorizontalHeaderLabels(headings)
+        self.rows = [headings]
+        for i,(name, values, m, spread) in enumerate(groups):
+            bounds = spread if error == "IQR" else (spread,)
+            row = [name, str(len(values)), *[str(x) for x in (m,*bounds)]]
+            self.rows.append(row)
+            for j, value in enumerate(row):
+                item = QTableWidgetItem(value if j < 2 else f"{float(value):.7g}")
+                item.setToolTip(value)
+                self.grid.setItem(i,j,item)
+
+    def toPlainText(self):
+        body = "\n".join("\t".join(row) for row in self.rows)
+        return "\n".join((self.title.text(),body,self.info.text()))
+
+    def copy_all(self):
+        if self.copy_button.isEnabled():
+            rows = [self.rows[0]]
+            for name, *values in self.rows[1:]:
+                name = name.replace("\t"," ").replace("\n"," ").replace("\r"," ")
+                if name.startswith(("=","+","-","@")):
+                    name = "'" + name
+                rows.append([name,*values])
+            QApplication.clipboard().setText("\n".join("\t".join(row) for row in rows))
+
+
+class Pages(QWidget):
+    structure = Signal()
+
+    def setup_pages(self, layout):
+        self.tabs = QTabWidget()
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.currentChanged.connect(self.refresh)
+        self.tabs.tabBarDoubleClicked.connect(self.rename_tab)
+        self.pages = {}
+        self.default_error = "SD"
+        self.actions = QMenu(self)
+        for caption, op in [("新建数据表","table"), ("新建分析…","analysis"),
+                            ("新建图形…","graph"), ("复制当前对象","copy"),
+                            ("连同下游一起复制","branch"), ("重命名","rename"),
+                            ("更改来源…","link"), ("移除当前对象…","remove")]:
+            self.actions.addAction(caption, lambda checked=False, key=op: self.manage(key))
+        self.path_label = text(layout, "")
+        self.related = QComboBox()
+        self.related.setMinimumContentsLength(10)
+        self.related.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.related.activated.connect(self.follow)
+        layout.addWidget(self.related)
+        self.new_child = QPushButton()
+        self.new_child.clicked.connect(self.next_object)
+        layout.addWidget(self.new_child)
+        self.method_label = text(layout, "")
+        self.error = QComboBox()
+        self.error.addItems(ERRORS)
+        self.error.currentTextChanged.connect(self.method)
+        layout.addWidget(self.error)
+        self.method_note = text(layout,"")
+        self.style_label = text(layout, "当前图形")
+        self.chart = QComboBox()
+        self.chart.addItems(["点区间图", "柱状图"])
+        self.chart.currentIndexChanged.connect(self.appearance)
+        layout.addWidget(self.chart)
+        self.points = QCheckBox("显示原始观测")
+        self.points.toggled.connect(self.appearance)
+        layout.addWidget(self.points)
+        layout.addStretch()
+
+    def data(self):
+        return self.book.export(self.draft.toPlainText())
+
+    def populate(self, data):
+        self.book = Book(data)
+        with QSignalBlocker(self.draft):
+            self.draft.setPlainText(data["draft"])
+        with QSignalBlocker(self.tabs):
+            self.tabs.clear()
+            for widget in self.pages.values():
+                widget.deleteLater()
+            self.pages.clear()
+            for uid in self.book.items:
+                self.make_page(uid)
+            self.tabs.setCurrentIndex(next((i for i, v in enumerate(self.book.items.values())
+                                            if v["kind"] == "graph"), 0))
+        self.redraw(self.book.items)
+        self.refresh()
+        self.structure.emit()
+        self.dirty = False
+
+    def make_page(self, uid):
+        obj = self.book.items[uid]
+        if obj["kind"] == "table":
+            page = QTableWidget(len(obj["rows"]), 2)
+            page.setHorizontalHeaderLabels(["Group", "Response (a.u.)"])
+            page.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            for i, row in enumerate(obj["rows"]):
+                for j, value in enumerate(row):
+                    page.setItem(i,j,QTableWidgetItem(value))
+            page.itemChanged.connect(lambda item: self.edit_table(uid))
+            QShortcut("Ctrl+V",page,activated=self.paste,context=Qt.ShortcutContext.WidgetShortcut)
+        elif obj["kind"] == "analysis":
+            page = ResultTable()
+        else:
+            page = Preview()
+        self.pages[uid] = page
+        self.tabs.addTab(page,obj["name"].replace("&","&&"))
+
+    def edit_table(self, uid):
+        table = self.pages[uid]
+        rows = [[table.item(i,j).text() if table.item(i,j) else "" for j in range(2)]
+                for i in range(table.rowCount())]
+        self.book.change(uid, rows=rows)
+        self.update_branch(uid)
+
+    def update_branch(self, uid):
+        self.mark()
+        self.redraw(self.book.affected(uid))
+        self.refresh()
+
+    def redraw(self, ids):
+        for uid in ids:
+            obj = self.book.items[uid]
+            page = self.pages[uid]
+            chain = self.book.lineage(uid)
+            path = "  →  ".join(self.book.items[k]["name"] for k in chain)
+            self.tabs.setTabToolTip(self.tabs.indexOf(page), path)
+            if obj["kind"] == "table":
+                continue
+            analysis = chain[1]
+            result = self.book.result(analysis)
+            error = self.book.items[analysis]["error"]
+            if obj["kind"] == "graph":
+                page.display(result,error,obj["points"],obj["style"])
+                continue
+            page.display(path, result, error)
+
+    def refresh(self):
+        if self.tabs.currentIndex() < 0:
+            return
+        self.current = list(self.pages)[self.tabs.currentIndex()]
+        book, uid = self.book, self.current
+        chain = book.lineage(uid)
+        self.table = self.pages[chain[0]]
+        self.context.setText("@ " + book.items[uid]["name"])
+        self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))
+        self.related.clear()
+        self.related.addItem("跳转关联对象…",None)
+        for key in chain[:-1]:
+            self.related.addItem("↑  " + book.items[key]["name"],key)
+        for key in list(book.affected(uid))[1:]:
+            self.related.addItem("↓  " + book.items[key]["name"],key)
+        self.related.setEnabled(self.related.count() > 1)
+        self.new_child.setText(["＋ 从此表新建分析","＋ 从结果新建图形","＋ 复制图形"][len(chain)-1])
+        analyses = chain[1:2] or book.children(uid)
+        self.analysis = analyses[0] if len(analyses) == 1 else None
+        graphs = chain[2:] or (book.children(self.analysis) if self.analysis else [])
+        self.results = self.pages.get(self.analysis)
+        self.plot = self.pages.get(graphs[0]) if len(graphs) == 1 else None
+        for field in (self.error,self.method_label,self.method_note):
+            field.setVisible(bool(self.analysis))
+        if self.analysis:
+            obj = book.items[self.analysis]
+            self.method_label.setText(f"{obj['name']}  ·  修改将同步到 {len(book.children(self.analysis))} 张图")
+            with QSignalBlocker(self.error):
+                self.error.setCurrentText(obj["error"])
+            self.method_note.setText("Median [Q1, Q3] · 四分位区间描述分布" if obj["error"] == "IQR"
+                                     else "Mean ± "+obj["error"]+" · 按独立观测计算")
+        for field in (self.chart,self.points,self.style_label):
+            field.setVisible(len(chain) == 3)
+        if len(chain) == 3:
+            with QSignalBlocker(self.chart), QSignalBlocker(self.points):
+                self.points.setChecked(book.items[uid]["points"])
+                self.chart.setCurrentIndex(STYLES.index(book.items[uid]["style"]))
+        self.plugin_summary(book.items[chain[0]]["rows"])
+
+    def follow(self, index):
+        uid = self.related.itemData(index)
+        if uid in self.pages:
+            self.tabs.setCurrentWidget(self.pages[uid])
+
+    def next_object(self):
+        op = {"table":"analysis","analysis":"graph","graph":"copy"}[self.book.items[self.current]["kind"]]
+        self.manage(op)
+
+    def method(self, value):
+        if self.analysis:
+            self.book.change(self.analysis, error=value)
+            self.update_branch(self.analysis)
+
+    def appearance(self):
+        uid = self.current
+        if self.book.items[uid]["kind"] == "graph":
+            self.book.change(uid,style=STYLES[self.chart.currentIndex()],points=self.points.isChecked())
+            self.update_branch(uid)
+
+    def rename_tab(self, index):
+        if index >= 0:
+            self.tabs.setCurrentIndex(index)
+            self.manage("rename")
+
+    def choose_source(self, kind, preferred):
+        options = {v["name"]:k for k,v in self.book.items.items() if v["kind"] == PARENT[kind]}
+        if not options:
+            raise ValueError("请先从数据表新建分析")
+        names = list(options)
+        default = list(options.values()).index(preferred) if preferred in options.values() else 0
+        label = "数据表" if kind == "analysis" else "分析结果"
+        name, ok = QInputDialog.getItem(self.tabs,"选择来源",label,names,default,False)
+        return options[name] if ok else None
+
+    def manage(self, op):
+        book, uid = self.book, self.current
+        obj = book.items[uid]
+        kind = obj["kind"]
+        try:
+            if op == "remove":
+                if book.children(uid):
+                    raise ValueError("此对象仍被引用，请先更改下游来源：" +
+                                     "、".join(book.items[k]["name"] for k in book.children(uid)))
+                if QMessageBox.question(self.tabs, "移除对象", f"确认从项目移除 {obj['name']}？",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                    return
+                book.remove(uid)
+                with QSignalBlocker(self.tabs):
+                    page = self.pages.pop(uid)
+                    self.tabs.removeTab(self.tabs.indexOf(page))
+                    page.deleteLater()
+                target = obj.get("source",next(iter(self.pages)))
+            elif op == "link":
+                if kind == "table":
+                    raise ValueError("原始数据表没有上游来源")
+                source = self.choose_source(kind,obj["source"])
+                if not source or source == obj["source"]:
+                    return
+                target = book.change(uid,source=source)
+            else:
+                source = None
+                if op in PARENT:
+                    chain = book.lineage(uid)
+                    preferred = chain[0] if op == "analysis" else self.analysis
+                    source = self.choose_source(op,preferred)
+                    if not source:
+                        return
+                if op in ("rename","copy","branch"):
+                    suggested = obj["name"] + (" 副本" if op != "rename" else "")
+                else:
+                    used = {v["name"].casefold() for v in book.items.values()}
+                    i = 1
+                    while f"{TITLES[op]} {i}".casefold() in used:
+                        i += 1
+                    suggested = f"{TITLES[op]} {i}"
+                name, ok = QInputDialog.getText(self.tabs,"项目对象","名称",text=suggested)
+                if not ok:
+                    return
+                if op == "rename":
+                    target = book.change(uid,name=name.strip())
+                    self.tabs.setTabText(self.tabs.currentIndex(),name.strip().replace("&","&&"))
+                elif op == "copy":
+                    target = book.copy(uid,name)
+                elif op == "branch":
+                    target = book.copy_branch(uid,name)
+                else:
+                    target = book.create(op,name,source,self.default_error)
+                for key in book.items:
+                    if key not in self.pages:
+                        self.make_page(key)
+            self.mark()
+            self.redraw(book.affected(target))
+            with QSignalBlocker(self.tabs):
+                self.tabs.setCurrentWidget(self.pages[target])
+            self.refresh()
+            self.structure.emit()
+        except ValueError as exc:
+            QMessageBox.warning(self.tabs,"未更改项目",str(exc))

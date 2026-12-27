@@ -100,6 +100,24 @@ def interval(m, spread):
     return spread if isinstance(spread, tuple) else (m-spread, m+spread)
 
 
+def linked_sample():
+    """Synthetic project showing both shared and independent analyses."""
+    values = [10,12,11,13,14,17,15,18,21,19,23,20]
+    rows = [[("Control","Low","High")[i//4],str(v)] for i,v in enumerate(values)]
+    book = Book(dict(rows=rows,error="SD",points=True,draft=""))
+    table, graph, summary = book.items
+    book.change(table,name="Exposure")
+    book.change(summary,name="Exposure mean")
+    book.change(graph,name="Dot plot")
+    bar = book.copy(graph,"Bar plot")
+    book.change(bar,style="bar")
+    recovery = book.copy(table,"Recovery")
+    book.change(recovery,rows=[[group,f"{float(raw)*0.7:.1f}"] for group,raw in rows])
+    median = book.create("analysis","Recovery median",recovery,"IQR")
+    book.create("graph","Recovery plot",median)
+    return book.export("")
+
+
 class Book:
     def __init__(self, data):
         current = upgrade(data)
@@ -158,6 +176,29 @@ class Book:
 
     def copy(self, uid, name):
         return self.put(dict(deepcopy(self.items[uid]), id=str(uuid4()), name=name.strip()))
+
+    def copy_branch(self, uid, name):
+        """Duplicate a source and its dependents together, without changing external sources."""
+        new_ids = {key:str(uuid4()) for key in self.affected(uid)}
+        used = {item["name"].casefold() for item in self.items.values()}
+        copies = {}
+        for key, new in new_ids.items():
+            item = deepcopy(self.items[key])
+            item["id"] = new
+            if key == uid:
+                item["name"] = name.strip()
+            else:
+                item["source"] = new_ids[item["source"]]
+                base = item["name"][:65]
+                index = 1
+                while f"{base} 副本 {index}".casefold() in used:
+                    index += 1
+                item["name"] = f"{base} 副本 {index}"
+            used.add(item["name"].casefold())
+            copies[new] = item
+        validate_links(dict(objects=[*self.items.values(), *copies.values()],draft=""))
+        self.items.update(copies)
+        return new_ids[uid]
 
     def change(self, uid, **fields):
         if {"id","kind"} & fields.keys():

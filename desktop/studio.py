@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from preview import Preview
+from pages import Pages
+from linked import linked_sample, upgrade
 from ui_plugins import discover, Preferences, LABELS
 
 STYLE = """
@@ -57,7 +58,7 @@ def note(layout, text):
     return label
 
 
-class Project(QWidget):
+class Project(Pages):
     def __init__(self, key, offset, backend):
         super().__init__()
         self.key = key
@@ -66,36 +67,12 @@ class Project(QWidget):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.auto = False
-        self.tabs = QTabWidget()
-        self.table = QTableWidget(12, 2)
-        from PySide6.QtGui import QShortcut
-        QShortcut("Ctrl+V", self.table, activated=self.paste,
-                  context=Qt.ShortcutContext.WidgetShortcut)
-        self.table.setHorizontalHeaderLabels(["Group", "Response (a.u.)"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        for i, value in enumerate([10, 12, 11, 13, 14, 17, 15, 18, 21, 19, 23, 20]):
-            self.table.setItem(i, 0, QTableWidgetItem(["Control", "Low", "High"][i//4]))
-            self.table.setItem(i, 1, QTableWidgetItem(str(value + offset)))
-        self.plot = Preview()
-        self.tabs.addTab(self.table, "Data 1")
-        self.tabs.addTab(self.plot, "Graph 1")
-        self.results = QPlainTextEdit()
-        self.results.setReadOnly(True)
-        self.tabs.addTab(self.results, "Summary")
-        self.tabs.setCurrentIndex(1)
+        rows = [[["Control", "Low", "High"][i//4], str(value+offset)]
+                for i,value in enumerate([10,12,11,13,14,17,15,18,21,19,23,20])]
         self.side = QTabWidget()
         self.side.tabBar().setExpanding(False)
-        props = panel("Graph 1   /   点区间图")
-        layout = props.layout()
-        note(layout, "误差类型")
-        self.error = QComboBox()
-        self.error.addItems(["SD", "SEM"])
-        layout.addWidget(self.error)
-        self.points = QCheckBox("显示原始观测")
-        self.points.setChecked(True)
-        layout.addWidget(self.points)
-        note(layout, "按独立观测展示描述统计\n每组至少需要两次观测")
-        layout.addStretch()
+        props = panel("对象与来源")
+        self.setup_pages(props.layout())
         self.side.addTab(props, "属性")
         ai = panel("AI 助手  /  本地草稿")
         layout = ai.layout()
@@ -113,12 +90,8 @@ class Project(QWidget):
         note(layout, "未连接模型，不发送数据。\n切换项目会保留各自草稿。")
         self.side.addTab(ai, "AI 助手")
         self.extra = {}
-        self.table.itemChanged.connect(self.changed)
-        self.error.currentIndexChanged.connect(self.changed)
-        self.points.toggled.connect(self.changed)
         self.draft.textChanged.connect(self.mark)
-        self.tabs.currentChanged.connect(self.refresh)
-        self.refresh()
+        self.populate(dict(rows=rows,error="SD",points=True,draft=""))
 
     def paste(self):
         try:
@@ -138,7 +111,7 @@ class Project(QWidget):
             for j, value in enumerate(fields, col):
                 self.table.setItem(i, j, QTableWidgetItem(value))
         self.table.blockSignals(False)
-        self.changed()
+        self.edit_table(self.current)
 
     def insert_mod(self, index):
         if index > 0:
@@ -152,40 +125,7 @@ class Project(QWidget):
         if self.auto and self.folder:
             self.timer.start(3000)
 
-    def changed(self):
-        self.mark()
-        self.refresh()
-
-    def data(self):
-        return dict(rows=self.rows(), error=self.error.currentText(), points=self.points.isChecked(),
-                    draft=self.draft.toPlainText())
-
-    def rows(self):
-        return [[self.table.item(i, j).text() if self.table.item(i, j) else ""
-                 for j in range(2)] for i in range(self.table.rowCount())]
-
-    def populate(self, data):
-        self.table.blockSignals(True)
-        self.table.setRowCount(len(data["rows"]))
-        for i, row in enumerate(data["rows"]):
-            for j, cell in enumerate(row):
-                self.table.setItem(i, j, QTableWidgetItem(cell))
-        self.table.blockSignals(False)
-        self.error.setCurrentText(data["error"])
-        self.points.setChecked(data["points"])
-        self.draft.setPlainText(data["draft"])
-        self.refresh()
-        self.dirty = False
-
-    def refresh(self):
-        rows = self.rows()
-        error = self.error.currentText()
-        self.plot.refresh(rows, error, self.points.isChecked())
-        self.context.setText("@ " + self.tabs.tabText(self.tabs.currentIndex()))
-        lines = [f"Group\t n\t Mean\t {error}"]
-        for name, vals, mean, spread in self.plot.groups:
-            lines.append(f"{name}\t {len(vals)}\t {mean:.5g}\t {spread:.5g}")
-        self.results.setPlainText(self.plot.problem or "\n".join(lines))
+    def plugin_summary(self, rows):
         filled = [row for row in rows if any(v.strip() for v in row)]
         facts = dict(project=self.key, rows=len(filled), columns=2,
                      missing=sum(not v.strip() for row in filled for v in row))
@@ -209,7 +149,7 @@ class Project(QWidget):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.1  ·  本地项目预览")
+        self.setWindowTitle("Figure Studio    /    P2.2  ·  关联项目预览")
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -245,28 +185,28 @@ class Studio(QMainWindow):
         self.workspace = self.tree("工作区", "本地与合成样例")
         self.objects = self.tree("项目", "导航")
         self.nav = []
-        for section, title, index in [("Data Tables","Data 1",0), ("Graphs","Graph 1",1),
-                                      ("Analyses","Summary",2)]:
-            group = QTreeWidgetItem(self.objects, [section])
-            node = QTreeWidgetItem(group, [title])
-            node.setData(0, Qt.ItemDataRole.UserRole, index)
-            self.nav.append(node)
-        self.objects.expandAll()
+        bar.addAction("项目对象", self.object_menu)
+        self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.objects.customContextMenuRequested.connect(self.object_context)
         self.objects.currentItemChanged.connect(self.navigate)
         backend = [f"{name}  ·  " + ("已检测" if shutil.which(name) else "未发现")
                    for name in ("codex", "claude")]
         self.backend = backend
         self.active = None
-        for name, titles in [("课题 A", ["暴露实验","恢复实验"]), ("课题 B", ["暴露实验"])]:
+        for name, titles in [("课题 A", ["暴露实验","恢复实验"]), ("课题 B", ["暴露实验"]),
+                             ("合成样例", ["多表关联"])]:
             group = QTreeWidgetItem(self.workspace, [name])
             for title in titles:
                 key = name + "  /  " + title
                 item = QTreeWidgetItem(group, [title])
                 item.setData(0, Qt.ItemDataRole.UserRole, key)
                 doc = Project(key, 5*len(self.projects), backend)
-                doc.error.setCurrentText(self.options.value("error","SD"))
+                if title == "多表关联":
+                    doc.populate(linked_sample())
+                else:
+                    doc.error.setCurrentText(self.options.value("error","SD"))
                 doc.dirty = False
-                doc.tabs.currentChanged.connect(self.select_nav)
+                self.watch(doc)
                 self.projects[key] = doc
         self.workspace.expandAll()
         self.workspace.currentItemChanged.connect(self.switch)
@@ -325,6 +265,7 @@ class Studio(QMainWindow):
             action.setChecked(self.options.value(f"visible{i}",True,type=bool))
         for doc in self.projects.values():
             doc.backend.setCurrentIndex(int(self.options.value("cli","codex") == "claude"))
+            doc.default_error = self.options.value("error","SD")
             doc.auto = self.options.value("autosave",False,type=bool)
             if not doc.auto:
                 doc.timer.stop()
@@ -363,8 +304,40 @@ class Studio(QMainWindow):
             self.split.addWidget(doc.side)
         self.active = doc
         self.objects.setHeaderLabel(item.text(0))
-        self.select_nav(doc.tabs.currentIndex())
+        self.rebuild_nav(doc)
         self.statusBar().showMessage(str(key) if doc.folder else "合成样例   /   " + key)
+
+    def watch(self, doc):
+        doc.default_error = self.options.value("error","SD")
+        doc.structure.connect(lambda: self.rebuild_nav(doc))
+        doc.tabs.currentChanged.connect(lambda index: self.select_nav(index) if doc is self.active else None)
+
+    def object_menu(self):
+        from PySide6.QtGui import QCursor
+        self.active.actions.exec(QCursor.pos())
+
+    def object_context(self, pos):
+        item = self.objects.itemAt(pos)
+        if item is not None and item.parent() is not None:
+            self.objects.setCurrentItem(item)
+        self.active.actions.exec(self.objects.viewport().mapToGlobal(pos))
+
+    def rebuild_nav(self, doc):
+        if doc is not self.active:
+            return
+        self.objects.blockSignals(True)
+        self.objects.clear()
+        self.nav = []
+        sections = {kind:QTreeWidgetItem(self.objects,[name]) for kind,name in
+                    [("table","Data Tables"),("analysis","Analyses"),("graph","Graphs")]}
+        for index, (uid, item) in enumerate(doc.book.items.items()):
+            node = QTreeWidgetItem(sections[item["kind"]],[item["name"]])
+            node.setData(0,Qt.ItemDataRole.UserRole,index)
+            node.setToolTip(0,doc.tabs.tabToolTip(index))
+            self.nav.append(node)
+        self.objects.expandAll()
+        self.objects.blockSignals(False)
+        self.select_nav(doc.tabs.currentIndex())
 
     def navigate(self, item):
         index = item.data(0, Qt.ItemDataRole.UserRole) if item else None
@@ -372,7 +345,8 @@ class Studio(QMainWindow):
             self.active.tabs.setCurrentIndex(index)
 
     def select_nav(self, index):
-        self.objects.setCurrentItem(self.nav[index])
+        if 0 <= index < len(self.nav):
+            self.objects.setCurrentItem(self.nav[index])
 
     def toggle(self, key, on, action):
         try:
@@ -415,7 +389,7 @@ class Studio(QMainWindow):
         doc.node = QTreeWidgetItem(root, [folder.name])
         doc.node.setData(0, Qt.ItemDataRole.UserRole, folder)
         doc.node.setToolTip(0, str(folder))
-        doc.tabs.currentChanged.connect(self.select_nav)
+        self.watch(doc)
         doc.auto = self.options.value("autosave",False,type=bool)
         doc.timer.timeout.connect(lambda: self.persist(doc))
         doc.backend.setCurrentIndex(int(self.options.value("cli","codex") == "claude"))
@@ -459,7 +433,7 @@ class Studio(QMainWindow):
     def new_path(self, folder, data):
         if folder in self.projects or any(folder.iterdir()):
             raise ValueError("请选择空目录，已有文件会保留")
-        write_project(folder, data, None)
+        write_project(folder, upgrade(data), None)
         self.open_path(folder)
 
     def create(self):

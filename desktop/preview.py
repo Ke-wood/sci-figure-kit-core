@@ -1,36 +1,10 @@
 """Synthetic data only. The preview deliberately performs no inferential testing."""
 import math
-import statistics
+from linked import interval, summarize
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
-
-
-def summarize(rows, error):
-    groups = {}
-    for i, (name, raw) in enumerate(rows, 1):
-        if not name.strip() and not raw.strip():
-            continue
-        try:
-            value = float(raw)
-            if not name.strip() or not math.isfinite(value) or abs(value) > 1e100 or 0 < abs(value) < 1e-100:
-                raise ValueError
-        except ValueError:
-            raise ValueError(f"请检查第 {i} 行的组名与数值") from None
-        groups.setdefault(name.strip(), []).append(value)
-    if not groups:
-        raise ValueError("请先在 Data 1 填写组名和数值")
-    if len(groups) > 12:
-        raise ValueError("预览版单图最多显示 12 组")
-    result = []
-    for name, values in groups.items():
-        n = len(values)
-        if n < 2:
-            raise ValueError(f"{name} 只有一次观测，无法估计误差")
-        sd = statistics.stdev(values)
-        result.append((name, values, statistics.mean(values), sd if error == "SD" else sd / math.sqrt(n)))
-    return result
 
 
 class Preview(QWidget):
@@ -41,6 +15,7 @@ class Preview(QWidget):
         self.problem = ""
         self.error = "SD"
         self.points = True
+        self.style = "dot"
 
     def refresh(self, rows, error, points):
         self.error, self.points = error, points
@@ -49,6 +24,13 @@ class Preview(QWidget):
             self.groups = summarize(rows, error)
         except ValueError as exc:
             self.groups, self.problem = [], str(exc)
+        self.update()
+
+    def display(self, result, error, points, style):
+        self.groups, self.problem = result
+        self.error, self.points, self.style = error, points, style
+        if len(self.groups) > 12:
+            self.groups, self.problem = [], "单图最多显示 12 组，请查看来源分析表"
         self.update()
 
     def paintEvent(self, event):
@@ -63,13 +45,16 @@ class Preview(QWidget):
             return
         left, top = 80, 70
         width, height = self.width()-left-24, self.height()-top-72
-        extents = [v for _, vals, m, e in self.groups for v in (*vals, m-e, m+e)]
+        extents = [v for _, vals, m, e in self.groups for v in (*vals, *interval(m,e))]
+        if self.style == "bar":
+            extents.append(0)
         lo, hi = min(extents), max(extents)
         pad = (hi-lo)*0.13 or max(abs(lo)*0.1, 1)
         lo, hi = lo-pad, hi+pad
         def y(v):
             return top + height * (hi-v)/(hi-lo)
-        p.drawText(20, 31, f"Response (a.u.)     •     Mean ± {self.error}")
+        label = "Median [Q1, Q3]" if self.error == "IQR" else f"Mean ± {self.error}"
+        p.drawText(20, 31, "Response (a.u.)     •     " + label)
         target = (hi-lo)/6
         unit = 10 ** math.floor(math.log10(target)) if target > 1e-300 else 1
         tick = next(f * unit for f in (1, 2, 2.5, 5, 10, 20) if f * unit >= target)
@@ -85,14 +70,19 @@ class Preview(QWidget):
         for i, (name, vals, m, e) in enumerate(self.groups):
             x = left + step*(i+0.5)
             color = QColor(("#167c79", "#475db0", "#bb6332")[i % 3])
+            low, high = interval(m, e)
+            if self.style == "bar":
+                fill = QColor(color)
+                fill.setAlpha(80)
+                p.fillRect(QRectF(x-step*0.31, min(y(0), y(m)), step*0.62, abs(y(0)-y(m))), fill)
             if self.points:
                 p.setPen(QPen(color, 1.5))
                 for k, v in enumerate(vals):
                     offset = (-1 if k % 2 else 1) * (1+k//2)*min(11, step*0.25/math.ceil(len(vals)/2))
                     p.drawEllipse(QPointF(x+offset, y(v)), 3.5, 3.5)
             p.setPen(QPen(ink, 2))
-            p.drawLine(QPointF(x, y(m-e)), QPointF(x, y(m+e)))
-            for v in (m-e, m+e):
+            p.drawLine(QPointF(x, y(low)), QPointF(x, y(high)))
+            for v in (low, high):
                 p.drawLine(QPointF(x-7, y(v)), QPointF(x+7, y(v)))
             p.setBrush(color)
             p.drawEllipse(QPointF(x, y(m)), 5, 5)

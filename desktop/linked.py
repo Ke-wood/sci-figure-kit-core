@@ -1,5 +1,6 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
+from sheet_formats import check_grid, descriptive, FORMATS
 import math
 import statistics
 from uuid import uuid4, UUID
@@ -7,14 +8,6 @@ from uuid import uuid4, UUID
 PARENT = {"analysis": "table", "graph": "analysis"}
 ERRORS = ("SD", "SEM", "IQR")
 STYLES = ("dot", "bar")
-
-
-def check_rows(rows):
-    if not isinstance(rows, list) or not 1 <= len(rows) <= 5000:
-        raise ValueError("数据表需要 1 至 5000 行")
-    if any(not isinstance(row, list) or len(row) != 2 or
-           not all(isinstance(v, str) for v in row) for row in rows):
-        raise ValueError("数据表需要组名与观测值两列")
 
 
 def validate_links(data):
@@ -28,7 +21,8 @@ def validate_links(data):
         if not isinstance(obj, dict) or obj.get("kind") not in tuple(required):
             raise ValueError("项目对象类型无效")
         kind = obj["kind"]
-        if set(obj) != {"id", "kind", "name"} | required[kind]:
+        extras = {"layout","headers"} if kind=="table" and "layout" in obj else set()
+        if set(obj) != {"id", "kind", "name"} | required[kind] | extras:
             raise ValueError("项目对象字段无效")
         uid, name = obj["id"], obj["name"]
         if not isinstance(uid,str) or str(UUID(uid)) != uid or uid in ids:
@@ -39,7 +33,7 @@ def validate_links(data):
         names.add(name.casefold())
         ids[uid] = kind
         if kind == "table":
-            check_rows(obj["rows"])
+            check_grid(obj)
         elif kind == "analysis" and obj["error"] not in ERRORS:
             raise ValueError("分析方法无效")
         elif kind == "graph" and (type(obj["points"]) is not bool or obj["style"] not in STYLES):
@@ -147,7 +141,7 @@ class Book:
             raise ValueError("只可计算分析对象")
         if uid not in self.cache:
             try:
-                groups = summarize(self.items[analysis["source"]]["rows"], analysis["error"])
+                groups = summarize(descriptive(self.items[analysis["source"]]), analysis["error"])
                 self.cache[uid] = (groups, "")
             except ValueError as exc:
                 self.cache[uid] = ([], str(exc))
@@ -159,10 +153,15 @@ class Book:
         validate_links(dict(objects=list(candidate.values()), draft=""))
         previous = self.items.get(uid)
         self.items[uid] = item
-        if previous is None or any(item.get(k) != previous.get(k) for k in ("rows","error","source")):
+        if previous is None or any(item.get(k) != previous.get(k) for k in ("rows","headers","layout","error","source")):
             for key in self.affected(uid):
                 self.cache.pop(key, None)
         return uid
+
+    def sheet(self,name,kind):
+        cols = FORMATS[kind][0].copy()
+        return self.put(dict(id=str(uuid4()), name=name.strip(), kind="table", layout=kind,
+                             headers=cols, rows=[[""]*len(cols) for _ in range(12)]))
 
     def create(self, kind, name, source=None, error="SD"):
         item = dict(id=str(uuid4()), kind=kind, name=name.strip())

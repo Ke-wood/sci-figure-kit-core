@@ -1,7 +1,5 @@
 """Figure Studio desktop preview with local versioned P2 projects."""
 import shutil
-import csv
-import io
 import sys
 from pathlib import Path
 
@@ -93,26 +91,6 @@ class Project(Pages):
         self.draft.textChanged.connect(self.mark)
         self.populate(dict(rows=rows,error="SD",points=True,draft=""))
 
-    def paste(self):
-        try:
-            cells = list(csv.reader(io.StringIO(QApplication.clipboard().text()), delimiter="\t", strict=True))
-        except csv.Error:
-            QMessageBox.warning(self.table, "未粘贴", "请复制不含表头的两列数据")
-            return
-        if not cells:
-            return
-        row, col = max(0,self.table.currentRow()), max(0,self.table.currentColumn())
-        if row + len(cells) > 5000 or any(len(r) + col > 2 for r in cells):
-            QMessageBox.warning(self.table, "未粘贴", "从选中位置起，最多支持两列、总计 5000 行")
-            return
-        self.table.blockSignals(True)
-        self.table.setRowCount(max(self.table.rowCount(),row+len(cells)))
-        for i, fields in enumerate(cells, row):
-            for j, value in enumerate(fields, col):
-                self.table.setItem(i, j, QTableWidgetItem(value))
-        self.table.blockSignals(False)
-        self.edit_table(self.current)
-
     def insert_mod(self, index):
         if index > 0:
             self.draft.insertPlainText("@mod/" + self.references.itemText(index) + " ")
@@ -127,7 +105,7 @@ class Project(Pages):
 
     def plugin_summary(self, rows):
         filled = [row for row in rows if any(v.strip() for v in row)]
-        facts = dict(project=self.key, rows=len(filled), columns=2,
+        facts = dict(project=self.key, rows=len(filled), columns=len(rows[0]),
                      missing=sum(not v.strip() for row in filled for v in row))
         for spec, label in self.extra.values():
             label.setText("\n\n".join(f"{LABELS[k]}    {facts[k]}" for k in spec["fields"]))
@@ -149,7 +127,7 @@ class Project(Pages):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.2  ·  关联项目预览")
+        self.setWindowTitle("Figure Studio    /    P2.3  ·  数据与分析")
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -185,6 +163,7 @@ class Studio(QMainWindow):
         self.workspace = self.tree("工作区", "本地与合成样例")
         self.objects = self.tree("项目", "导航")
         self.nav = []
+        bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)

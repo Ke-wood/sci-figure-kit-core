@@ -1,6 +1,7 @@
 """Linked project views. One widget per object and one calculation per analysis."""
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
-from PySide6.QtGui import QShortcut
+from grid import Grid, NewSheet
+from sheet_formats import layout, FORMATS
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QHeaderView, QInputDialog, QLabel, QMenu, QMessageBox,
     QVBoxLayout, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QWidget,
@@ -86,11 +87,12 @@ class Pages(QWidget):
         self.pages = {}
         self.default_error = "SD"
         self.actions = QMenu(self)
-        for caption, op in [("新建数据表","table"), ("新建分析…","analysis"),
+        for caption, op in [("新建数据表…","sheet"), ("新建分析…","analysis"),
                             ("新建图形…","graph"), ("复制当前对象","copy"),
                             ("连同下游一起复制","branch"), ("重命名","rename"),
                             ("更改来源…","link"), ("移除当前对象…","remove")]:
             self.actions.addAction(caption, lambda checked=False, key=op: self.manage(key))
+        self.sheet_hint = text(layout,"")
         self.path_label = text(layout, "")
         self.related = QComboBox()
         self.related.setMinimumContentsLength(10)
@@ -140,14 +142,8 @@ class Pages(QWidget):
     def make_page(self, uid):
         obj = self.book.items[uid]
         if obj["kind"] == "table":
-            page = QTableWidget(len(obj["rows"]), 2)
-            page.setHorizontalHeaderLabels(["Group", "Response (a.u.)"])
-            page.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-            for i, row in enumerate(obj["rows"]):
-                for j, value in enumerate(row):
-                    page.setItem(i,j,QTableWidgetItem(value))
-            page.itemChanged.connect(lambda item: self.edit_table(uid))
-            QShortcut("Ctrl+V",page,activated=self.paste,context=Qt.ShortcutContext.WidgetShortcut)
+            page = Grid(obj)
+            page.edited.connect(lambda: self.edit_table(uid))
         elif obj["kind"] == "analysis":
             page = ResultTable()
         else:
@@ -157,9 +153,8 @@ class Pages(QWidget):
 
     def edit_table(self, uid):
         table = self.pages[uid]
-        rows = [[table.item(i,j).text() if table.item(i,j) else "" for j in range(2)]
-                for i in range(table.rowCount())]
-        self.book.change(uid, rows=rows)
+        cols,rows = table.state
+        self.book.change(uid, rows=rows,layout=table.kind,headers=cols)
         self.update_branch(uid)
 
     def update_branch(self, uid):
@@ -191,6 +186,9 @@ class Pages(QWidget):
         book, uid = self.book, self.current
         chain = book.lineage(uid)
         self.table = self.pages[chain[0]]
+        kind = self.table.kind
+        self.sheet_hint.setVisible(len(chain)==1)
+        self.sheet_hint.setText(kind + "  ·  " + FORMATS[kind][1]+"\n右键编辑行列或含表头粘贴。")
         self.context.setText("@ " + book.items[uid]["name"])
         self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))
         self.related.clear()
@@ -228,6 +226,26 @@ class Pages(QWidget):
         if uid in self.pages:
             self.tabs.setCurrentWidget(self.pages[uid])
 
+    def new_sheet(self):
+        used = {x["name"].casefold() for x in self.book.items.values()}
+        i = 1
+        while f"data {i}" in used:
+            i += 1
+        dialog = NewSheet(self.tabs, f"Data {i}")
+        if dialog.exec():
+            try:
+                uid = self.book.sheet(dialog.name.text(),dialog.kind.currentText())
+                self.make_page(uid)
+                self.mark()
+                self.redraw([uid])
+                with QSignalBlocker(self.tabs):
+                    self.tabs.setCurrentWidget(self.pages[uid])
+                self.refresh()
+                self.structure.emit()
+            except ValueError as exc:
+                QMessageBox.warning(self.tabs,"未创建表格",str(exc))
+        dialog.deleteLater()
+
     def next_object(self):
         op = {"table":"analysis","analysis":"graph","graph":"copy"}[self.book.items[self.current]["kind"]]
         self.manage(op)
@@ -259,6 +277,8 @@ class Pages(QWidget):
         return options[name] if ok else None
 
     def manage(self, op):
+        if op == "sheet":
+            return self.new_sheet()
         book, uid = self.book, self.current
         obj = book.items[uid]
         kind = obj["kind"]

@@ -10,7 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"scripts"))
 sys.path.insert(0,str(HERE))
-from methods import validate_plan, COMPARE
+from methods import validate_plan, COMPARE, MATCHED, RANK, METHODS
 
 
 def execute(request):
@@ -19,7 +19,7 @@ def execute(request):
     plan = request["plan"]
     validate_plan(plan)
     method = plan["method"]
-    paired = method=="paired"
+    paired = method in MATCHED
     factor = method=="factorial"
     xy = method in ("fit","dose")
     with open("data.csv","w",encoding="utf-8-sig",newline="") as fh:
@@ -46,7 +46,7 @@ def execute(request):
                compare=method in COMPARE,annotation=plan["annotation"],independent=not paired,
                design=("paired" if len(set(r[0] for r in request["rows"]))==2 else "repeated")
                       if paired else "factorial" if factor else "independent",
-               experimental_unit=plan["unit"],error=plan["interval"],english=True)
+               experimental_unit=plan["unit"],error="SD" if method in RANK else plan["interval"],english=True)
     if xy or request["source_layout"]=="Long":
         opt.update(xlabel=request["source_columns"][0],ylabel=request["source_columns"][1])
     Path("settings.json").write_text(json.dumps(opt,ensure_ascii=False),encoding="utf8")
@@ -63,7 +63,20 @@ def execute(request):
         audit["diagnostics"].append(dict(anova=[dict(term="Group",df=len(groups)-1,
             residual_df=len(frame)-len(groups),F=float(result.statistic),p=float(result.pvalue))]))
         audit["assumptions"]="Independent groups, normal errors, equal variance"
-    draw(frame,stats,opt,audit)
+    if method=="welch_anova":
+        from extra_stats import welch_anova
+        groups = [g.Response.to_numpy() for _,g in frame.groupby("Group",sort=False)]
+        audit["diagnostics"].append(dict(anova=[welch_anova(groups)]))
+        audit["assumptions"]=METHODS[method][2]
+    if method in RANK:
+        from extra_stats import rank_output
+        opt["error"]="IQR"
+        Path("settings.json").write_text(json.dumps(opt,ensure_ascii=False),encoding="utf8")
+        from studio_analysis import digest
+        audit["settings_sha256"]=digest(Path("settings.json").read_bytes())
+        rank_output(frame,request,audit)
+    else:
+        draw(frame,stats,opt,audit)
     for filename in ("analysis.json","estimates.csv","comparisons.csv","out.png","out.pdf","out.svg"):
         if not Path(filename).stat().st_size:
             raise ValueError("缺少分析输出 " + filename)

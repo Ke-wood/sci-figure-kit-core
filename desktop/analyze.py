@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,QPushButton,QTabWidget,QVBoxLayout,QWidget,QFileDialog,
     QTableWidget,QTableWidgetItem,QApplication,
 )
-from methods import METHODS,COMPARE,prepare_input
+from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -100,14 +100,14 @@ class Analyze(QDialog):
         basic = key=="describe"
         self.notes.setText(METHODS[key][2])
         self.error.clear()
-        self.error.addItems(["SD","SEM","IQR"] if basic else
+        self.error.addItems(["SD","SEM","IQR"] if basic else ["IQR"] if key in RANK else
                             ["95% CI"] if key in ("fit","dose") else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
         self.annotation.setCurrentIndex(0)
         self.unit.setEnabled(not basic)
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
-        self.confirm.setText("确认每行是同一实验单位的完整配对，各行独立" if key=="paired"
+        self.confirm.setText("确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
         if not self.uid:
             base = self.method.currentText()
@@ -289,7 +289,7 @@ class Report(QWidget):
         if self.image.isNull():
             raise ValueError("图形生成失败")
         for record in audit["diagnostics"]:
-            for field,title in [("anova","ANOVA"),("effective_doses","ED")]:
+            for field,title in [("anova","ANOVA"),("effective_doses","ED"),("rank_test","Rank test")]:
                 if record.get(field):
                     rows = record[field]
                     self.add_table(title,[list(rows[0])]+[list(r.values()) for r in rows])
@@ -304,7 +304,7 @@ class Report(QWidget):
         self.tabs.addTab(details,"Diagnostics")
         self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
             ("\n双侧比较 · p_holm 已校正，差值 95% CI 未校正。" if audit["comparison"] else
-             "\n"+METHODS[plan["method"]][2]))
+             "\n"+METHODS[plan["method"]][2])+("\n"+audit["caution"] if audit.get("caution") else ""))
 
     def save(self):
         filename,_ = QFileDialog.getSaveFileName(self,"保存结果包","results.zip","ZIP (*.zip)")

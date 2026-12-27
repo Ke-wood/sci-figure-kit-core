@@ -144,6 +144,7 @@ class Pages(QWidget):
         return data
 
     def populate(self, data):
+        self.chat.reset_document()
         self.book = Book(data)
         with QSignalBlocker(self.draft):
             self.draft.setPlainText(data["draft"])
@@ -192,6 +193,16 @@ class Pages(QWidget):
     def update_selection(self,page):
         if page is self.tabs.currentWidget():
             self.selection_info.setText("选区速览（含数值标签）\n"+page.summary())
+            if hasattr(self,"current") and self.pages.get(self.current) is page:
+                self.update_context()
+
+    def update_context(self):
+        page=self.table
+        text="@ "+self.book.items[self.current]["name"]+f"  ·  {page.kind}  {page.rowCount()} × {page.columnCount()}"
+        if self.tabs.currentWidget() is page and page.selectedRanges():
+            r=page.selectedRanges()[0]
+            text+=f"   R{r.topRow()+1}C{r.leftColumn()+1}:R{r.bottomRow()+1}C{r.rightColumn()+1}"
+        self.context.setText(text)
 
     def update_branch(self, uid):
         self.mark()
@@ -240,7 +251,11 @@ class Pages(QWidget):
         self.selection_info.setVisible(len(chain)==1)
         self.update_selection(self.table)
         self.sheet_hint.setText(kind + "  ·  " + FORMATS[kind][1]+"\n右键编辑行列或含表头粘贴。")
-        self.context.setText("@ " + book.items[uid]["name"])
+        self.update_context()
+        if self.chat.pending and self.chat.pending["original"]!=uid:
+            self.chat.mini.hide()
+            self.chat.pending=None
+            self.chat.preview.setEnabled(False)
         self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))
         self.related.clear()
         self.related.addItem("跳转关联对象…",None)
@@ -316,8 +331,10 @@ class Pages(QWidget):
             self.redraw(self.book.affected(uid))
             self.refresh()
 
-    def analyze(self,uid=None):
+    def analyze(self,uid=None,preset=None):
         dialog = Analyze(self,uid)
+        if preset:
+            dialog.method.setCurrentIndex(dialog.method.findData(preset))
         if dialog.exec():
             target = dialog.target
             obj = self.book.items[target]

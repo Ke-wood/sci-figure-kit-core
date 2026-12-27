@@ -20,6 +20,7 @@ from grid import NewSheet
 from sheet_formats import FORMATS
 from uuid import uuid4
 from live import LiveProject,compare
+from chat import Chat
 from ui_plugins import discover, Preferences, LABELS
 
 STYLE = """
@@ -77,21 +78,9 @@ class Project(Pages):
         props = panel("对象与来源")
         self.setup_pages(props.layout())
         self.side.addTab(props, "属性")
-        ai = panel("AI 助手  /  本地草稿")
-        layout = ai.layout()
-        self.backend = QComboBox()
-        self.backend.addItems(backend)
-        layout.addWidget(self.backend)
-        note(layout, key)
-        self.context = note(layout, "")
-        self.draft = QPlainTextEdit()
-        self.draft.setPlaceholderText("记录想对当前项目做的修改…")
-        self.references = QComboBox()
-        self.references.activated.connect(self.insert_mod)
-        layout.addWidget(self.references)
-        layout.addWidget(self.draft)
-        note(layout, "未连接模型，不发送数据。\n切换项目会保留各自草稿。")
-        self.side.addTab(ai, "AI 助手")
+        self.ai_busy = False
+        self.chat = Chat(self,backend)
+        self.side.addTab(self.chat, "AI 助手")
         self.extra = {}
         self.draft.textChanged.connect(self.mark)
         self.populate(dict(rows=rows,error="SD",points=True,draft=""))
@@ -135,7 +124,7 @@ class Project(Pages):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.3  ·  数据与分析")
+        self.setWindowTitle("Figure Studio    /    P2.4  ·  实时工作台")
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -289,6 +278,8 @@ class Studio(QMainWindow):
         if doc is self.active:
             return
         if self.active:
+            if self.active.side.currentIndex()==1:
+                doc.side.setCurrentIndex(1)
             for index, widget in [(2, doc.tabs), (3, doc.side)]:
                 old = self.split.replaceWidget(index, widget)
                 old.hide()
@@ -408,6 +399,10 @@ class Studio(QMainWindow):
     def show_ai(self):
         self.visibility[-1].setChecked(True)
         self.active.side.setCurrentIndex(1)
+        sizes=self.split.sizes()
+        if sizes[-1]<350:
+            self.split.setSizes([*sizes[:2],max(350,sizes[2]+sizes[3]-350),350])
+        self.active.draft.setFocus()
 
     def open_path(self, folder):
         folder = Path(folder).resolve()
@@ -530,7 +525,7 @@ class Studio(QMainWindow):
 
     def restore(self):
         doc = self.active
-        if doc.running():
+        if doc.running() or doc.ai_busy:
             QMessageBox.information(self,"分析中","请在计算结束后恢复历史")
             return
         if not doc.folder or doc.dirty:
@@ -559,6 +554,9 @@ class Studio(QMainWindow):
         self.handle(choose_version)
 
     def closeEvent(self, event):
+        for doc in self.projects.values():
+            if doc.ai_busy:
+                doc.chat.cancel()
         if any(doc.running() for doc in self.projects.values()):
             QMessageBox.information(self,"分析中","请在计算结束后退出")
             event.ignore()

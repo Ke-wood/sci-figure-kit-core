@@ -90,7 +90,7 @@ class Settings(QDialog):
         self.auto = QCheckBox("停止编辑 3 秒后保存本地项目（含草稿）")
         self.auto.setChecked(host.options.value("autosave",False,type=bool))
         form.addRow("自动保存", self.auto)
-        message(box,"默认误差仅用于新表。已打开项目保留原误差定义。AI 当前仅提供本地草稿。")
+        message(box,"默认误差仅用于新表。AI 只在点击发送后调用所选 CLI，可先检查发送内容。")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Save).setText("保存设置")

@@ -82,7 +82,10 @@ def inspect_render(fig,folder,style,audit):
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
     result = audit.get("template_result",{})
     method = audit["desktop_plan"]["method"]
-    if method=="edger":
+    if method=="gsea":
+        if result["summary"]["ties"]>0:
+            hints.append("排序存在并列，按特征 ID 定序。请核对排序敏感性")
+    elif method=="edger":
         hints.append("edgeR QL F-test 未直接提供 log2FC 标准误，请在图注说明")
     elif method=="volcano" and result["summary"]["missing_SE"]:
         hints.append(f'{result["summary"]["missing_SE"]} 项缺少标准误，未绘制相应区间')
@@ -126,7 +129,7 @@ def inspect_render(fig,folder,style,audit):
             hints.extend(color_risks(colors))
         except ValueError:
             hints.append("分组配色需人工复核")
-    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","volcano","forest","enrich"):
+    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","ora","gsea","volcano","forest","enrich"):
         hints.append("未取得分组配色，请人工检查色觉与灰阶可辨性")
     (folder/"proof.json").write_text(json.dumps(hints),"utf8")
 

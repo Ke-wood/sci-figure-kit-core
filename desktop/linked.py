@@ -1,7 +1,7 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
-from methods import validate_plan, METHODS, ADJUST, COMPARE
+from methods import EXPRESSION,validate_plan, METHODS, ADJUST, COMPARE
 from graph_style import validate_style
 from layout_model import new_layout,validate_layout
 import math
@@ -65,6 +65,10 @@ def validate_links(data):
             if obj["kind"]=="adjustment" and (obj["correction"] not in ADJUST or
                     by_id[source].get("plan",{}).get("method") not in COMPARE):
                 raise ValueError("下游校正依赖两两比较，请先更改其来源或移除引用")
+            if "pathway" in obj.get("plan",{}):
+                upstream = by_id.get(obj["plan"]["pathway"]["upstream"],{})
+                if upstream.get("source")!=source or upstream.get("plan",{}).get("method") not in EXPRESSION:
+                    raise ValueError("富集分析依赖同表的差异结果，请先处理下游引用")
             if "plan" in obj and by_id[source].get("layout","Long") not in METHODS[obj["plan"]["method"]][1]:
                 raise ValueError("此来源表结构不适用于当前分析")
 
@@ -159,9 +163,17 @@ class Book:
             chain.insert(0,self.items[chain[0]]["source"])
         return chain
 
+    def pathways_for(self,uid):
+        return [k for k,obj in self.items.items()
+                if obj.get("plan",{}).get("pathway",{}).get("upstream")==uid]
+
     def affected(self, uid):
         yield uid
         for child in self.children(uid):
+            if self.items[uid]["kind"]=="table" and "pathway" in self.items[child].get("plan",{}):
+                continue
+            yield from self.affected(child)
+        for child in self.pathways_for(uid):
             yield from self.affected(child)
 
     def result(self, uid):
@@ -189,8 +201,15 @@ class Book:
         return uid
 
     def analysis(self,source,name,plan,uid=None):
-        return self.put(dict(id=uid or str(uuid4()),name=name.strip(),kind="analysis",
-                             source=source,plan=plan,error=plan["interval"]))
+        same = uid and self.items[uid].get("plan")==plan and self.items[uid]["source"]==source
+        result = self.put(dict(id=uid or str(uuid4()),name=name.strip(),kind="analysis",
+                               source=source,plan=plan,error=plan["interval"]))
+        if same:
+            # A fresh fit can change even with the same plan (e.g. updated R packages).
+            for dep in self.pathways_for(uid):
+                for key in self.affected(dep):
+                    self.versions[key] = self.versions.get(key,0)+1
+        return result
 
     def sheet(self,name,kind):
         cols = FORMATS[kind][0].copy()
@@ -225,7 +244,10 @@ class Book:
             if key == uid:
                 item["name"] = name.strip()
             else:
-                item["source"] = new_ids[item["source"]]
+                item["source"] = new_ids.get(item["source"],item["source"])
+                if "pathway" in item.get("plan",{}):
+                    info = item["plan"]["pathway"]
+                    info["upstream"] = new_ids[info["upstream"]]
                 base = item["name"][:65]
                 index = 1
                 while f"{base} 副本 {index}".casefold() in used:
@@ -243,7 +265,7 @@ class Book:
         return self.put({**self.items[uid], **fields})
 
     def remove(self, uid):
-        refs = [self.items[key]["name"] for key in self.children(uid)+self.layouts_for(uid)]
+        refs = [self.items[key]["name"] for key in self.children(uid)+self.layouts_for(uid)+self.pathways_for(uid)]
         if refs:
             raise ValueError("请先改接或移除下游引用：" + "、".join(refs))
         remaining = [v for k,v in self.items.items() if k != uid]

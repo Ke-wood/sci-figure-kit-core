@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTableView,QTableWidget,QTableWidgetItem,QApplication,
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
+from pathways import PATHWAYS
 from methods import MATRIX_METHODS,TABULAR,EXPRESSION,expression_groups
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
@@ -139,7 +140,7 @@ class Analyze(QDialog):
         self.details.setText(kind+"   ·   "+"  /  ".join(headers(table))[:100])
         self.method.clear()
         for key,(title,kinds,_) in METHODS.items():
-            if kind in kinds and not (self.uid and key=="describe"):
+            if key not in PATHWAYS and kind in kinds and not (self.uid and key=="describe"):
                 self.method.addItem(title,key)
         self.update_method()
 
@@ -261,11 +262,11 @@ class Report(QWidget):
         self.tables.clear()
         self.tmp = None
 
-    def reopen(self,record,table,plan):
+    def reopen(self,record,table,plan,parent=None):
         tmp = tempfile.TemporaryDirectory()
         try:
             root = Path(tmp.name)
-            restore(record,prepare_input(table,plan),table["id"],root)
+            restore(record,prepare_input(table,plan,parent),table["id"],root)
             self.read(root)
             self.tmp = tmp
             self.snapshot = record
@@ -327,7 +328,7 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
-        if title=="Features":
+        if title in ("Features","Terms","Running ES"):
             grid = QTableView()
             grid.setModel(FeatureModel(rows,grid))
             grid.setColumnWidth(0,155)
@@ -409,6 +410,9 @@ class Report(QWidget):
         if plan["method"] in EXPRESSION:
             # The complete feature list remains in Features and the exported audit.
             audit = dict(audit,template_result={k:v for k,v in audit["template_result"].items() if k!="items"})
+        if plan["method"] in PATHWAYS:
+            audit = dict(audit,desktop_plan={k:v for k,v in plan.items() if k!="pathway"},
+                         template_result=audit["template_result"]["summary"])
         details.setPlainText(json.dumps(audit,indent=2,ensure_ascii=False))
         self.tabs.addTab(details,"Diagnostics")
         self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
@@ -452,7 +456,7 @@ class Report(QWidget):
                         archive.write(Path(rendered.name)/"appearance.json","appearance.json")
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
                     if audit["desktop_plan"]["method"] in TABULAR:
-                        directory = "expression" if audit["desktop_plan"]["method"] in EXPRESSION else "matrix" if audit["desktop_plan"]["method"] in MATRIX_METHODS else "evidence"
+                        directory = "pathways" if audit["desktop_plan"]["method"] in PATHWAYS else "expression" if audit["desktop_plan"]["method"] in EXPRESSION else "matrix" if audit["desktop_plan"]["method"] in MATRIX_METHODS else "evidence"
                         import io
                         from matrix_tables import tables
                         for name,rows in tables(audit["template_result"]).items():

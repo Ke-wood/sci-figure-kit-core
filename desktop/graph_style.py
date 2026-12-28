@@ -12,6 +12,8 @@ LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
 RESULT_VIEWS = {
     **dict.fromkeys(EXPRESSION+("volcano",),{"labelled":"Volcano · labels","plain":"Volcano · points"}),
     "forest":{"random":"Random effects · DL","fixed":"Fixed effect"},
+    "ora":{"bubbles":"Dot plot · CI","bars":"Bar plot · CI"},
+    "gsea":{"nes":"NES · FDR","curve":"Running ES · top term"},
     "enrich":{"bubbles":"Dot plot · CI","bars":"Bar plot · CI"},
     "pca":{"scores":"Scores","biplot":"Biplot","score_points":"Points only","loadings":"Loadings","scree":"Scree plot · 95% CI"},
     **dict.fromkeys(("pearson","spearman"),{"matrix":"Correlation · CI ≤ 7 variables",
@@ -20,9 +22,9 @@ RESULT_VIEWS = {
 
 
 def dimensions(method):
-    if method in ("factorial","pearson","spearman","cluster","pca"):
+    if method in ("gsea","factorial","pearson","spearman","cluster","pca"):
         return {}
-    if method in ("forest","enrich"):
+    if method in ("forest","enrich","ora"):
         return {"x":"X · 效应" if method=="forest" else "X · 命中比例"}
     if method in EXPRESSION+("volcano",):
         return {"x":"X · log₂FC","y":"Y · −log₁₀ q"}

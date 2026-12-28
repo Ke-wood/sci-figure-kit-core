@@ -1,5 +1,13 @@
 """Report and archive tables from a frozen matrix analysis."""
 def tables(r):
+    if r["method"] in ("ora","gsea"):
+        keys = list(r["items"][0])
+        out = {"Terms":[keys]+[[v[k] for k in keys] for v in r["items"]],
+               "Summary":[["Metric","Value"]]+[list(pair) for pair in r["summary"].items()]}
+        if "curve" in r:
+            hits = set(r["positions"])
+            out["Running ES"] = [["Rank","ES","Hit"]]+[[i+1,v,int(i in hits)] for i,v in enumerate(r["curve"])]
+        return out
     if r["method"] in ("volcano","forest","enrich"):
         title = {"volcano":"Features","forest":"Studies","enrich":"Terms"}[r["method"]]
         out = {title:[list(r["items"][0])]+[list(v.values()) for v in r["items"]],

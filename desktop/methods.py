@@ -1,4 +1,5 @@
 """Statistical plans contain only validated data, never paths or commands."""
+from pathways import PATHWAYS,validate_pathway
 from sheet_formats import observations, layout, headers
 
 METHODS = {
@@ -30,6 +31,8 @@ METHODS = {
     "limma": ("limma-voom", ("Counts",), "原始 counts，filterByExpr、TMM、voom 和经验贝叶斯。moderated t 95% CI。"),
     "edger": ("edgeR · QL F-test", ("Counts",), "原始 counts，filterByExpr、TMM 和负二项准似然 F 检验。未提供直接 SE。"),
     "limma_log": ("limma · eBayes", ("LogExpression",), "输入已标准化的 log2 表达量。线性模型与经验贝叶斯，moderated t 95% CI。"),
+    "ora": ("Over-representation · GMT", ("Counts","LogExpression"), "以已检验特征为背景，超几何检验与 BH 校正。"),
+    "gsea": ("Preranked GSEA", ("Counts","LogExpression"), "带符号的统计量排序，1000 次基因集置换。"),
     "volcano": ("Volcano plot · BH", ("Volcano",), "原始 p 在整张表重算 BH。q < 0.05 且 |log₂FC| ≥ 1。SE 可用时显示 95% CI。"),
     "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
     "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
@@ -37,7 +40,7 @@ METHODS = {
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 EXPRESSION = ("deseq2","limma","edger","limma_log")
 EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
-TABULAR = MATRIX_METHODS + EVIDENCE
+TABULAR = MATRIX_METHODS + EVIDENCE + PATHWAYS
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
@@ -52,6 +55,10 @@ ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
 
 def validate_plan(plan):
     fields = {"method","unit","annotation","interval"}
+    if isinstance(plan,dict) and plan.get("method") in PATHWAYS:
+        if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":
+            raise ValueError("富集分析来源无效")
+        return validate_pathway(plan)
     if (not isinstance(plan,dict) or set(plan) not in (fields,fields|{"view","theme"})
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
@@ -89,11 +96,14 @@ def expression_groups(cols):
     return names
 
 
-def prepare_input(table, plan):
+def prepare_input(table, plan, parent=None):
     validate_plan(plan)
     method = plan["method"]
     if layout(table) not in METHODS[method][1]:
         raise ValueError("当前表格结构与分析方法不匹配，请更改来源")
+    if method in PATHWAYS:
+        from pathways import pathway_request
+        return pathway_request(table,plan,parent)
     paired = method in MATCHED
     if method=="wilcoxon" and len(headers(table))!=2:
         raise ValueError("Wilcoxon 需要两列配对观测")

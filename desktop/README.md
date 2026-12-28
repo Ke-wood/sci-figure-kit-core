@@ -114,6 +114,15 @@ python -m venv .venv
 
 需同步 sci-figure Mod。通过配置的 Rscript 运行，优先加载 SCI_FIG_DE_LIB 或开发目录 runtime/p25-de，再用配置的 R 库。换机用 BiocManager 安装 DESeq2、edgeR、limma，测试版本及统计假设见 sci-figure/docs.md。可用 Qt 解释器执行 `check_expression.py 新目录` 生成三引擎合成数据示例。
 
+## 从差异结果做 GO、KEGG 与 Preranked GSEA
+
+从 DESeq2、edgeR 或 limma 的结果页或火山图展开「分析设置」，点击「＋ GO / KEGG / GSEA」。启用 enrichment-gseapy 和 sci-figure 两个 Mod。选择本地 UTF-8 GMT。每行依次为集合名、描述、各成员 ID，用 Tab 分隔。GO、KEGG、Custom 是库标签，不自动下载或转换注释。选择与物种、ID 类型一致的文件，核对匹配数。GMT 文本将随项目及导出包保存，分享前请核实使用权限。
+
+- ORA 以全部有有效 q 值的特征为背景。可选 Both、Up、Down，沿用火山图阈值。Terms 记录零命中集合和命中基因，点图与条形图给出命中比例的 Wilson 95% 区间。
+- GSEA 无显著性截断，使用 Wald、moderated t 或带符号的 √F 排名，包含独立过滤但可排序的特征。使用 15–500 个匹配成员的集合和 1000 次集合置换。Terms 提供 NES、FDR 和 leading edge。Graph 可切换至首项的 Running ES 曲线。显示 0* 表示有限置换产生的零估计。
+- 分析绑定差异结果快照。上游数据修改或差异模型重跑后，重新运行相应富集分析即可更新。导出包 pathways 目录包含结果表，Summary 记录比较方向、匹配数和来源校验值。重开已有结果不依赖原 GMT 路径。
+- GMT 限 5 MiB、15000 个集合，GSEA 限排序长度与可用集合数乘积不超过 1500 万。示例测试用 Qt 解释器执行 `check_pathways.py 差异示例项目目录 新输出目录`，使用合成基因集，不代表真实数据库注释。
+
 ## 汇总数据工作流程
 
 使用新表型，按标题行粘贴完整结果表，然后选 Analyze 或 Graph。在 Graph「基本外观」中切换图型，或从同一分析新建独立图形。结果包 evidence 目录含明细与 Summary。

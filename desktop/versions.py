@@ -107,7 +107,15 @@ class Versions(QDialog):
         report = self.report = Report()
         self.body.addWidget(report)
         report.path.setText(table["name"]+" → "+obj["name"])
-        report.reopen(obj["snapshot"],table,obj["plan"])
+        parent = None
+        if "pathway" in obj["plan"]:
+            upstream = self.items[obj["plan"]["pathway"]["upstream"]]
+            if "snapshot" in upstream:
+                parent = Report()
+                parent.reopen(upstream["snapshot"],table,upstream["plan"])
+        report.reopen(obj["snapshot"],table,obj["plan"],parent)
+        if parent:
+            parent.deleteLater()
         if not report.snapshot:
             self.status.setText("结果未通过校验，禁止导出")
             return

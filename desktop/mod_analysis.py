@@ -9,10 +9,11 @@ import shutil
 import subprocess
 import sys
 
+from pathways import PATHWAYS,parse_gmt
 from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE, EXPRESSION
 
 CORE = Path(__file__).resolve().parents[1]
-SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
+SCRIPTS = {**dict.fromkeys(PATHWAYS,"pathway_stats.py"),"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
            "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
            **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py"),
            **dict.fromkeys(EXPRESSION,"expression_stats.py")}
@@ -33,6 +34,8 @@ def execute_template(request):
     plan = request["plan"]
     method = plan["method"]
     mid = "ggpubfigs" if method=="pair_r" else "sci-figure"
+    if method in PATHWAYS:
+        mid = "enrichment-gseapy"
     root = CORE.parent/"mods/mods"
     if not root.is_dir():
         root = CORE/"mods"
@@ -68,12 +71,23 @@ def execute_template(request):
         plot = script.with_name(script.name.replace("_stats.py","_plot.py"))
         if method in EXPRESSION:
             plot = script.with_name("evidence_plot.py")
+        if method in PATHWAYS:
+            if not mod.mod_enabled(mod.load_state(cfg),"sci-figure"):
+                raise ValueError("请启用 sci-figure 绘图模板")
+            plot = root/"sci-figure/templates/evidence_plot.py"
         if not plot.is_file():
             raise ValueError("请同步 sci-figure 的 "+plot.name)
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
                         scipy=scipy.__version__,matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
-        if method in EXPRESSION:
+        if method in PATHWAYS:
+            info = plan["pathway"]
+            stats = compute(method,data,parse_gmt(info["gmt"]),info["direction"])
+            stats["summary"].update(library=info["library"],engine=request["engine"],
+                                    contrast=request["contrast"],gmt_sha256=request["gmt_sha256"],
+                                    upstream_sha256=request["upstream_sha256"])
+            stats["note"] = request["contrast"]+" · "+stats["note"]
+        elif method in EXPRESSION:
             from run_r import child_env
             env = child_env()
             layer = Path(os.environ.get("SCI_FIG_DE_LIB") or CORE.parent.parent/"runtime"/"p25-de")

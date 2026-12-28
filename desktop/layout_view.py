@@ -112,6 +112,8 @@ class LayoutPage(QWidget):
         self.notes.clear()
         if set(fields)!={"annotations"} or self.job.exporting:
             self.invalidate()
+        elif self.job.images:
+            self.job.summary()
         self.doc.mark()
         self.sync()
 
@@ -331,6 +333,7 @@ class LayoutTools(QWidget,PageSettings):
         self.status.setWordWrap(True)
         self.status.setMinimumHeight(44)
         outer.addRow(self.status)
+        self.buttons(outer,[("查看投稿检查",lambda:self.page.job.proof())])
         self.buttons(outer,[("整页导出 · PDF / SVG / PNG",lambda:self.page.job.choose())])
         self.coords = {}
         for k,name in zip(("x","y","w","h"),("左","上","宽","高")):

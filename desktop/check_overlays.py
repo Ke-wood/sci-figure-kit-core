@@ -42,7 +42,7 @@ def run(w,path,dest):
     place("line",6,H+11,(67,H+11))
     place("box",73,H+3,(91,H+12))
     place("scale",99,H+10)
-    place("inset",20,20,(29,26))
+    place("inset",25,36,(34,42))
     tools.note_kind.setCurrentIndex(tools.note_kind.findData("inset"))
     notes = page.item["annotations"].copy()
     notes[-1] = dict(notes[-1],x=.8,y=(H+2)/(H+22))
@@ -55,6 +55,10 @@ def run(w,path,dest):
     assert read_project(dest/"project")[0]["objects"][-1]==page.item
     wait(page.job)
     assert len(page.job.images)==3
+    issues = page.job.checks()
+    assert any("有效分辨率" in h for h in issues)
+    assert any("校准" in h for h in issues)
+    assert not any("未识别到有效误差" in h or "图内说明" in h for h in issues),issues
     w.grab().scaledToWidth(1320,Qt.TransformationMode.SmoothTransformation).save(str(dest/"preview.png"))
     for ext in ("pdf","svg","png"):
         path = dest/("Layout."+ext)

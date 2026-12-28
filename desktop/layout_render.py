@@ -26,6 +26,8 @@ def build(folder,ext):
         fine["publication"] = spec
         crop = any(n.get("graph")==p["graph"] for n in item.get("annotations",[]))
         warning = render(root,style,panel_mm=(p["w"],p["h"]-margin),output=ext,numbered=item["labels"],crop=crop)
+        for issue in json.loads((root/"proof.json").read_text("utf8")):
+            notes.append(chr(65+i)+" · "+issue)
         if warning:
             notes.append(chr(65+i)+" · "+warning)
     if ext:

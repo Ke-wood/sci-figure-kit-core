@@ -51,6 +51,19 @@ class LayoutJob(QObject):
         self.images = []
         self.exporting = False
         self.message = ""
+        self.issues = []
+
+    def checks(self):
+        from preflight import layout_checks
+        hints = self.issues if self.images else ["分图检查尚未就绪，请等待预览或检查图形来源"]
+        return hints+layout_checks(self.page.item)
+
+    def proof(self):
+        from preflight import show_report
+        show_report(self.page,self.checks())
+
+    def summary(self,message="版面预览已更新"):
+        self.notify(message+f" · 投稿检查 {len(self.checks())} 项提示")
 
     def notify(self,message):
         self.message = message
@@ -154,7 +167,8 @@ class LayoutJob(QObject):
                 with final.open("rb") as src,path.open("xb") as dest:
                     shutil.copyfileobj(src,dest)
                 message = "已导出 "+path.name
-            self.notify("\n".join([message,*notes]))
+            self.issues = notes
+            self.summary(message)
         except Exception as exc:
             self.notify("整页绘制失败 · "+str(exc))
         finally:

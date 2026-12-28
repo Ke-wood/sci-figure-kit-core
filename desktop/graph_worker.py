@@ -143,6 +143,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 method = audit["desktop_plan"]["method"]
                 if method in PAIR_EFFECTS:
                     fig.subplots_adjust(left=min(.28,max(.075,14/panel_mm[0])),
+                                        bottom=min(.55,max(.255,.15+(publication.get("font_pt",7)*.85+3)/panel_mm[1])),
                                         wspace=max(.28,42/panel_mm[0]))
                 if numbered and method in GROUP_EFFECTS+PAIR_EFFECTS:
                     for ax in fig.axes:
@@ -157,6 +158,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             prepared = prepare(fig,method,style.get("fine",{}))
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
+                from preflight import inspect_render
+                inspect_render(fig,folder,style,audit)
                 layout = check_layout(fig,publication)
                 warning = " · ".join(filter(None,[warning,layout]))
                 if panel_mm:

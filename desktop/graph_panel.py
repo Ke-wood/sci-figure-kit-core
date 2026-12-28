@@ -31,6 +31,10 @@ class GraphPanel(QWidget):
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         form.addRow(self.note)
+        from preflight import graph_checks,show_report
+        self.proof = QPushButton("投稿检查")
+        self.proof.clicked.connect(lambda:show_report(self,graph_checks(doc)))
+        form.addRow(self.proof)
         self.undo = QPushButton("撤销")
         self.redo = QPushButton("重做")
         self.undo.setToolTip("撤销此图外观 Ctrl+Z")
@@ -147,6 +151,8 @@ class GraphPanel(QWidget):
         self.undo.setEnabled(page.history.can_undo)
         self.redo.setEnabled(page.history.can_redo)
         self.note.setText(page.graph_message or "仅修改此图 · 分析结果保持不变")
+        from preflight import graph_checks
+        self.proof.setText(f"投稿检查 · {len(graph_checks(doc))} 项提示")
 
     def eventFilter(self,widget,event):
         if event.type() in (QEvent.Type.ShortcutOverride,QEvent.Type.KeyPress):

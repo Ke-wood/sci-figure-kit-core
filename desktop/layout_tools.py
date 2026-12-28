@@ -1,0 +1,127 @@
+"""Page setup, selection alignment and uniform print styling."""
+from PySide6.QtWidgets import (QWidget,QComboBox,QCheckBox,QDoubleSpinBox,QSpinBox,
+                               QFormLayout,QStackedWidget)
+from layout_geometry import align,ALIGN_MODES
+from layout_model import grid_panels
+from publication_spec import ALLOWED_DPI,ALLOWED_FAMILIES
+
+
+class PageSettings:
+    def sections(self,form):
+        selector = QComboBox()
+        selector.addItems(["排列与对齐","整页尺寸","统一样式","分图位置"])
+        stack = QStackedWidget()
+        selector.currentIndexChanged.connect(stack.setCurrentIndex)
+        form.addRow("Layout",selector)
+        form.addRow(stack)
+        self.selector = selector
+        forms = []
+        for _ in range(4):
+            w = QWidget()
+            stack.addWidget(w)
+            box = QFormLayout(w)
+            box.setContentsMargins(0,0,0,0)
+            forms.append(box)
+        arrange,size,style,position = forms
+        self.labels = QCheckBox("自动编号 A、B、C…")
+        self.labels.toggled.connect(self.toggle_labels)
+        arrange.addRow(self.labels)
+        self.columns = QSpinBox()
+        self.columns.setRange(1,8)
+        self.columns.setValue(2)
+        arrange.addRow("网格列数",self.columns)
+        self.buttons(arrange,[("自动排列全部",self.grid),("全选",self.select_all)])
+        self.mode = QComboBox()
+        for key,label in zip(ALIGN_MODES,("左对齐","右对齐","顶部对齐","底部对齐","水平居中","垂直居中","水平等距","垂直等距")):
+            self.mode.addItem(label,key)
+        arrange.addRow("多选对齐",self.mode)
+        self.buttons(arrange,[("应用对齐",self.align)])
+        self.buttons(arrange,[("编号提前",lambda:self.order(-1)),("编号推后",lambda:self.order(1))])
+        arrange.addRow("Ctrl 多选 · Alt 暂停吸附",QWidget())
+        self.dims = {}
+        for key,title,lo,hi in (("width","页宽 mm",50,300),("height","页高 mm",40,360)):
+            spin = self.dims[key] = QDoubleSpinBox()
+            spin.setRange(lo,hi)
+            spin.setDecimals(1)
+            size.addRow(title,spin)
+        self.dpi = QComboBox()
+        for dpi in sorted(ALLOWED_DPI):
+            self.dpi.addItem(f"{dpi} dpi",dpi)
+        size.addRow("PNG",self.dpi)
+        self.buttons(size,[("按比例调整页面与分图",self.resize_page)])
+        self.theme = QComboBox()
+        for key,title in ((None,"沿用分图"),("color","色觉友好"),("muted","柔和"),("mono","灰阶")):
+            self.theme.addItem(title,key)
+        self.theme.setToolTip("统一基础色板，保留按组指定的颜色和点样式")
+        style.addRow("基础色板",self.theme)
+        self.family = QComboBox()
+        self.family.addItem("沿用分图",None)
+        self.family.setMinimumContentsLength(8)
+        self.family.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        for name in sorted(ALLOWED_FAMILIES):
+            self.family.addItem(name,name)
+        style.addRow("字体",self.family)
+        self.uniform = {}
+        for key,title,lo,hi in (("font_pt","字号 pt",4.9,22),("stroke_pt","线宽 pt",.1,4)):
+            spin = self.uniform[key] = QDoubleSpinBox()
+            spin.setRange(lo,hi)
+            spin.setDecimals(1)
+            spin.setSpecialValueText("沿用分图")
+            spin.setSingleStep(.1)
+            style.addRow(title,spin)
+        self.buttons(style,[("仅应用到本页",self.unify),("还原",lambda:self.page.change(uniform={}))])
+        return position
+
+    def load_settings(self):
+        item = self.page.item
+        self.busy = True
+        self.labels.setChecked(item["labels"])
+        self.dpi.setCurrentIndex(self.dpi.findData(item["dpi"]))
+        for k,w in self.dims.items():
+            w.setValue(item[k])
+        self.theme.setCurrentIndex(max(0,self.theme.findData(item["uniform"].get("theme"))))
+        self.family.setCurrentIndex(max(0,self.family.findData(item["uniform"].get("family"))))
+        for k,w in self.uniform.items():
+            w.setValue(item["uniform"].get(k,w.minimum()))
+        self.busy = False
+        self.status.setText(self.page.job.message)
+
+    def toggle_labels(self,on):
+        if not self.busy:
+            self.safe(lambda:self.page.change(labels=on))
+
+    def unify(self):
+        style = {k:w.value() for k,w in self.uniform.items() if w.value()>w.minimum()}
+        if self.family.currentData():
+            style["family"] = self.family.currentData()
+        if self.theme.currentData():
+            style["theme"] = self.theme.currentData()
+        self.page.change(uniform=style)
+
+    def resize_page(self):
+        item = self.page.item
+        w,h = self.dims["width"].value(),self.dims["height"].value()
+        dx,dy = w/item["width"],h/item["height"]
+        panels = [dict(p,x=p["x"]*dx,y=p["y"]*dy,w=p["w"]*dx,h=p["h"]*dy)
+                  for p in item["panels"]]
+        self.page.change(panels=panels,width=w,height=h,dpi=self.dpi.currentData())
+
+    def grid(self):
+        self.page.change(panels=grid_panels(self.page.item,self.columns.value()))
+
+    def select_all(self):
+        self.page.selected = set(range(len(self.page.item["panels"])))
+        self.page.sync()
+
+    def align(self):
+        self.page.change(panels=align(self.page.item["panels"],self.page.selected,self.mode.currentData()))
+
+    def order(self,delta):
+        if len(self.page.selected)!=1:
+            raise ValueError("请选中一张分图")
+        i = next(iter(self.page.selected))
+        panels = self.page.item["panels"].copy()
+        if 0<=i+delta<len(panels):
+            panels.insert(i+delta,panels.pop(i))
+            self.page.selected = {i+delta}
+            self.page.change(panels=panels)

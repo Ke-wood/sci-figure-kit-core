@@ -158,8 +158,14 @@ class Pages(QWidget):
                 obj["snapshot"] = report.snapshot.copy()
         return data
 
-    def populate(self, data):
+    def stop_renderers(self):
         self.graph_panel.stop()
+        for page in self.pages.values():
+            if isinstance(page,LayoutPage):
+                page.job.stop()
+
+    def populate(self, data):
+        self.stop_renderers()
         self.chat.reset_document()
         self.book = Book(data)
         with QSignalBlocker(self.draft):
@@ -426,7 +432,7 @@ class Pages(QWidget):
 
     def graph(self):
         if self.book.items[self.current]["kind"]=="layout":
-            return self.layout_tools.add_current()
+            return self.layout_tools.graphs.showPopup()
         chain = self.book.lineage(self.current)
         if len(chain)==1:
             kind = self.table.kind
@@ -538,6 +544,8 @@ class Pages(QWidget):
                 book.remove(uid)
                 with QSignalBlocker(self.tabs):
                     page = self.pages.pop(uid)
+                    if isinstance(page,LayoutPage):
+                        page.job.stop()
                     self.tabs.removeTab(self.tabs.indexOf(page))
                     page.deleteLater()
                 target = obj.get("source",next(iter(self.pages)))

@@ -5,6 +5,9 @@ from PySide6.QtGui import QDrag,QColor,QPainter,QPen
 from PySide6.QtWidgets import (QWidget,QApplication,QPushButton,QComboBox,QLabel,
                                QFormLayout,QHBoxLayout,QDoubleSpinBox)
 from layout_model import add_panel,grid_panels
+from layout_job import LayoutJob
+from layout_geometry import snap
+from layout_tools import PageSettings
 
 MIME = "application/x-figure-studio-graph"
 LEFT = Qt.MouseButton.LeftButton
@@ -60,6 +63,8 @@ class LayoutPage(QWidget):
         self.drag = None
         self.undo_stack,self.redo_stack = [],[]
         self.images = {}
+        self.job = LayoutJob(self)
+        self.guides = (None,None)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(340,280)
@@ -68,7 +73,12 @@ class LayoutPage(QWidget):
     def item(self):
         return self.doc.book.items[self.uid]
 
+    def showEvent(self,event):
+        super().showEvent(event)
+        self.job.delay.start(120)
+
     def invalidate(self):
+        self.job.invalidate()
         self.images.clear()
         self.update()
 
@@ -94,6 +104,7 @@ class LayoutPage(QWidget):
         self.undo_stack.append({k:old[k] for k in fields})
         self.undo_stack = self.undo_stack[-50:]
         self.redo_stack.clear()
+        self.invalidate()
         self.doc.mark()
         self.sync()
 
@@ -106,6 +117,7 @@ class LayoutPage(QWidget):
         self.doc.book.change(self.uid,**fields)
         dst.append({k:old[k] for k in fields})
         src.pop()
+        self.invalidate()
         self.doc.mark()
         self.selected.clear()
         self.sync()
@@ -161,6 +173,7 @@ class LayoutPage(QWidget):
             self.selected = {i}
             p = self.item["panels"][i]
             resize = (self.rect_for(p).bottomRight()-event.position()).manhattanLength()<18
+            self.guides = (None,None)
             self.drag = i,event.position(),resize,p.copy()
         self.sync()
 
@@ -177,6 +190,12 @@ class LayoutPage(QWidget):
         else:
             p["x"] = max(0,min(item["width"]-p["w"],original["x"]+delta.x()))
             p["y"] = max(0,min(item["height"]-p["h"],original["y"]+delta.y()))
+            self.guides = (None,None)
+            if not event.modifiers() & Qt.KeyboardModifier.AltModifier and delta.manhattanLength()>0:
+                others = [other for n,other in enumerate(item["panels"]) if n!=i]
+                result,x,y = snap(p,others,item["width"],item["height"],5/self.frame()[1])
+                p.update(result)
+                self.guides = x,y
         self.update()
 
     def mouseReleaseEvent(self,event):
@@ -230,7 +249,16 @@ class LayoutPage(QWidget):
                 panel = self.drag[3]
             box = self.rect_for(panel)
             uid = panel["graph"]
-            pix = self.image(uid)
+            if self.item["labels"]:
+                font = painter.font()
+                font.setFamily(self.item["uniform"].get("family","DejaVu Sans"))
+                font.setPixelSize(max(6,round(12*scale*25.4/72)))
+                font.setBold(True)
+                painter.setFont(font)
+                painter.setPen(QColor("#101419"))
+                painter.drawText(box,Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignTop,chr(65+i))
+                box = box.adjusted(0,6*scale,0,0)
+            pix = self.job.images[i] if i<len(self.job.images) else self.image(uid)
             painter.fillRect(box,QColor("white"))
             if pix is not None and not pix.isNull():
                 factor = min(box.width()/pix.width(),box.height()/pix.height())
@@ -241,15 +269,25 @@ class LayoutPage(QWidget):
                 painter.setPen(QColor("#a34928"))
                 painter.drawText(box,CENTER|Qt.TextFlag.TextWordWrap,
                                  self.doc.book.items[uid]["name"]+"\n请检查源图或重新分析")
+            box = self.rect_for(panel)
             active = i in self.selected
             painter.setPen(QPen(QColor("#087f76" if active else "#d7dfe3"),2 if active else 1))
             painter.drawRect(box)
             if active:
                 painter.fillRect(QRectF(box.right()-7,box.bottom()-7,8,8),QColor("#087f76"))
+        if self.drag:
+            x,y = self.guides
+            painter.setPen(QPen(QColor("#d85375"),1,Qt.PenStyle.DashLine))
+            if x is not None:
+                left = frame.left()+x*scale
+                painter.drawLine(QPointF(left,frame.top()),QPointF(left,frame.bottom()))
+            if y is not None:
+                top = frame.top()+y*scale
+                painter.drawLine(QPointF(frame.left(),top),QPointF(frame.right(),top))
         painter.end()
 
 
-class LayoutTools(QWidget):
+class LayoutTools(QWidget,PageSettings):
     def __init__(self,doc):
         super().__init__()
         self.doc = doc
@@ -266,7 +304,16 @@ class LayoutTools(QWidget):
         self.graphs.setMinimumContentsLength(8)
         form.addRow("Graphs",self.graphs)
         self.buttons(form,[("加入分图",self.add_current),("移除选中",lambda:self.page.remove())])
+        self.buttons(form,[("加入并按列重排",self.add_grid)])
         self.buttons(form,[("撤销",lambda:self.page.travel()),("重做",lambda:self.page.travel(True))])
+        outer = form
+        form = self.sections(outer)
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        self.status.setMinimumHeight(44)
+        outer.addRow(self.status)
+        self.buttons(outer,[("整页导出 · PDF / SVG / PNG",lambda:self.page.job.choose())])
         self.coords = {}
         for k,name in zip(("x","y","w","h"),("左","上","宽","高")):
             spin = QDoubleSpinBox()
@@ -296,6 +343,15 @@ class LayoutTools(QWidget):
         if self.graphs.currentData():
             self.safe(lambda:self.page.add(self.graphs.currentData()))
 
+    def add_grid(self):
+        graph = self.graphs.currentData()
+        if graph:
+            item = self.page.item
+            panels = [*item["panels"],dict(graph=graph,x=0,y=0,w=30,h=25)]
+            arranged = grid_panels(dict(item,panels=panels),self.columns.value())
+            self.page.selected = {len(arranged)-1}
+            self.page.change(panels=arranged)
+
     def position(self):
         if len(self.page.selected)==1:
             panels = deepcopy(self.page.item["panels"])
@@ -304,6 +360,7 @@ class LayoutTools(QWidget):
 
     def bind(self,page):
         self.page = page
+        self.load_settings()
         prior = self.graphs.currentData()
         self.graphs.clear()
         for uid,obj in self.doc.book.items.items():
@@ -315,5 +372,8 @@ class LayoutTools(QWidget):
         for key,spin in self.coords.items():
             spin.setEnabled(bool(panel))
             spin.setValue(panel[key] if panel else 0)
-        source = self.doc.book.items[panel["graph"]]["name"] if panel else "双击分图打开来源"
+        if panel:
+            source = " → ".join(self.doc.book.items[k]["name"] for k in self.doc.book.lineage(panel["graph"]))
+        else:
+            source = "双击分图打开来源"
         self.info.setText(f"{n} 张分图 · {source}")

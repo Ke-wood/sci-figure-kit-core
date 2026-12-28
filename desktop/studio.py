@@ -622,7 +622,7 @@ class Studio(QMainWindow):
                 event.ignore()
                 return
         for doc in self.projects.values():
-            doc.graph_panel.stop()
+            doc.stop_renderers()
             if doc.sources:
                 doc.sources.stop()
             if doc.live:

@@ -62,5 +62,20 @@ class LayoutTest(unittest.TestCase):
             doc.pages[uid].selected = {0}
             doc.pages[uid].remove()
             self.assertIn(graph,doc.book.items)
+            tools = doc.layout_tools
+            page = doc.pages[uid]
+            for i in range(5):
+                tools.add_grid()
+            self.assertEqual(len(page.item["panels"]),5)
+            tools.select_all()
+            tools.mode.setCurrentIndex(0)
+            tools.align()
+            self.assertEqual({p["x"] for p in page.item["panels"]},{0})
+            page.travel()
+            tools.theme.setCurrentIndex(3)
+            tools.family.setCurrentText("Arial")
+            tools.unify()
+            self.assertEqual(page.item["uniform"],{"theme":"mono","family":"Arial"})
+            self.assertNotIn("appearance",doc.book.items[graph])
             doc.dirty = False
             w.close()

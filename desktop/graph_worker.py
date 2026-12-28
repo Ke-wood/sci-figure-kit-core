@@ -125,7 +125,7 @@ def decorate(fig,style,group=False):
         text.set_fontsize(text.get_fontsize()*font)
 
 
-def render(folder,style,preview=None):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False):
     validate_style(style)
     try:
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
@@ -138,21 +138,36 @@ def render(folder,style,preview=None):
                 audit = json.loads((folder/"analysis.json").read_text("utf8"))
             publication = style.get("fine",{}).get("publication",{})
             decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS+("describe",))
+            if panel_mm:
+                fig.set_size_inches(panel_mm[0]/25.4,panel_mm[1]/25.4)
+                method = audit["desktop_plan"]["method"]
+                if method in PAIR_EFFECTS:
+                    fig.subplots_adjust(left=min(.28,max(.075,14/panel_mm[0])),
+                                        wspace=max(.28,42/panel_mm[0]))
+                if numbered and method in GROUP_EFFECTS+PAIR_EFFECTS:
+                    for ax in fig.axes:
+                        title = ax.get_title(loc="left")
+                        if title.startswith(("A  ","B  ")):
+                            ax.set_title(title[1:].lstrip(),loc="left")
             configure(fig,publication)
             warning = apply_fine(fig,style.get("fine",{}),audit)
             typography(fig,publication)
             method = audit["desktop_plan"]["method"]
             fig.set_dpi(144)
             prepared = prepare(fig,method,style.get("fine",{}))
-            if preview:
+            if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
                 layout = check_layout(fig,publication)
                 warning = " · ".join(filter(None,[warning,layout]))
-                write_map(fig,method,prepared,folder/"hits.json")
-                if not preview():
-                    return
+                if panel_mm:
+                    if not output:
+                        return warning
+                else:
+                    write_map(fig,method,prepared,folder/"hits.json")
+                    if not preview():
+                        return
                 fig.set_layout_engine("none")
-            for ext in ("png","pdf","svg"):
+            for ext in ((output,) if panel_mm else ("png","pdf","svg")):
                 fig.savefig(folder/("out."+ext),dpi=publication.get("dpi",300))
             return warning
     finally:

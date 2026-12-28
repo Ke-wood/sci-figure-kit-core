@@ -34,7 +34,8 @@ class Workflow(unittest.TestCase):
         for kind,methods in [("Column",["describe","welch","oneway","paired","welch_anova","kruskal","wilcoxon","friedman",
                                         "games","tukey","pair_py","pair_r","rm","mixed"]),
                              ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
-                             ("Grouped",["describe","factorial","two_post"]),("Matrix",["describe"]),
+                             ("Grouped",["describe","factorial","two_post"]),
+                             ("Matrix",["describe","pearson","spearman","cluster","pca"]),
                              ("ThreeWay",["three"]),
                              ("XY",["fit","dose"])]:
             dest = self.folder/kind

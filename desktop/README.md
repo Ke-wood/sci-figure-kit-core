@@ -104,6 +104,16 @@ python -m venv .venv
 
 独立组需要 SciPy 1.16 以上，R 配对需要可用的 Rscript 和 SVG 设备。工作台读取本地 sci-figure 与 ggpubfigs 模板，模板摘要保存在 settings.json 中。旧结果重开时不自动执行模板。
 
+## Matrix 工作流程
+
+新建 Matrix 表，首列为唯一 ID，其余 2–24 列放数值变量。每行一个独立样本，要求 4–2000 行，聚类限 150 行。整行空白忽略，部分缺测、常量或重复 ID 会提示修正。可选中数据表按 Graph 默认打开 Pearson 设置，或在 Analyze 选下列方法。
+
+- Pearson correlation 与 Spearman correlation 输出 Correlation 和 Pairs。矩阵下三角为系数，上三角在不超过七个变量时显示逐对 95% CI。星号表示 BH 校正 q 小于 0.05。Spearman 少于 500 个样本时用 9999 次置换的 p_perm 与 q_perm，p、q 两列保留渐近检验。Pearson 使用 Fisher z 区间，Spearman 按样本行重采样。超过十二个变量时系数见结果表，图中只标星号。
+- Hierarchical clustering 按列用样本标准差标准化，双向欧氏距离、平均连接、最优叶序。结果包括 Ordered Z、Branches、Row order、Column order。变量树百分数为行重采样后同一变量集合的复现率，不能当作显著性或单元格误差。图形尺寸不足时仅显示部分样本标签，完整顺序见 Row order。
+- Principal component analysis 使用按列标准化后的 SVD。Scores 显示样本投影，Loadings 为单位特征向量，Variance 包含解释率、累计比例及逐阶 95% 区间。在 Graph 基本外观中切换 Scores、Loadings、Scree plot，或用「同一结果新建图形」分别保存。碎石图的区间只对应解释方差比例。
+- Bootstrap 按行有放回抽样 1000 次，固定种子 27319，单次重采样退化时不纳入相应估计。有效重复少于 90% 时不报区间或支持率。小样本、并列值过多或特征值相近时请结合诊断解释。
+- 导出结果包的 matrix 目录按结果表提供 CSV。analysis.json 中保留原始顺序、中心、尺度和统计量。重绘不重新抽样。原始数据发生变化后须重新分析。用 check_matrix.py 验证全流程，传入一个尚不存在的目标目录可保留示例。
+
 ## 从表格到分析
 
 1. Ctrl+N 选择项目首表类型，然后选择空文件夹。现有项目用“＋ 数据表”追加。文件菜单也保留快速创建 Long 表、描述分析和图形的入口。
@@ -131,7 +141,7 @@ python -m venv .venv
 |Column|每列一组。另有 Paired t test、Wilcoxon signed-rank test（两列）、Friedman test（至少三列）、Repeated-measures ANOVA 与 Linear mixed model。独立组可不等长，按行匹配的设计中只有混合模型允许部分缺测。|
 |Grouped|首列为因素 A，后续列名为因素 B 的水平。同一 A 水平的重复观测分行放置。支持逐格描述、平衡固定效应 Two-way ANOVA，要求每格独立重复数相同且至少为 2。|
 |XY|单系列 X、Y 两列。Simple linear regression 含留一验证诊断。Dose-response · LL.4 需要 R 和 drc，至少五个不同正剂量。|
-|Matrix|首列为唯一行标签，后续列为变量。仅逐列描述，不能将单个矩阵格当独立重复。|
+|Matrix|首列为唯一行标签，后续列为变量。支持逐列描述、Pearson、Spearman、聚类和 PCA。单个矩阵格不能当作独立重复。|
 
 Welch 和配对比较为双侧检验，在所有组对内做 Holm 校正。差值区间为未校正的 95% CI。可选显著性括号或字母，共享字母表示未检出差异。One-way ANOVA 仅报告总体 F 检验，Two-way ANOVA 的两个主效应及交互项未做多重校正。拟合图的带状区间为均值的逐点 95% CI。
 

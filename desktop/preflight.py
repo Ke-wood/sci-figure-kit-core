@@ -4,6 +4,16 @@ from pathlib import Path
 from proof_colors import color_risks
 from graph_style import COLORS
 
+PCA_HINT = "得分与载荷不标单点误差，请配套展示碎石图的解释方差区间"
+
+
+def layout_proof(notes,panels,items):
+    graphs = [items[p["graph"]] for p in panels]
+    linked = {g["source"] for g in graphs if g.get("appearance",{}).get("view")=="scree"
+              and items[g["source"]].get("plan",{}).get("method")=="pca"}
+    paired = {chr(65+i)+" · "+PCA_HINT for i,g in enumerate(graphs) if g["source"] in linked}
+    return [note for note in notes if note not in paired]
+
 
 def print_checks(dpi,font=None,stroke=None):
     out = []
@@ -70,7 +80,24 @@ def inspect_render(fig,folder,style,audit):
     hints = print_checks(300,min(sizes,default=None),min(widths,default=spec.get("stroke_pt")))
     if collision:
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
-    if not (bars or interval):
+    result = audit.get("template_result",{})
+    method = audit["desktop_plan"]["method"]
+    if method in ("pearson","spearman"):
+        if any(pair.get("lower95") is None for pair in result["pairs"]):
+            hints.append("部分变量对无有效区间，请检查并列秩和样本量")
+        if len(result["variables"])>7 or style["view"]=="coefficients":
+            hints.append("相关区间在 Pairs 表中，投稿时请附表或注明")
+    elif method=="cluster":
+        if result["valid_boot"]<.9*result["bootstrap"]:
+            hints.append("变量分支有效重采样不足，支持率不可用")
+        elif len(result["variables"])>12:
+            hints.append("分支支持率见 Branches 表，请在图注注明")
+    elif method=="pca":
+        if result["lower95"][0] is None:
+            hints.append("解释方差有效重采样不足，区间不可用")
+        elif style["view"]!="scree":
+            hints.append(PCA_HINT)
+    elif not (bars or interval):
         hints.append("未识别到有效误差线或区间，请核对重复数、误差定义与图注")
     elif empty:
         hints.append(f"{empty} 处误差为空或为零，请核对原始重复与估计范围")
@@ -91,7 +118,7 @@ def inspect_render(fig,folder,style,audit):
             hints.extend(color_risks(colors))
         except ValueError:
             hints.append("分组配色需人工复核")
-    else:
+    elif method not in ("pearson","spearman","cluster","pca"):
         hints.append("未取得分组配色，请人工检查色觉与灰阶可辨性")
     (folder/"proof.json").write_text(json.dumps(hints),"utf8")
 

@@ -63,13 +63,13 @@ if __name__=="__main__":
                 render(folder,style,lambda:True)
             hits = json.loads((folder/"hits.json").read_text("utf8"))
             assert any(h[0]=="title" for h in hits)
-            if method not in ("factorial","intervals"):
+            if method not in ("factorial","intervals","pearson","spearman","cluster"):
                 assert any(h[0]=="point" for h in hits),method
                 assert b"#345678" in (folder/"out.svg").read_bytes(),method
             assert all(p.read_bytes()==v for p,v in original.items())
             svg = (folder/"out.svg").read_bytes()
             assert b"Saved estimates" in svg and b"Arial" in svg
-            if method not in ("factorial","fit","dose"):
+            if method not in ("factorial","fit","dose","pearson","spearman","cluster","pca"):
                 assert b"#123fab" in svg,method
                 assert b"#823456" in svg,method
             if method=="welch":

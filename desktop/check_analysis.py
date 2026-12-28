@@ -17,7 +17,13 @@ def sample(method):
     if method=="friedman":
         cols = ["A","B","C"]
         rows = [[i,i+1,i+2] for i in range(1,13)]
-    if method=="factorial":
+    if method in ("pearson","spearman","cluster","pca"):
+        kind,cols = "Matrix",["ID","A","B","C"]
+        rows = [[str(i),i,i%4,i%3+i/4] for i in range(1,17)]
+    if method=="three":
+        kind,cols = "ThreeWay",["A","B","C","Value"]
+        rows = [[a,b,c,a*b+c+i] for a in range(2) for b in range(2) for c in range(2) for i in range(3)]
+    if method in ("factorial","two_post"):
         kind,cols,rows = "Grouped",["Time","C","T"],[["A",2,7],["A",4,11],["B",6,12],["B",8,14]]
     if method=="fit":
         kind,cols,rows = "XY",["X","Y"],[[1,1],[2,3],[3,6],[4,7]]
@@ -26,7 +32,7 @@ def sample(method):
         rows = [[x,5+90/(1+(x/10)**1.4)+d] for x in (0.1,0.5,1,5,10,25,50,100) for d in (-1,1)]
     table = dict(layout=kind,headers=cols,rows=[list(map(str,row)) for row in rows])
     plan = dict(method=method, annotation={"paired":"brackets","welch":"letters"}.get(method,"none"),
-                unit="sample",interval="IQR" if method in RANK else "95% CI")
+                unit="sample",interval="IQR" if method in RANK else "Branch support" if method=="cluster" else "95% CI")
     return prepare_input(table,plan)
 
 

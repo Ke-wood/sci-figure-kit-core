@@ -22,11 +22,16 @@ METHODS = {
     "three": ("Three-way ANOVA + simple effects · Holm", ("ThreeWay",), "完整平衡，同方差。检验三个主效应、所有交互及固定另外两因素的简单效应。"),
     "rm": ("Repeated-measures ANOVA · GG + Holm", ("Column",), "每行一名独立受试者，2–8 个完整条件。报告 Greenhouse–Geisser 校正及配对比较。"),
     "mixed": ("Linear mixed model · REML + Holm", ("Column",), "每行一名受试者，条件固定、受试者随机截距。可留空缺测，假定 MAR。渐近 Wald 检验，小样本谨慎。"),
+    "pearson": ("Pearson correlation · BH", ("Matrix",), "线性相关，独立样本，近似二元正态。双侧检验、BH 校正、Fisher z 逐对区间。"),
+    "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
+    "cluster": ("Hierarchical clustering", ("Matrix",), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
+    "pca": ("Principal component analysis · PCA", ("Matrix",), "按列 z 标准化，SVD。碎石图显示解释方差区间，得分与方向向量见结果表。"),
 }
+MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
-TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",) + DESIGNS
+TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",) + DESIGNS + MATRIX_METHODS
 VIEWS = {"points":"Raw points","box":"Box plot + points","violin":"Violin + points","raincloud":"Raincloud"}
 THEMES = {"color":"Colorblind friendly","muted":"Muted","mono":"Monochrome"}
 MATCHED = ("paired","wilcoxon","friedman","rm","mixed") + PAIR_EFFECTS
@@ -40,7 +45,7 @@ def validate_plan(plan):
     if (not isinstance(plan,dict) or set(plan) not in (fields,fields|{"view","theme"})
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
-            plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds") or
+            plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds","Branch support") or
             not isinstance(plan["unit"],str) or not plan["unit"].strip()
             or len(plan["unit"])>100 or not plan["unit"].isprintable()):
         raise ValueError("无效的分析方法或实验单位")
@@ -53,8 +58,10 @@ def validate_plan(plan):
         raise ValueError("当前方法不提供两两显著性标注")
     if (plan["method"]=="intervals") != (plan["interval"]=="Source bounds"):
         raise ValueError("区间图使用来源表上下限")
-    if plan["method"] in ("fit","dose")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS and plan["interval"]!="95% CI":
-        raise ValueError("拟合使用 95% CI")
+    if (plan["method"]=="cluster") != (plan["interval"]=="Branch support"):
+        raise ValueError("聚类使用变量分支支持率")
+    if plan["method"] in ("fit","dose","pearson","spearman","pca")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS and plan["interval"]!="95% CI":
+        raise ValueError("该方法使用 95% CI")
 
 
 def prepare_input(table, plan):
@@ -69,7 +76,13 @@ def prepare_input(table, plan):
         raise ValueError("Friedman 需要至少三列配对观测")
     rows = observations(table,paired,allow_missing=method=="mixed")
     if method in TEMPLATES:
-        if method in ("rm","mixed"):
+        if method in MATRIX_METHODS:
+            cols = headers(table)
+            rows = [[v.strip() for v in r] for r in table["rows"] if any(v.strip() for v in r)]
+            limit = 150 if method=="cluster" else 2000
+            if not 4<=len(rows)<=limit or not 3<=len(cols)<=25:
+                raise ValueError(f"需 4–{limit} 个独立样本、首列 ID 和 2–24 个变量")
+        elif method in ("rm","mixed"):
             order = headers(table)
             if not 2<=len(order)<=8 or len({r[2] for r in rows})<4:
                 raise ValueError("需要 2–8 个条件，至少 4 个受试者")

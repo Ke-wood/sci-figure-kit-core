@@ -8,11 +8,12 @@ import shutil
 import subprocess
 import sys
 
-from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS
+from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, MATRIX_METHODS
 
 CORE = Path(__file__).resolve().parents[1]
 SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
-           "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py")}
+           "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
+           **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py")}
 
 
 def table(filename, columns, rows):
@@ -57,17 +58,24 @@ def execute_template(request):
     mapped = any(not c.isascii() or len(c)>12 or c.startswith("-") for c in labels)
     if mapped:
         labels = ["A","B"]
-    if method in DESIGNS:
+    if method in DESIGNS+MATRIX_METHODS:
+        matrix = method in MATRIX_METHODS
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        import numpy,scipy,statsmodels
-        plot = script.with_name("design_plot.py")
+        import numpy,scipy
+        plot = script.with_name("matrix_plot.py" if matrix else "design_plot.py")
         if not plot.is_file():
-            raise ValueError("请同步 sci-figure 的 design_plot.py")
+            raise ValueError("请同步 sci-figure 的 "+plot.name)
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
-                        scipy=scipy.__version__,statsmodels=statsmodels.__version__)
-        stats = runpy.run_path(str(script))["analyze"](method,data)
+                        scipy=scipy.__version__,matplotlib=matplotlib.__version__)
+        compute = runpy.run_path(str(script))["analyze"]
+        if matrix:
+            stats = compute(method,cols,data)
+        else:
+            import statsmodels
+            settings["statsmodels"] = statsmodels.__version__
+            stats = compute(method,data)
         if method in ("two_post","three"):
             stats["factors"] = cols[:3] if method=="three" else [cols[0],"Group",""]
         out.mkdir()
@@ -101,7 +109,13 @@ def execute_template(request):
     diagnostics = []
     audit = dict(desktop_plan=plan,diagnostics=diagnostics,interval=plan["interval"],
                  comparison=False,assumptions=METHODS[method][2],input_sha256=digest("data.csv"))
-    if method in DESIGNS:
+    if method in MATRIX_METHODS:
+        from matrix_tables import tables
+        prefix = "design"
+        audit.update(template_result=stats,backend="Python",caution=stats["note"])
+        for name,rows in zip(("estimates","comparisons"),tables(stats).values()):
+            table(name+".csv",rows[0],rows[1:])
+    elif method in DESIGNS:
         prefix = "design"
         diagnostics.append(dict(anova=stats["anova"]))
         if method=="mixed":

@@ -154,7 +154,9 @@ class LayoutJob(QObject):
                 raise ValueError("分图预览读取失败")
             self.images = images
             self.page.update()
+            from preflight import layout_proof
             notes = json.loads((root/"warnings.json").read_text("utf8"))
+            notes = layout_proof(notes,item["panels"],self.page.doc.book.items)
             for i,p in enumerate(item["panels"]):
                 if any(min(p["x"]+p["w"],q["x"]+q["w"])-max(p["x"],q["x"])>.01 and
                        min(p["y"]+p["h"],q["y"]+q["h"])-max(p["y"],q["y"])>.01

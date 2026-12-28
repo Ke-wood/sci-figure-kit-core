@@ -104,7 +104,7 @@ def annotations(fig,f,audit):
 
 def apply_fine(fig,f,audit):
     method = audit["desktop_plan"]["method"]
-    if not f or method=="factorial":
+    if not f or method in ("factorial","cluster","pearson","spearman","pca"):
         return ""
     ax = fig.axes[0]
     if method in ("fit","dose"):

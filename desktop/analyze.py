@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QTableWidget,QTableWidgetItem,QApplication,
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
+from methods import MATRIX_METHODS
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -129,7 +130,7 @@ class Analyze(QDialog):
         self.make_graph.setVisible(not self.uid)
         self.error.clear()
         self.error.addItems(["SD","SEM","IQR"] if basic else ["IQR"] if key in RANK else
-                            ["Source bounds"] if key=="intervals" else
+                            ["Source bounds"] if key=="intervals" else ["Branch support"] if key=="cluster" else
                             ["95% CI"] if key in ("fit","dose")+TEMPLATES else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
         self.layout().setRowVisible(self.annotation,key in COMPARE)
@@ -139,6 +140,7 @@ class Analyze(QDialog):
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
         self.confirm.setText("确认各行采用相同量纲和区间定义" if key=="intervals" else
+                             "确认首列为唯一 ID，每行一个独立样本，变量无缺测" if key in MATRIX_METHODS else
                              "确认每行一个独立实验单位，空格代表缺测，已评估缺测机制" if key=="mixed" else
                              "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
@@ -293,8 +295,8 @@ class Report(QWidget):
         widths = [grid.fontMetrics().horizontalAdvance(k)+26 for k in rows[0]]
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
-                shown = str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group"):
+                shown = "—" if value is None else str(value)
+                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):
@@ -310,7 +312,7 @@ class Report(QWidget):
         copy = QPushButton("复制结果表")
         def copy_table():
             def safe(value):
-                s = str(value)
+                s = "" if value is None else str(value)
                 try:
                     float(s)
                     return s
@@ -341,9 +343,14 @@ class Report(QWidget):
                 self.add_table("Regression",[["Metric","Estimate"]]+[[k,v] for k,v in record.items()])
         comparison_title = ("Post hoc" if plan["method"] in GROUP_EFFECTS else
                             "Paired differences" if plan["method"] in PAIR_EFFECTS else "Comparisons")
-        for filename,title in [("estimates","Estimates"),("comparisons",comparison_title)]:
-            with (root/(filename+".csv")).open(encoding="utf-8-sig",newline="") as f:
-                self.add_table(title,list(csv.reader(f)))
+        if plan["method"] in MATRIX_METHODS:
+            from matrix_tables import tables
+            for name,rows in tables(audit["template_result"]).items():
+                self.add_table(name,rows)
+        else:
+            for filename,title in [("estimates","Estimates"),("comparisons",comparison_title)]:
+                with (root/(filename+".csv")).open(encoding="utf-8-sig",newline="") as f:
+                    self.add_table(title,list(csv.reader(f)))
         details = QPlainTextEdit()
         details.setReadOnly(True)
         details.setPlainText(json.dumps(audit,indent=2,ensure_ascii=False))
@@ -387,5 +394,13 @@ class Report(QWidget):
                         archive.write(Path(root.name)/name,name)
                     if rendered:
                         archive.write(Path(rendered.name)/"appearance.json","appearance.json")
+                    audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
+                    if audit["desktop_plan"]["method"] in MATRIX_METHODS:
+                        import io
+                        from matrix_tables import tables
+                        for name,rows in tables(audit["template_result"]).items():
+                            buffer = io.StringIO()
+                            csv.writer(buffer).writerows(rows)
+                            archive.writestr("matrix/"+name+".csv",buffer.getvalue().encode("utf-8-sig"))
             except OSError as exc:
                 QMessageBox.warning(self,"请另选新文件名",str(exc))

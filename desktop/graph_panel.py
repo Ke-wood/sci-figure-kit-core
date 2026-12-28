@@ -114,7 +114,7 @@ class GraphPanel(QWidget):
         self.theme.setCurrentIndex(self.theme.findData(style["theme"]))
         for k,spin in self.sizes.items():
             spin.setValue(style[k])
-        self.base.content.setRowVisible(self.sizes["marker"],method!="factorial")
+        self.base.content.setRowVisible(self.sizes["marker"],method not in ("factorial","pearson","spearman","cluster"))
         self.grid.setChecked(style["grid"])
         plot = self.doc.plot
         if not hasattr(plot,"has_shortcuts"):
@@ -187,7 +187,7 @@ class GraphPanel(QWidget):
         for key,spin in self.sizes.items():
             if self.sender() is spin:
                 merge = key
-        self.apply_change(dict(obj,appearance=style),merge)
+        self.apply_change(dict(obj,appearance=style),merge,refresh=self.sender() is self.view)
 
     def apply_change(self,item,merge=None,refresh=False):
         doc = self.doc

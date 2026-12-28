@@ -7,7 +7,7 @@ FORMATS = {
     "Grouped": (["Factor A","Control","Treatment"], "首列为因素 A，其余列名为因素 B 的水平。重复填写 A 水平表示该行的各格各有一次观测。"),
     "ThreeWay": (["Factor A","Factor B","Factor C","Response"], "前三列是因素水平，末列是数值。每行一次独立观测，每格重复数相同。"),
     "XY": (["X","Y"], "每行一对 X、Y 数值。相同 X 可有多次观测。"),
-    "Matrix": (["Row","Variable A","Variable B"], "首列为唯一行标签。其余各列为变量，支持逐列描述统计。"),
+    "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持描述统计、相关矩阵、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
 }

@@ -446,7 +446,8 @@ class Pages(QWidget):
         if len(chain)==1:
             kind = self.table.kind
             preset = {"Column":"games","Long":"games","Pairs":"pair_py",
-                      "Intervals":"intervals","XY":"fit","Grouped":"factorial","ThreeWay":"three"}.get(kind,"describe")
+                      "Intervals":"intervals","XY":"fit","Grouped":"factorial","ThreeWay":"three",
+                      "Matrix":"pearson"}.get(kind,"describe")
             return self.analyze(preset=preset,graph=True)
         if self.book.items[self.current]["kind"]=="graph":
             self.graph_panel.warm()

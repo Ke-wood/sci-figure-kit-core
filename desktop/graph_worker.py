@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 from matplotlib import colors
 from matplotlib.collections import PathCollection
 from matplotlib.text import Text
-from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,DESIGNS
+from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,DESIGNS,MATRIX_METHODS
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
 from canvas_artists import prepare,write_map
@@ -38,6 +38,8 @@ def figure(folder,style):
     if audit["desktop_plan"]!=plan:
         raise ValueError("统计结果与参数不一致")
     method = plan["method"]
+    if method in MATRIX_METHODS:
+        return template("matrix_plot.py")["plot"](audit["template_result"],style["theme"],style["view"],style["grid"])
     if method in DESIGNS:
         return template("design_plot.py")["plot"](audit["template_result"],style["theme"],
                                                    style.get("fine",{}).get("colors"))
@@ -64,7 +66,7 @@ def figure(folder,style):
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None)
 
 
-def decorate(fig,style,group=False):
+def decorate(fig,style,group=False,matrix=False):
     stroke,marker,font = [style[k]/100 for k in ("stroke","marker","font")]
     theme = COLORS[style["theme"]]
     palette = dict(zip(("#0072b2","#d55e00","#009e73","#cc79a7","#e69f00","#56b4e9"),theme))
@@ -74,7 +76,7 @@ def decorate(fig,style,group=False):
         if isinstance(c,str) and c in ("none","auto"):
             return c
         rgba = colors.to_rgba(c)
-        target = None if group else palette.get(colors.to_hex(rgba))
+        target = None if group or matrix else palette.get(colors.to_hex(rgba))
         return colors.to_rgba(target,rgba[3]) if target else c
 
     if style["title"].strip():
@@ -85,25 +87,27 @@ def decorate(fig,style,group=False):
         if ax.get_label()=="<colorbar>":
             continue
         heat = bool(ax.images)
+        if matrix and heat:
+            continue
         if heat:
             import numpy as np
             image = ax.images[0]
             image.set_cmap({"mono":"Greys","muted":"viridis","color":"cividis"}[style["theme"]])
-            matrix = image.get_array()
+            cells = image.get_array()
             for text in ax.texts:
                 x,y = map(int,text.get_position())
-                rgb = np.array(image.cmap(image.norm(matrix[y,x]))[:3])
+                rgb = np.array(image.cmap(image.norm(cells[y,x]))[:3])
                 linear = np.where(rgb<=.04045,rgb/12.92,((rgb+.055)/1.055)**2.4)
                 text.set_color("black" if linear @ [.2126,.7152,.0722]>.18 else "white")
             if style["grid"]:
-                ax.set_xticks(np.arange(matrix.shape[1]-1)+.5,minor=True)
-                ax.set_yticks(np.arange(matrix.shape[0]-1)+.5,minor=True)
+                ax.set_xticks(np.arange(cells.shape[1]-1)+.5,minor=True)
+                ax.set_yticks(np.arange(cells.shape[0]-1)+.5,minor=True)
                 ax.tick_params(which="minor",length=0)
                 ax.grid(which="minor",color="white",linewidth=.7*stroke)
             continue
         if not style["grid"]:
             ax.grid(False)
-        elif not any(line.get_visible() for line in ax.get_xgridlines()+ax.get_ygridlines()):
+        elif not matrix and not any(line.get_visible() for line in ax.get_xgridlines()+ax.get_ygridlines()):
             ax.set_axisbelow(True)
             ax.grid(axis="y",color="#e2e6e9",linewidth=.5)
         for line in ax.lines:
@@ -128,6 +132,19 @@ def decorate(fig,style,group=False):
         text.set_fontsize(text.get_fontsize()*font)
 
 
+def fit_cluster_labels(fig):
+    import math
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    labels = ax.get_yticklabels()
+    height = max(t.get_window_extent().height for t in labels)
+    rows = fig.matrix_rows
+    step = max(1,math.ceil(len(rows)/32),math.ceil(len(rows)*(height+1)/max(1,ax.bbox.height)))
+    if step>1:
+        ax.set_yticks(range(0,len(rows),step),rows[::step])
+        fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in Row order")
+
+
 def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):
     validate_style(style)
     try:
@@ -140,7 +157,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 fig = figure(folder,style)
                 audit = json.loads((folder/"analysis.json").read_text("utf8"))
             publication = style.get("fine",{}).get("publication",{})
-            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS+DESIGNS+("describe",))
+            method = audit["desktop_plan"]["method"]
+            decorate(fig,style,method in GROUP_EFFECTS+DESIGNS+("describe",),method in MATRIX_METHODS)
             if panel_mm:
                 fig.set_size_inches(panel_mm[0]/25.4,panel_mm[1]/25.4)
                 method = audit["desktop_plan"]["method"]
@@ -158,7 +176,9 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             typography(fig,publication)
             method = audit["desktop_plan"]["method"]
             fig.set_dpi(144)
-            prepared = prepare(fig,method,style.get("fine",{}))
+            if method=="cluster":
+                fit_cluster_labels(fig)
+            prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
                 from preflight import inspect_render

@@ -9,8 +9,15 @@ LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
           "offset":(-30,30), "opacity":(5,70)}
 
 
+MATRIX_VIEWS = {
+    "pca":{"scores":"Scores","loadings":"Loadings","scree":"Scree plot · 95% CI"},
+    **dict.fromkeys(("pearson","spearman"),{"matrix":"Correlation · CI ≤ 7 variables",
+                                            "coefficients":"Coefficients"})
+}
+
+
 def dimensions(method):
-    if method=="factorial":
+    if method in ("factorial","pearson","spearman","cluster","pca"):
         return {}
     if method=="intervals":
         return {"x":"X · 区间"}
@@ -62,6 +69,8 @@ COLORS = {
 
 
 def views(method):
+    if method in MATRIX_VIEWS:
+        return MATRIX_VIEWS[method]
     if method in GROUP_EFFECTS:
         return VIEWS
     if method in ("oneway","welch_anova","paired","welch"):
@@ -78,7 +87,7 @@ def defaults(plan):
 
 def validate_style(style):
     if (not isinstance(style,dict) or set(style)-{"fine"}!=set(defaults({}))
-            or style["view"] not in (*VIEWS,*BASIC,"original") or style["theme"] not in tuple(THEMES)
+            or style["view"] not in (*VIEWS,*BASIC,*MATRIX_VIEWS["pca"],*MATRIX_VIEWS["pearson"],"original") or style["theme"] not in tuple(THEMES)
             or type(style["grid"]) is not bool or not isinstance(style["title"],str)
             or len(style["title"])>64 or not style["title"].isprintable()
             or any(type(style[k]) is not int or not 60<=style[k]<=160 for k in ("font","stroke","marker"))):

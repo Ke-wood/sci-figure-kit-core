@@ -1,6 +1,6 @@
 """Named group weights, no formula evaluation or project-provided R code."""
 from PySide6.QtCore import Qt,QSignalBlocker
-from PySide6.QtWidgets import (QComboBox,QDialog,QDialogButtonBox,QFormLayout,QHBoxLayout,
+from PySide6.QtWidgets import (QCheckBox,QListWidget,QListWidgetItem,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QHBoxLayout,
                                QLabel,QTableWidget,QTableWidgetItem,QPushButton,QMessageBox)
 from sample_design import align,design_request,formula
 from sheet_formats import headers
@@ -34,6 +34,17 @@ class ContrastDialog(QDialog):
         self.grid.horizontalHeader().setStretchLastSection(True)
         self.grid.setMaximumHeight(200)
         form.addRow(self.grid)
+        control = QHBoxLayout()
+        self.paired = QCheckBox("Paired · Subject")
+        self.batch = QCheckBox("Batch")
+        for button in (self.paired,self.batch):
+            control.addWidget(button)
+            button.toggled.connect(self.preview)
+        form.addRow("固定效应",control)
+        self.covariates = QListWidget()
+        self.covariates.setMaximumHeight(82)
+        self.covariates.itemChanged.connect(self.preview)
+        form.addRow("数值协变量",self.covariates)
         self.note = QLabel()
         self.note.setTextFormat(Qt.TextFormat.PlainText)
         self.note.setWordWrap(True)
@@ -54,12 +65,26 @@ class ContrastDialog(QDialog):
         self.refresh()
         if old and set(old["weights"])==set(self.groups):
             self.fill(old["weights"])
+            selected = old.get("adjust",[])
+            self.paired.setChecked("Subject" in selected)
+            self.batch.setChecked("Batch" in selected)
+            for i in range(self.covariates.count()):
+                item = self.covariates.item(i)
+                if item.text() in selected:
+                    item.setCheckState(Qt.CheckState.Checked)
+            self.preview()
 
     def refresh(self):
         self.case.clear()
         self.ref.clear()
         self.groups = []
+        self.records = []
         self.grid.setRowCount(0)
+        self.covariates.clear()
+        for button in (self.batch,self.paired):
+            button.setChecked(False)
+            button.setEnabled(False)
+        self.form.setRowVisible(self.covariates,False)
         key = self.sheet.currentData()
         if not key:
             self.note.setText("独立样本表请从 New table 创建 SampleInfo，前两列为 Sample 和 Group。")
@@ -69,6 +94,15 @@ class ContrastDialog(QDialog):
         except ValueError as exc:
             self.note.setText(str(exc))
             return
+        fields = headers(self.items[key])[2:]
+        self.paired.setEnabled("Subject" in fields)
+        self.batch.setEnabled("Batch" in fields)
+        for field in fields:
+            if field not in ("Subject","Batch"):
+                item = QListWidgetItem(field)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                self.covariates.addItem(item)
+        self.form.setRowVisible(self.covariates,self.covariates.count()>0)
         names = [r["Group"] for r in self.records]
         self.groups = list(dict.fromkeys(names))
         self.case.addItems(self.groups)
@@ -103,6 +137,11 @@ class ContrastDialog(QDialog):
         except ValueError:
             raise ValueError("请输入数值权重") from None
         spec = dict(sheet=key,weights=weights)
+        fields = [name for name,box in (("Subject",self.paired),("Batch",self.batch)) if box.isChecked()]
+        fields.extend(self.covariates.item(i).text() for i in range(self.covariates.count())
+                      if self.covariates.item(i).checkState()==Qt.CheckState.Checked)
+        if fields:
+            spec["adjust"] = fields
         design_request(self.cols,spec,self.items[key])
         return spec
 
@@ -110,7 +149,15 @@ class ContrastDialog(QDialog):
         try:
             spec = self.spec()
             if spec:
-                self.note.setText(formula(spec["weights"])+"\n以权重列为准。各组共同拟合，每个 Contrast 独立进行 BH 校正。")
+                fields = spec.get("adjust",[])
+                parameters = len(self.groups)+sum(len({r[k] for r in self.records})-1
+                    if k in ("Subject","Batch") else 1 for k in fields)
+                note = formula(spec["weights"])+f" · 残差自由度 {len(self.records)-parameters}"
+                subjects = [r["Subject"] for r in self.records if r.get("Subject")]
+                if len(subjects)>len(set(subjects)) and "Subject" not in fields:
+                    note += "\n检测到重复 Subject，当前按独立样本拟合，请核实配对设计。"
+                note += "\n以权重列为准。每个 Contrast 单独做 BH 校正，控制项采用加性固定效应。"
+                self.note.setText(note)
         except ValueError as exc:
             self.note.setText(str(exc))
 

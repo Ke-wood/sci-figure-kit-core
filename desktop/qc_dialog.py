@@ -22,11 +22,18 @@ class QCDialog(QDialog):
         note.setWordWrap(True)
         form.addRow(note)
         samples = doc.pages[source].tables["Samples"][1:]
+        defaults = {}
+        metadata = doc.pages[source].tables.get("SampleInfo")
+        if metadata and "Batch" in metadata[0]:
+            column = metadata[0].index("Batch")
+            defaults = {r[0]:r[column] for r in metadata[1:]}
+            if len(set(defaults.values()))>8:
+                defaults = {}
         self.grid = QTableWidget(len(samples),3)
         self.grid.setHorizontalHeaderLabels(["Sample","Group","Batch · 可选"])
         self.grid.horizontalHeader().setStretchLastSection(True)
         for i,(name,group,_) in enumerate(samples):
-            for j,value in enumerate([name,group,info.get("batch",{}).get(name,"")]):
+            for j,value in enumerate([name,group,info.get("batch",defaults).get(name,"")]):
                 item = QTableWidgetItem(value)
                 if j<2:
                     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)

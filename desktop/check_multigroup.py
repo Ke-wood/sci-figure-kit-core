@@ -41,13 +41,18 @@ def run(dest,state,adjust=False):
         def configure(d):
             assert d.sheet.currentData()==info and d.groups==["Control","Low","High"]
             d.fill(dict(zip(d.groups,weights)))
+            if adjust:
+                d.paired.setChecked(True)
+                d.batch.setChecked(True)
+                d.covariates.item(0).setCheckState(Qt.CheckState.Checked)
+                assert d.spec()["adjust"]==["Subject","Batch","AgeScore"]
             d.accept()
             return d.result()
         def confirm(d):
             d.method.setCurrentIndex(d.method.findData(method))
             d.design_button.click()
             assert d.design["sheet"]==info
-            d.unit.setText("sample")
+            d.unit.setText("subject" if adjust else "sample")
             d.confirm.setChecked(True)
             d.accept()
             return d.result()
@@ -62,6 +67,10 @@ def run(dest,state,adjust=False):
         assert report.snapshot,report.message.text()
         assert [r[1] for r in report.tables["Contrast"][1:4]]==weights
         assert [r[0] for r in report.tables["Samples"][1:]]==h[1:]
+        if adjust:
+            assert dict(report.tables["Summary"][1:])["residual_df"]==8
+            assert report.tables["SampleInfo"][0]==["Sample","Group","Subject","Batch","AgeScore"]
+            assert len(report.tables["Encoding"])==4
         filename = dest/(method+".zip")
         with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(filename),"")):
             doc.export_graph.click()
@@ -89,7 +98,16 @@ def run(dest,state,adjust=False):
             wait(p.job)
             assert out.is_file() and len(p.job.images)==3,p.job.message
         print(p.job.checks())
-        doc.pages[info].item(0,1).setText("Changed")
+        if adjust:
+            for uid in doc.book.models_for(info):
+                assert doc.pages[uid].snapshot
+                doc.tabs.setCurrentWidget(doc.pages[uid])
+                dialog = Analyze(doc,uid)
+                config = ContrastDialog(dialog)
+                assert config.spec()==doc.book.items[uid]["plan"]["design"]
+                config.deleteLater()
+                dialog.deleteLater()
+        doc.pages[info].item(0,4 if adjust else 1).setText("Changed")
         assert len(doc.book.models_for(info))==3
         assert all(not doc.pages[k].snapshot for k in doc.book.models_for(info))
         doc.dirty = False

@@ -17,6 +17,12 @@ def tables(r):
                 "Summary":[["Metric","Value"]]+[list(pair) for pair in r["summary"].items()]}
         if "model" in r:
             spec = r["model"]
+            if "adjust" in spec:
+                fields = list(spec["adjust"])
+                out["SampleInfo"] = [["Sample","Group",*fields]]+[
+                    [s[0],s[1],*[spec["adjust"][k][i] for k in fields]] for i,s in enumerate(r["samples"])]
+                out["Encoding"] = [["Field","Reference","Mean","SD"]]+[
+                    [k,e.get("reference"),e.get("mean"),e.get("sd")] for k,e in spec["encoding"].items()]
             out["Contrast"] = [["Coefficient","Weight"]]+[list(pair) for pair in zip(spec["columns"],spec["contrast"])]
             out["Model matrix"] = [["Sample",*spec["columns"]]]+[[s[0],*row] for s,row in zip(r["samples"],spec["matrix"])]
         if "samples" in r:

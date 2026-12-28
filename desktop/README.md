@@ -106,13 +106,21 @@ python -m venv .venv
 
 ## 独立样本表和多组对比
 
-新建 SampleInfo 表，首两列为 Sample、Group，各样本一行。Counts 或 LogExpression 的样本列可直接用样本 ID。也可保留 Group:Sample 格式，组别必须一致。表内顺序任意，ID 须唯一且与表达列精确匹配。
+从 Counts 或 LogExpression 右侧点击「＋ 从列名生成 SampleInfo」，也可手动新建 SampleInfo 表。首两列为 Sample、Group，各样本一行。Counts 或 LogExpression 的样本列可直接用样本 ID。也可保留 Group:Sample 格式，组别必须一致。表内顺序任意，ID 须唯一且与表达列精确匹配。
 
 选择表达矩阵的 Analyze → SampleInfo · Design / Contrast，指定样本表。在两组快捷选择后点击「填入权重」，或直接编辑权重列。每组至少两个样本，共 2–8 组。权重需有正有负且和为零。例如 Control = −1、Low = 0.5、High = 0.5。每个结果保存一个 Contrast，重复新建可保留多个比较，BH 校正分别计算。结果包含 Model matrix、Contrast 和 Samples。样本表编辑会使所关联的差异分析、富集与质控快照失效。
 
+### 完整配对、批次和协变量
+
+在 SampleInfo 中使用 Subject、Batch 作为可选分类列，其他列可按名称选择为连续数值协变量。Analyze → Design / Contrast 可勾选 Paired · Subject、Batch 和数值列。未选列不参与模型。每个 Subject 在所有组均需恰好有一次观测，样本 ID 仍须全表唯一。模型包含 Group 的全部指示列，分类控制项各省略首次出现的参考水平，连续控制项按样本标准差中心化和缩放，控制项的对比权重均为零。
+
+预览显示剩余自由度，拒绝缺测、重复配对、常量、严重共线或无剩余自由度的设计。若 Batch 在各 Subject 内恒定，加入 Subject 后通常不能再单独估计 Batch。与组别完全重合的批次无法通过统计调整区分。当前支持加性固定效应，不支持交互、随机效应或不完整配对。
+
+结果包 expression 目录含 SampleInfo、Encoding、Model matrix、Contrast 等 CSV。只有选中控制项时才额外保存相应元数据和编码。批次不超过 8 个水平时可自动填入 Sample QC 注释。质控图仍展示归一化表达值，未从表达矩阵减去批次效应。用 Qt 解释器执行 `check_multigroup.py 新目录 --adjust` 可生成模拟验证项目，省略 --adjust 则生成独立组项目。
+
 ## 从表达矩阵生成火山图
 
-新建 Counts 表，使用带表头粘贴或关联 CSV / XLSX。第一列为唯一特征 ID，后续列为 `组名:样本ID`，例如 `Feature,Control:C1,Control:C2,Treated:T1,Treated:T2`。首个出现的组为参照，正 log2FC 表示第二组上调。对调组的首次出现顺序可反转方向。仅支持两组独立样本，每组至少两个生物学重复，不能把技术重复当成生物学重复。配对、批次或其他协变量设计需另建模型。
+新建 Counts 表，使用带表头粘贴或关联 CSV / XLSX。第一列为唯一特征 ID，后续列为 `组名:样本ID`，例如 `Feature,Control:C1,Control:C2,Treated:T1,Treated:T2`。首个出现的组为参照，正 log2FC 表示第二组上调。对调组的首次出现顺序可反转方向。此简化入口支持两组独立样本，每组至少两个生物学重复，不能把技术重复当成生物学重复。多组、配对、批次及其他协变量请关联 SampleInfo。
 
 1. Counts 只输入原始非负整数计数，勿用 TPM、FPKM 或标准化数值。Analyze 选择 DESeq2、limma-voom 或 edgeR。对于已标准化的 log2 表达矩阵使用 LogExpression 和 limma · eBayes。
 2. 确认比较方向，填写独立实验单位，勾选生成图形。Features 保留原顺序及未检验行，Summary 记录过滤数、包版本和警告，Samples 记录组别与归一化因子。结果包中见 expression 目录。DESeq2 采用独立过滤后的校正值，limma-voom 和 edgeR 对 filterByExpr 后的特征校正。仅显示有效检验，BH q < 0.05 且 |log2FC| ≥ 1 判为差异。

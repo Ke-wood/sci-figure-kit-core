@@ -174,12 +174,13 @@ class Analyze(QDialog):
         if key in EXPRESSION and self.design:
             from sample_design import formula
             note += "\n"+self.book.items[self.design["sheet"]]["name"]+" · "+formula(self.design["weights"])
+            note += "\n固定效应 · Group"+"".join(" + "+k for k in self.design.get("adjust",[]))
         elif key in EXPRESSION:
             try:
                 ref,case = expression_groups(headers(self.book.items[self.source.currentData()]))
                 note += f"  {case} vs {ref}，正值表示 {case} 上调。"
-            except ValueError as exc:
-                note += "  "+str(exc)
+            except ValueError:
+                note += "  请点击 Design / Contrast 关联 SampleInfo，或使用两组 Group:Sample 列名。"
         self.notes.setText(note)
         for widget in (self.view,self.theme,self.figure_note):
             self.layout().setRowVisible(widget,key in GROUP_EFFECTS)
@@ -207,6 +208,10 @@ class Analyze(QDialog):
                              "确认每行一个独立实验单位，空格代表缺测，已评估缺测机制" if key=="mixed" else
                              "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
+        if key in EXPRESSION and self.design:
+            scale = "标准化 log2" if key=="limma_log" else "原始整数 counts"
+            unit = "受试者内完整配对" if "Subject" in self.design.get("adjust",[]) else "样本独立"
+            self.confirm.setText(f"确认{scale}、{unit}、对比方向及控制项")
         if not self.uid:
             base = self.method.currentText()
             used = {v["name"].casefold() for v in self.book.items.values()}
@@ -376,7 +381,7 @@ class Report(QWidget):
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
                 shown = "—" if value is None else str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","Batch","status","Feature"):
+                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","Batch","Subject","status","Feature","Coefficient","Field","Reference"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):

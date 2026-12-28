@@ -1,7 +1,7 @@
 """Linked project views. One widget per object and one calculation per analysis."""
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from grid import Grid, NewSheet
-from sheet_formats import layout, FORMATS
+from sheet_formats import headers,layout, FORMATS,EXPRESSION_FORMATS
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QHeaderView, QInputDialog, QLabel, QMenu, QMessageBox,
     QVBoxLayout, QPushButton, QTabWidget, QTableWidget, QTableWidgetItem, QWidget,
@@ -103,6 +103,9 @@ class Pages(QWidget):
         self.preview_button = QPushButton("粘贴预览   Ctrl+Shift+V")
         self.preview_button.clicked.connect(lambda:self.table.safe(self.table.preview_paste))
         layout.addWidget(self.preview_button)
+        self.sample_button = QPushButton("＋ 从列名生成 SampleInfo")
+        self.sample_button.clicked.connect(self.make_sample_sheet)
+        layout.addWidget(self.sample_button)
         self.selection_info = text(layout,"")
         self.path_label = text(layout, "")
         self.related = QComboBox()
@@ -299,7 +302,7 @@ class Pages(QWidget):
         if is_layout:
             self.table = next(self.pages[k] for k,v in book.items.items() if v["kind"]=="table")
             self.analysis = self.plot = self.results = None
-            for widget in (self.sheet_hint,self.preview_button,self.selection_info,self.new_child,
+            for widget in (self.sheet_hint,self.preview_button,self.sample_button,self.selection_info,self.new_child,
                            self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
                            self.qc_button,self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
                            self.style_label,self.chart,self.points):
@@ -317,6 +320,7 @@ class Pages(QWidget):
         kind = self.table.kind
         self.sheet_hint.setVisible(len(chain)==1)
         self.preview_button.setVisible(len(chain)==1)
+        self.sample_button.setVisible(len(chain)==1 and kind in EXPRESSION_FORMATS)
         self.selection_info.setVisible(len(chain)==1)
         self.update_selection(self.table)
         self.sheet_hint.setText(kind + "  ·  " + FORMATS[kind][1]+"\n右键编辑行列或含表头粘贴。")
@@ -393,6 +397,30 @@ class Pages(QWidget):
         uid = self.related.itemData(index)
         if uid in self.pages:
             self.tabs.setCurrentWidget(self.pages[uid])
+
+    def make_sample_sheet(self):
+        from sample_design import sample_rows
+        from uuid import uuid4
+        matrix = self.book.items[self.current]
+        if layout(matrix) not in EXPRESSION_FORMATS:
+            return
+        try:
+            rows = sample_rows(headers(matrix))
+            used = {v["name"].casefold() for v in self.book.items.values()}
+            base = matrix["name"][:50]+" · SampleInfo"
+            name = base
+            i = 1
+            while name.casefold() in used:
+                i += 1
+                name = f"{base} {i}"
+            uid = self.book.put(dict(kind="table",layout="SampleInfo",name=name,id=str(uuid4()),
+                                     headers=FORMATS["SampleInfo"][0].copy(),rows=rows))
+            self.make_page(uid)
+            self.mark()
+            self.tabs.setCurrentWidget(self.pages[uid])
+            self.structure.emit()
+        except ValueError as exc:
+            QMessageBox.warning(self.tabs,"无法生成样本表",str(exc))
 
     def new_sheet(self):
         used = {x["name"].casefold() for x in self.book.items.values()}
@@ -527,7 +555,16 @@ class Pages(QWidget):
         preferred = None
         if self.book.items[self.current].get("layout")=="SampleInfo":
             preferred = self.current
-            matrix = next((k for k,v in self.book.items.items() if v.get("layout") in ("Counts","LogExpression")),None)
+            from sample_design import align
+            candidates = [(k,v) for k,v in self.book.items.items() if v.get("layout") in EXPRESSION_FORMATS]
+            matrix = candidates[0][0] if candidates else None
+            for key,table in candidates:
+                try:
+                    align(headers(table),self.book.items[preferred])
+                except ValueError:
+                    continue
+                matrix = key
+                break
             if not matrix:
                 QMessageBox.information(self.tabs,"需要表达矩阵","请先新建 Counts 或 LogExpression，再关联此样本表")
                 return
@@ -535,6 +572,8 @@ class Pages(QWidget):
             preset = None
         dialog = Analyze(self,uid)
         dialog.preferred_sheet = preferred
+        if preferred:
+            dialog.configure_design()
         if preset:
             dialog.method.setCurrentIndex(dialog.method.findData(preset))
         if graph:

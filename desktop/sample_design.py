@@ -4,15 +4,34 @@ from sheet_formats import headers,layout
 
 
 def validate_spec(spec):
-    if (not isinstance(spec,dict) or set(spec)!={"sheet","weights"} or
+    if (not isinstance(spec,dict) or set(spec) not in ({"sheet","weights"},{"sheet","weights","adjust"}) or
             not isinstance(spec["sheet"],str) or not spec["sheet"] or
             not isinstance(spec["weights"],dict) or not 2<=len(spec["weights"])<=8):
         raise ValueError("请选择 SampleInfo 并定义 Contrast")
+    adjust = spec.get("adjust",[])
+    if (not isinstance(adjust,list) or len(adjust)>62 or
+            any(not isinstance(k,str) or not k.strip() or len(k)>100 or k in ("Sample","Group")
+                for k in adjust) or len(set(adjust))!=len(adjust)):
+        raise ValueError("控制变量名称无效或重复")
     weights = spec["weights"]
     if (any(not isinstance(k,str) or not k.strip() or len(k)>60 or not k.isprintable()
             or type(v) not in (int,float) or not -100<=v<=100 for k,v in weights.items())
             or abs(math.fsum(weights.values()))>1e-9 or min(weights.values())>=0 or max(weights.values())<=0):
         raise ValueError("Contrast 必须含正负权重、总和为零，每项绝对值不超过 100")
+
+
+def sample_rows(columns):
+    rows = []
+    seen = set()
+    for header in columns[1:]:
+        group,sep,sample = header.partition(":")
+        if not sep:
+            group,sample = "",header
+        if not sample or ":" in sample or sample in seen:
+            raise ValueError("样本 ID 为空、重复或包含多余冒号")
+        seen.add(sample)
+        rows.append([sample,group,"",""])
+    return rows
 
 
 def align(columns,table):
@@ -56,7 +75,55 @@ def design_request(columns,spec,table):
     aligned = align(columns,table)
     if set(spec["weights"])!={r["Group"] for r in aligned}:
         raise ValueError("组别已变化，请重新设置 Contrast")
-    return dict(samples=[[r["Sample"],r["Group"]] for r in aligned],weights=spec["weights"])
+    result = dict(samples=[[r["Sample"],r["Group"]] for r in aligned],weights=spec["weights"])
+    if spec.get("adjust"):
+        result["adjust"] = adjustment(aligned,spec["adjust"])
+    return result
+
+
+def adjustment(records,fields):
+    # Reject incomplete designs before launching the R worker.
+    groups = [r["Group"] for r in records]
+    levels = list(dict.fromkeys(groups))
+    cols = [[float(g==name) for g in groups] for name in levels]
+    data = {}
+    for field in fields:
+        values = [r.get(field,"") for r in records]
+        if any(not v or not v.isprintable() for v in values):
+            raise ValueError(field+" 列缺失或不完整")
+        if field in ("Subject","Batch"):
+            categories = list(dict.fromkeys(values))
+            if len(categories)<2:
+                raise ValueError(field+" 至少需要两个水平")
+            if field=="Subject":
+                for person in categories:
+                    observed = [g for s,g in zip(values,groups) if s==person]
+                    if sorted(observed)!=sorted(levels):
+                        raise ValueError(f"{person} 的配对不完整或有重复，每组应恰有一个样本")
+            cols.extend([float(v==label) for v in values] for label in categories[1:])
+        else:
+            try:
+                values = [float(v) for v in values]
+            except ValueError:
+                raise ValueError(field+" 仅支持连续数值") from None
+            if any(not math.isfinite(v) or abs(v)>1e100 for v in values) or max(values)==min(values):
+                raise ValueError(field+" 需完整有限数值且不能为常量")
+            mean = math.fsum(values)/len(values)
+            cols.append([v-mean for v in values])
+        data[field] = values
+    if len(cols)>=len(records):
+        raise ValueError("剩余自由度不足，请减少控制项")
+    basis = []
+    for col in cols:
+        size = math.hypot(*col)
+        for unit in basis:
+            dot = math.fsum(a*b for a,b in zip(col,unit))
+            col = [a-dot*b for a,b in zip(col,unit)]
+        length = math.hypot(*col)
+        if length<=1e-8*size:
+            raise ValueError("设计不可估计，请检查组别、Subject、Batch 或协变量是否共线")
+        basis.append([v/length for v in col])
+    return data
 
 
 def formula(weights):

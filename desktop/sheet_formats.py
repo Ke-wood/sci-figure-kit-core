@@ -11,7 +11,7 @@ FORMATS = {
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持描述统计、相关矩阵、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
-    "SampleInfo": (["Sample","Group","Subject","Batch"], "独立样本表。前两列为唯一 Sample 和 Group，每个样本一行。通过表达矩阵的 Analyze → Design / Contrast 关联。"),
+    "SampleInfo": (["Sample","Group","Subject","Batch"], "前两列为 Sample 和 Group，每样本一行。Subject、Batch 可选。右侧可追加数值协变量列。点击 Analyze 关联表达矩阵。"),
     "Counts": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "原始整数计数。首列唯一特征 ID，其他列为样本 ID（关联 SampleInfo）或 组名:样本ID。首组为参照，每组至少两个独立生物学重复。"),
     "LogExpression": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "已标准化的 log2 表达值。列名为样本 ID（关联 SampleInfo）或 组名:样本ID，首组为参照。"),
     "Volcano": (["Feature","log2FC","p","SE"], "完整差异结果。原始 p，不填校正值。SE 可留空。"),

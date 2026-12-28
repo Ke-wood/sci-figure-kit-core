@@ -29,6 +29,27 @@ class SampleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_spec(dict(self.plan["design"],weights=weights))
 
+    def test_generate(self):
+        from sample_design import sample_rows
+        self.assertEqual(sample_rows(["ID","A:s1","s2"]),[["s1","A","",""],["s2","","",""]])
+        with self.assertRaises(ValueError):
+            sample_rows(["ID","A:s1","B:s1"])
+
+    def test_adjustment(self):
+        from sample_design import adjustment
+        cells = [dict(Group=g,Subject=p,Batch=b,Age=v) for g,p,b,v in
+                 zip("AAABBB","123123","122211","124372")]
+        self.assertEqual(adjustment(cells,["Subject"])["Subject"],list("123123"))
+        self.assertEqual(adjustment(cells,["Age"])["Age"],[1,2,4,3,7,2])
+        with self.assertRaises(ValueError):
+            adjustment(cells[:-1],["Subject"])
+        with self.assertRaises(ValueError):
+            adjustment([dict(r,Batch=r["Group"]) for r in cells],["Batch"])
+        with self.assertRaises(ValueError):
+            adjustment(cells,["Subject","Age","Batch"])
+        with self.assertRaises(ValueError):
+            adjustment(cells,["Nonexistent"])
+
     def test_metadata_dependency(self):
         model = self.book.analysis(self.table["id"],"DE",self.plan)
         plot = self.book.create("graph","Volcano",model)

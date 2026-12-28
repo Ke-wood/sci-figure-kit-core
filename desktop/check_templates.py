@@ -17,13 +17,13 @@ from centers import MODS
 def check(root,method,kind,source,out=None,view=None):
     with (MODS/source).open(encoding="utf-8-sig",newline="") as f:
         headers,*rows = list(csv.reader(f))
-    if kind=="Column":
+    if kind=="Column" and method not in ("rm","mixed"):
         headers = ["Baseline","Recovery"]
         rows = [r[1:] for r in rows]
     uid = str(uuid4())
     data = dict(objects=[dict(id=uid,kind="table",name="Measurements",layout=kind,
                               headers=headers,rows=rows)],draft="")
-    host = Studio(root)
+    host = Studio(root/(method+"-state-"+str(view)))
     host.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     host.show()
     doc = host.active
@@ -78,12 +78,22 @@ def check(root,method,kind,source,out=None,view=None):
             expected = 18.7933528765823 if method=="games" else 20.9346378018318
             assert abs(audit["template_result"]["F"]-expected)<1e-10
             assert len(report.tables["Post hoc"])==4
+        if method in ("rm","mixed","two_post","three"):
+            results = audit["template_result"]
+            assert audit["backend"]=="Python" and results["adjustment"]=="Holm"
+            assert all(g["low"]<g["mean"]<g["high"] for g in results["groups"])
+            assert all(p["p"]<=p["p_holm"]<=1 for p in results["pairs"])
+            assert len(results["anova"])=={"rm":1,"mixed":1,"two_post":3,"three":7}[method]
+            assert "p_holm" in report.tables["Comparisons"][0]
+            if method=="mixed":
+                assert results["missing"]==2 and "Wald test" in report.tables
+                assert results["subjects"][0][1] is None
         if method.startswith("pair_"):
             assert abs(float(audit["template_result"]["mean_difference"])-1.75)<1e-10
             assert len(report.tables["Paired differences"])==9
     saved = root/(key+"-project")
     saved.mkdir()
-    other = Studio(root)
+    other = Studio(root/(key+"-second"))
     with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
         other.new_path(saved,doc.data())
         assert other.active.pages[doc.analysis].tables==report.tables

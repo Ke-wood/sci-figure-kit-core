@@ -111,6 +111,8 @@ class FineControls(QWidget):
                 req = json.loads((Path(report.tmp.name)/"request.json").read_text("utf8"))
                 names = (req["source_columns"][-2:] if method in PAIR_EFFECTS
                          else list(dict.fromkeys(str(r[0]) for r in req["rows"])))
+                if method in ("two_post","three"):
+                    names = list(dict.fromkeys(r[1] for r in req["rows"]))
             except (OSError,ValueError,KeyError):
                 names = []
         group = self.group.currentText()

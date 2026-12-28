@@ -95,6 +95,12 @@ python -m venv .venv
 |Long 或 Column|Welch’s ANOVA + Games–Howell 或 One-way ANOVA + Tukey HSD|2–6 个独立组。Raw points、Box plot、Violin、Raincloud 都显示均值和 95% t CI，右图为多重比较区间。n 小于 5 时隐藏该组密度。|
 |Pairs 或两列 Column|Paired t-test · Python 或 R|Pairs 第一列为唯一 ID。第二个条件减第一个条件。图内非 ASCII 或过长条件名映射为 A、B，原名见结果表与 Diagnostics。|
 |Intervals|Interval plot · Mod results|关联或粘贴已有 intervals.csv。按 label、estimate、low、high、interval 排列，最多 16 行。沿用来源区间，不再次检验。|
+|Column|Repeated-measures ANOVA · GG + Holm|每行一名受试者，至少 4 人、2–8 个完整条件。报告原始 F、p、Greenhouse–Geisser 校正自由度及 p_GG，另做配对 t 比较。|
+|Column|Linear mixed model · REML + Holm|受试者随机截距、条件固定效应。允许部分缺测，假定 MAR，使用渐近 Wald 推断。小样本应谨慎。每条件至少 3 个观测，至少 4 人具有重复观测。|
+|Grouped|Two-way ANOVA + simple effects · Holm|每格至少两个独立观测，平衡全因子设计。保留已有的 Two-way ANOVA。|
+|ThreeWay|Three-way ANOVA + simple effects · Holm|前三列因素水平，第四列数值。同一组合的独立重复分行录入，完整平衡，报告 7 项主效应及交互。|
+
+四种新方法使用自有 sci-figure 模板，分析环境需有 NumPy、SciPy、statsmodels 和 Matplotlib。不依赖 Prism 或 SPSS。双、三因素假设同方差、独立及近似正态，每因素 2–6 个水平，C 最多 4 个水平，共不超过 24 格。简单效应逐次固定其他因素，使用合并残差。各总体 F 检验未校正。比较表的差值为 second − first，所有对比共用一个 Holm 家族，图与表均为逐项 95% CI。重复测量图显示各条件均值 t 区间，受试者轨迹不跨越缺测点。混合模型使用模型估计均值和 Wald 区间。保存后调整颜色、线宽、标记或重新排版无需重新分析。
 
 独立组需要 SciPy 1.16 以上，R 配对需要可用的 Rscript 和 SVG 设备。工作台读取本地 sci-figure 与 ggpubfigs 模板，模板摘要保存在 settings.json 中。旧结果重开时不自动执行模板。
 
@@ -122,7 +128,7 @@ python -m venv .venv
 |表型|数据排列与可用方法|
 |---|---|
 |Long|两列组名与观测值。Descriptive statistics、Welch’s t test、One-way ANOVA、Welch’s ANOVA 和 Kruskal–Wallis test。|
-|Column|每列一组。除 Long 的方法外，另有 Paired t test、Wilcoxon signed-rank test（两列）和 Friedman test（至少三列）。独立组可不等长，配对要求非空行全部完整。多列配对做两两检验。|
+|Column|每列一组。另有 Paired t test、Wilcoxon signed-rank test（两列）、Friedman test（至少三列）、Repeated-measures ANOVA 与 Linear mixed model。独立组可不等长，按行匹配的设计中只有混合模型允许部分缺测。|
 |Grouped|首列为因素 A，后续列名为因素 B 的水平。同一 A 水平的重复观测分行放置。支持逐格描述、平衡固定效应 Two-way ANOVA，要求每格独立重复数相同且至少为 2。|
 |XY|单系列 X、Y 两列。Simple linear regression 含留一验证诊断。Dose-response · LL.4 需要 R 和 drc，至少五个不同正剂量。|
 |Matrix|首列为唯一行标签，后续列为变量。仅逐列描述，不能将单个矩阵格当独立重复。|

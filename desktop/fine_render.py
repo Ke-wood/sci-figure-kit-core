@@ -114,7 +114,7 @@ def apply_fine(fig,f,audit):
                     band.set_alpha(f["opacity"]/100)
                 if "ink" in f:
                     band.set_facecolor(f["ink"])
-    elif method not in GROUP_EFFECTS+("intervals",) and f.get("colors"):
+    elif method not in GROUP_EFFECTS+("intervals","rm","mixed","two_post","three") and f.get("colors"):
         group_colors(ax,f["colors"])
     names = [t.get_text() for t in ax.get_yticklabels()] if method=="intervals" else []
     for axis in fig.axes:

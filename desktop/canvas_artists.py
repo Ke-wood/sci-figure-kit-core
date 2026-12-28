@@ -47,8 +47,35 @@ def observations(ax,method,fine):
     return list(zip(dots,names))
 
 
+def design_points(fig,fine):
+    dots = []
+    for ax in fig.axes:
+        for line in ax.lines:
+            name = getattr(line,"design_name",None)
+            if not name:
+                continue
+            s = symbol_style(fine,name)
+            marker = MARKERS[s["shape"]] if "shape" in s else line.get_marker()
+            fill = s.get("fill",line.get_markerfacecolor())
+            edge = s.get("edge",line.get_color() if fill=="none" else line.get_markeredgecolor())
+            width = s["width"]/10 if "width" in s else line.get_markeredgewidth()
+            dot = ax.scatter(*line.get_data(),s=line.get_markersize()**2,marker=marker,
+                             facecolors=fill,edgecolors=edge,linewidths=width,
+                             alpha=s.get("alpha",100)/100,zorder=line.get_zorder())
+            line.set_marker("None")
+            dots.append((dot,name))
+            for legend in fig.legends:
+                for handle,label in zip(legend.legend_handles,legend.texts):
+                    if label.get_text()==name:
+                        handle.set_marker(marker)
+                        handle.set_markerfacecolor(fill)
+                        handle.set_markeredgecolor(edge)
+                        handle.set_markeredgewidth(width)
+    return dots
+
+
 def prepare(fig,method,fine):
-    dots = observations(fig.axes[0],method,fine)
+    dots = design_points(fig,fine) if hasattr(fig,"design_colors") else observations(fig.axes[0],method,fine)
     targets = []
     def add(obj,kind,key,label):
         if obj is not None and obj.get_visible() and obj.get_text():
@@ -115,7 +142,7 @@ def write_map(fig,method,prepared,path):
         if ax.get_label()=="<colorbar>" or method=="factorial":
             continue
         names = [t.get_text().rsplit("\n(n=",1)[0] for t in ax.get_xticklabels()]
-        if not i and method not in ("fit","dose","intervals"):
+        if not i and method not in ("fit","dose","intervals","two_post","three"):
             for name,t in zip(names,ax.get_xticklabels()):
                 add("group",name,t.get_window_extent(renderer).extents)
             for patch in ax.patches:

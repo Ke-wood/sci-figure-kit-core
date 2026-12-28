@@ -32,9 +32,10 @@ class Workflow(unittest.TestCase):
 
     def test_template_first_and_reopen(self):
         for kind,methods in [("Column",["describe","welch","oneway","paired","welch_anova","kruskal","wilcoxon","friedman",
-                                        "games","tukey","pair_py","pair_r"]),
+                                        "games","tukey","pair_py","pair_r","rm","mixed"]),
                              ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
-                             ("Grouped",["describe","factorial"]),("Matrix",["describe"]),
+                             ("Grouped",["describe","factorial","two_post"]),("Matrix",["describe"]),
+                             ("ThreeWay",["three"]),
                              ("XY",["fit","dose"])]:
             dest = self.folder/kind
             dest.mkdir()

@@ -5,6 +5,7 @@ FORMATS = {
     "Long": (["Group","Response"], "第一列组名，第二列数值。每行一次观测。"),
     "Column": (["Control","Group A","Group B"], "每列一组。独立组允许不等长，配对时同一行必须属于同一实验单位。"),
     "Grouped": (["Factor A","Control","Treatment"], "首列为因素 A，其余列名为因素 B 的水平。重复填写 A 水平表示该行的各格各有一次观测。"),
+    "ThreeWay": (["Factor A","Factor B","Factor C","Response"], "前三列是因素水平，末列是数值。每行一次独立观测，每格重复数相同。"),
     "XY": (["X","Y"], "每行一对 X、Y 数值。相同 X 可有多次观测。"),
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一行标签。其余各列为变量，支持逐列描述统计。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
@@ -39,7 +40,7 @@ def check_grid(table):
         raise ValueError("数据与列数不一致")
 
 
-def observations(table, paired=False):
+def observations(table, paired=False, allow_missing=False):
     check_grid(table)
     kind, cols = layout(table), headers(table)
     if kind == "Intervals" and [v.casefold() for v in cols]!=FORMATS[kind][0]:
@@ -50,6 +51,17 @@ def observations(table, paired=False):
     for i, row in enumerate(table["rows"],1):
         cells = [v.strip() for v in row]
         if not any(cells):
+            continue
+        if kind=="ThreeWay":
+            if not all(cells):
+                raise ValueError(f"第 {i} 行因素水平或响应缺失")
+            try:
+                value = float(cells[-1])
+                if not math.isfinite(value) or abs(value)>1e100 or 0<abs(value)<1e-100:
+                    raise ValueError
+            except ValueError:
+                raise ValueError(f"第 {i} 行响应值无效") from None
+            result.append(cells)
             continue
         if kind in ("Pairs","Intervals"):
             if not all(cells) or cells[0] in seen:
@@ -77,7 +89,7 @@ def observations(table, paired=False):
         for j,v in enumerate(cells):
             if j == 0 and kind not in ("XY","Column"):
                 continue
-            if not v and kind == "Column" and not paired:
+            if not v and kind == "Column" and (not paired or allow_missing):
                 continue
             try:
                 number = float(v)
@@ -97,7 +109,7 @@ def observations(table, paired=False):
 
 
 def descriptive(table):
-    if layout(table) in ("XY","Pairs","Intervals"):
+    if layout(table) in ("XY","Pairs","Intervals","ThreeWay"):
         raise ValueError("当前表请通过 Analyze 选择相应方法")
     rows = observations(table)
     if layout(table) == "Grouped":

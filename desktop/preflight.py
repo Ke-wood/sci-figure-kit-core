@@ -33,7 +33,13 @@ def inspect_render(fig,folder,style,audit):
     for i,box in enumerate(captions):
         collision |= any(box.overlaps(b) for b in captions[:i])
     for ax in fig.axes:
-        for t in ax.get_xticklabels()+ax.get_yticklabels()+ax.texts:
+        labels = [*ax.texts,ax.xaxis.label,ax.yaxis.label,ax.title]
+        for axis in (ax.xaxis,ax.yaxis):
+            lo,hi = sorted(axis.get_view_interval())
+            for tick in axis.get_major_ticks()+axis.get_minor_ticks():
+                if lo<=tick.get_loc()<=hi:
+                    labels.extend((tick.label1,tick.label2))
+        for t in labels:
             if t.get_visible() and t.get_text() and any(t.get_window_extent(renderer).overlaps(b) for b in captions):
                 collision = True
         for obj in ax.containers:
@@ -76,6 +82,8 @@ def inspect_render(fig,folder,style,audit):
         names = [g[0] for g in json.loads((folder/"description.json").read_text("utf8"))["groups"]]
     palette = COLORS[style["theme"]]
     colors = {name:fine.get("colors",{}).get(name,palette[i%len(palette)]) for i,name in enumerate(names)}
+    if hasattr(fig,"design_colors"):
+        colors = fig.design_colors
     if not colors:
         colors = fine.get("colors",{})
     if colors:

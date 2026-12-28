@@ -18,13 +18,18 @@ METHODS = {
     "pair_py": ("Paired t-test · Python", ("Column","Pairs"), "两个条件，差值为后一列减前一列。双侧检验，要求差值近似正态。"),
     "pair_r": ("Paired t-test · R", ("Column","Pairs"), "使用本机 R。后一列减前一列，双侧检验，要求差值近似正态。"),
     "intervals": ("Interval plot · Mod results", ("Intervals",), "按原表显示区间。每张图 1–16 行，同一单位和区间定义。网络阈值范围不代表置信区间。"),
+    "two_post": ("Two-way ANOVA + simple effects · Holm", ("Grouped",), "独立平衡，每格至少两次重复，同方差。比较其余因素固定的组合，全体比较 Holm 校正。"),
+    "three": ("Three-way ANOVA + simple effects · Holm", ("ThreeWay",), "完整平衡，同方差。检验三个主效应、所有交互及固定另外两因素的简单效应。"),
+    "rm": ("Repeated-measures ANOVA · GG + Holm", ("Column",), "每行一名独立受试者，2–8 个完整条件。报告 Greenhouse–Geisser 校正及配对比较。"),
+    "mixed": ("Linear mixed model · REML + Holm", ("Column",), "每行一名受试者，条件固定、受试者随机截距。可留空缺测，假定 MAR。渐近 Wald 检验，小样本谨慎。"),
 }
+DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
-TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",)
+TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",) + DESIGNS
 VIEWS = {"points":"Raw points","box":"Box plot + points","violin":"Violin + points","raincloud":"Raincloud"}
 THEMES = {"color":"Colorblind friendly","muted":"Muted","mono":"Monochrome"}
-MATCHED = ("paired","wilcoxon","friedman") + PAIR_EFFECTS
+MATCHED = ("paired","wilcoxon","friedman","rm","mixed") + PAIR_EFFECTS
 RANK = ("kruskal","wilcoxon","friedman")
 COMPARE = ("welch","paired")
 ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
@@ -48,7 +53,7 @@ def validate_plan(plan):
         raise ValueError("当前方法不提供两两显著性标注")
     if (plan["method"]=="intervals") != (plan["interval"]=="Source bounds"):
         raise ValueError("区间图使用来源表上下限")
-    if plan["method"] in ("fit","dose")+GROUP_EFFECTS+PAIR_EFFECTS and plan["interval"]!="95% CI":
+    if plan["method"] in ("fit","dose")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS and plan["interval"]!="95% CI":
         raise ValueError("拟合使用 95% CI")
 
 
@@ -62,9 +67,19 @@ def prepare_input(table, plan):
         raise ValueError("Wilcoxon 需要两列配对观测")
     if method=="friedman" and len(headers(table))<3:
         raise ValueError("Friedman 需要至少三列配对观测")
-    rows = observations(table,paired)
+    rows = observations(table,paired,allow_missing=method=="mixed")
     if method in TEMPLATES:
-        if method in PAIR_EFFECTS:
+        if method in ("rm","mixed"):
+            order = headers(table)
+            if not 2<=len(order)<=8 or len({r[2] for r in rows})<4:
+                raise ValueError("需要 2–8 个条件，至少 4 个受试者")
+            if len({r[0] for r in rows})!=len(order):
+                raise ValueError("存在整列空白")
+            rows.sort(key=lambda r:order.index(r[0]))
+            cols = ["condition","response","subject"]
+        elif method in ("two_post","three"):
+            cols = ["A","B","C","response"] if method=="three" else ["A","B","response"]
+        elif method in PAIR_EFFECTS:
             if layout(table)=="Column":
                 if len(headers(table))!=2:
                     raise ValueError("配对估计图需要恰好两列条件")

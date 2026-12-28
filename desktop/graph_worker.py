@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 from matplotlib import colors
 from matplotlib.collections import PathCollection
 from matplotlib.text import Text
-from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan
+from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,DESIGNS
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
 from canvas_artists import prepare,write_map
@@ -38,6 +38,9 @@ def figure(folder,style):
     if audit["desktop_plan"]!=plan:
         raise ValueError("统计结果与参数不一致")
     method = plan["method"]
+    if method in DESIGNS:
+        return template("design_plot.py")["plot"](audit["template_result"],style["theme"],
+                                                   style.get("fine",{}).get("colors"))
     if method in GROUP_EFFECTS:
         group = template("group_effects.py")
         data = group["read"]((folder/"data.csv").read_bytes())
@@ -137,7 +140,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 fig = figure(folder,style)
                 audit = json.loads((folder/"analysis.json").read_text("utf8"))
             publication = style.get("fine",{}).get("publication",{})
-            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS+("describe",))
+            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS+DESIGNS+("describe",))
             if panel_mm:
                 fig.set_size_inches(panel_mm[0]/25.4,panel_mm[1]/25.4)
                 method = audit["desktop_plan"]["method"]

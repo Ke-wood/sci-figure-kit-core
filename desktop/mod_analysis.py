@@ -8,11 +8,11 @@ import shutil
 import subprocess
 import sys
 
-from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS
+from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS
 
 CORE = Path(__file__).resolve().parents[1]
 SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
-           "pair_r":"paired-effect.R","intervals":"interval_plot.py"}
+           "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py")}
 
 
 def table(filename, columns, rows):
@@ -57,7 +57,27 @@ def execute_template(request):
     mapped = any(not c.isascii() or len(c)>12 or c.startswith("-") for c in labels)
     if mapped:
         labels = ["A","B"]
-    if method=="pair_r":
+    if method in DESIGNS:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        import numpy,scipy,statsmodels
+        plot = script.with_name("design_plot.py")
+        if not plot.is_file():
+            raise ValueError("请同步 sci-figure 的 design_plot.py")
+        settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
+                        scipy=scipy.__version__,statsmodels=statsmodels.__version__)
+        stats = runpy.run_path(str(script))["analyze"](method,data)
+        if method in ("two_post","three"):
+            stats["factors"] = cols[:3] if method=="three" else [cols[0],"Group",""]
+        out.mkdir()
+        with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
+                             "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
+            fig = runpy.run_path(str(plot))["plot"](stats)
+            for ext in ("png","pdf","svg"):
+                fig.savefig(out/("design."+ext),dpi=300)
+            plt.close(fig)
+    elif method=="pair_r":
         from run_r import child_env
         env = child_env()
         env.update(R_LIBS=cfg["r_lib"],FIGKIT_SVG="1")
@@ -81,7 +101,17 @@ def execute_template(request):
     diagnostics = []
     audit = dict(desktop_plan=plan,diagnostics=diagnostics,interval=plan["interval"],
                  comparison=False,assumptions=METHODS[method][2],input_sha256=digest("data.csv"))
-    if method in GROUP_EFFECTS:
+    if method in DESIGNS:
+        prefix = "design"
+        diagnostics.append(dict(anova=stats["anova"]))
+        if method=="mixed":
+            diagnostics.append(dict(model={key:stats[key] for key in
+                ("converged","random_variance","residual_variance","missing")}))
+        for name,items in (("estimates",stats["groups"]),("comparisons",stats["pairs"])):
+            table(name+".csv",list(items[0]),[list(v.values()) for v in items])
+        audit.update(template_result=stats,backend="Python",caution=stats["note"]+
+                     " 差值为第二项减第一项，全体比较 Holm 校正，95% CI 未校正。")
+    elif method in GROUP_EFFECTS:
         prefix = "groups"
         stats = json.loads((out/"stats.json").read_text("utf8"))
         diagnostics.append(dict(anova=[{k:stats[k] for k in ("test","df1","df2","F","p","posthoc")}]))

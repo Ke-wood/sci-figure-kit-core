@@ -139,6 +139,7 @@ class Analyze(QDialog):
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
         self.confirm.setText("确认各行采用相同量纲和区间定义" if key=="intervals" else
+                             "确认每行一个独立实验单位，空格代表缺测，已评估缺测机制" if key=="mixed" else
                              "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
         if not self.uid:
@@ -281,6 +282,8 @@ class Report(QWidget):
             return
         if title=="Comparisons":
             order = [rows[0].index(k) for k in ["first","second","p_holm","p","difference","lower95","upper95","df"]]
+            if "se" in rows[0]:
+                order.append(rows[0].index("se"))
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
@@ -329,7 +332,11 @@ class Report(QWidget):
             for field,title in [("anova","ANOVA"),("effective_doses","ED"),("rank_test","Rank test")]:
                 if record.get(field):
                     rows = record[field]
+                    if field=="anova" and plan["method"]=="mixed":
+                        title = "Wald test"
                     self.add_table(title,[list(rows[0])]+[list(r.values()) for r in rows])
+            if record.get("model"):
+                self.add_table("Model",[list(record["model"]),list(record["model"].values())])
             if "slope" in record:
                 self.add_table("Regression",[["Metric","Estimate"]]+[[k,v] for k,v in record.items()])
         comparison_title = ("Post hoc" if plan["method"] in GROUP_EFFECTS else

@@ -3,6 +3,7 @@ from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
 from methods import validate_plan, METHODS, ADJUST, COMPARE
 from graph_style import validate_style
+from layout_model import new_layout,validate_layout
 import math
 import statistics
 from uuid import uuid4, UUID
@@ -18,7 +19,7 @@ def validate_links(data):
         raise ValueError("项目对象格式无效")
     ids, names = {}, set()
     required = {"table": {"rows"}, "analysis": {"source","error"}, "adjustment":{"source","correction"},
-                "graph": {"source","points","style"}}
+                "graph": {"source","points","style"}, "layout":set(new_layout())}
     for obj in data["objects"]:
         if not isinstance(obj, dict) or obj.get("kind") not in tuple(required):
             raise ValueError("项目对象类型无效")
@@ -53,6 +54,8 @@ def validate_links(data):
         raise ValueError("项目至少保留一张数据表")
     by_id = {v["id"]:v for v in data["objects"]}
     for obj in data["objects"]:
+        if obj["kind"]=="layout":
+            validate_layout(obj,ids)
         if obj["kind"] in PARENT:
             source = obj["source"]
             if not isinstance(source,str) or ids.get(source) != PARENT[obj["kind"]]:
@@ -144,6 +147,10 @@ class Book:
     def children(self, uid):
         return [key for key, item in self.items.items() if item.get("source") == uid]
 
+    def layouts_for(self, uid):
+        return [key for key,item in self.items.items() if item["kind"]=="layout"
+                and any(panel["graph"]==uid for panel in item["panels"])]
+
     def lineage(self, uid):
         chain = [uid]
         while "source" in self.items[chain[0]]:
@@ -196,6 +203,8 @@ class Book:
             item.update(source=source, error=error)
         elif kind == "graph":
             item.update(source=source, points=True, style="dot")
+        elif kind == "layout":
+            item.update(new_layout())
         elif kind == "adjustment":
             item.update(source=source,correction=ADJUST[0])
         return self.put(item)
@@ -232,7 +241,7 @@ class Book:
         return self.put({**self.items[uid], **fields})
 
     def remove(self, uid):
-        refs = [self.items[key]["name"] for key in self.children(uid)]
+        refs = [self.items[key]["name"] for key in self.children(uid)+self.layouts_for(uid)]
         if refs:
             raise ValueError("请先改接或移除下游引用：" + "、".join(refs))
         remaining = [v for k,v in self.items.items() if k != uid]

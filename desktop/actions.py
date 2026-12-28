@@ -25,6 +25,8 @@ def context(doc,summary=False):
     chain=doc.book.lineage(doc.current)
     items=doc.book.items
     table=items[chain[0]]
+    if table["kind"]=="layout":
+        return dict(object="layout",panels=len(table["panels"]),width_mm=table["width"],height_mm=table["height"])
     result=dict(object=items[doc.current]["kind"],layout=layout(table),
                 columns=len(table["rows"][0]),
                 rows=sum(any(v.strip() for v in row) for row in table["rows"]),
@@ -76,6 +78,8 @@ def prepare(doc,cmd):
     uid=doc.current
     book=Book(doc.book.export(""))
     obj=book.items[uid]
+    if obj["kind"]=="layout" and op not in ("copy","rename"):
+        raise ValueError("请先选择数据表或图形")
     table=book.lineage(uid)[0]
     target=uid
     if op=="style":

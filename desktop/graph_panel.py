@@ -410,6 +410,8 @@ class GraphPanel(QWidget):
                 page.external = QPixmap()
                 page.problem = page.graph_message
             page.update()
+            for layout_id in self.doc.book.layouts_for(uid):
+                self.doc.pages[layout_id].invalidate()
             if uid==self.doc.current:
                 self.status()
         if self.waiting and not self.delay.isActive():

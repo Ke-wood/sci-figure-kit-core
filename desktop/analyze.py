@@ -45,7 +45,7 @@ class Analyze(QDialog):
         for key,item in self.book.items.items():
             if item["kind"]=="table":
                 self.source.addItem(item["name"],key)
-        self.source.setCurrentIndex(self.source.findData(source))
+        self.source.setCurrentIndex(max(0,self.source.findData(source)))
         form.addRow("来源表",self.source)
         self.details = label()
         form.addRow(self.details)

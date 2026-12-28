@@ -170,11 +170,14 @@ class Studio(QMainWindow):
         self.projects = {}
         self.workspace = self.tree("工作区", "本地与合成样例")
         self.objects = self.tree("项目", "导航")
+        from layout_view import GraphDrag
+        self.drag_graph = GraphDrag(self)
         self.nav = []
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
         bar.addAction("Graph",self.open_graph)
+        bar.addAction("＋ Layout",lambda:self.active.manage("layout"))
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)
@@ -380,7 +383,7 @@ class Studio(QMainWindow):
         self.objects.clear()
         self.nav = []
         sections = {kind:QTreeWidgetItem(self.objects,[name]) for kind,name in
-                    [("table","Data Tables"),("analysis","Analyses"),("graph","Graphs")]}
+                    [("table","Data Tables"),("analysis","Analyses"),("graph","Graphs"),("layout","Layouts")]}
         for index, (uid, item) in enumerate(doc.book.items.items()):
             node = QTreeWidgetItem(sections["analysis" if item["kind"]=="adjustment" else item["kind"]],[item["name"]])
             node.setData(0,Qt.ItemDataRole.UserRole,index)

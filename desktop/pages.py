@@ -13,8 +13,9 @@ from analyze import Analyze, Report
 from methods import prepare_input, COMPARE, ADJUST
 from followup import Followup
 from graph_panel import GraphPanel
+from layout_view import LayoutPage,LayoutTools
 
-TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted"}
+TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted","layout":"Layout"}
 
 
 def text(layout, caption):
@@ -92,7 +93,7 @@ class Pages(QWidget):
         self.default_error = "SD"
         self.actions = QMenu(self)
         for caption, op in [("新建数据表…","sheet"), ("Analyze…","analyze"),
-                            ("新建图形…","graph"), ("复制当前对象","copy"),
+                            ("新建图形…","graph"), ("新建 Layout…","layout"), ("复制当前对象","copy"),
                             ("连同下游一起复制","branch"), ("重命名","rename"),
                             ("更改来源…","link"), ("移除当前对象…","remove")]:
             self.actions.addAction(caption, lambda checked=False, key=op: self.manage(key))
@@ -145,6 +146,8 @@ class Pages(QWidget):
         self.points = QCheckBox("显示原始观测")
         self.points.toggled.connect(self.appearance)
         layout.addWidget(self.points)
+        self.layout_tools = LayoutTools(self)
+        layout.addWidget(self.layout_tools)
         layout.addStretch()
 
     def data(self):
@@ -186,6 +189,8 @@ class Pages(QWidget):
             page = Grid(obj)
             page.edited.connect(lambda: self.edit_table(uid))
             page.itemSelectionChanged.connect(lambda: self.update_selection(page))
+        elif obj["kind"] == "layout":
+            page = LayoutPage(self,uid)
         elif obj["kind"] == "adjustment":
             page = Followup()
         elif obj["kind"] == "analysis":
@@ -223,13 +228,18 @@ class Pages(QWidget):
         self.refresh()
 
     def redraw(self, ids):
+        ids = list(ids)
+        for uid in ids:
+            for key in self.book.layouts_for(uid):
+                if key in self.pages:
+                    self.pages[key].invalidate()
         for uid in ids:
             obj = self.book.items[uid]
             page = self.pages[uid]
             chain = self.book.lineage(uid)
             path = "  →  ".join(self.book.items[k]["name"] for k in chain)
             self.tabs.setTabToolTip(self.tabs.indexOf(page), path)
-            if obj["kind"] == "table":
+            if obj["kind"] in ("table","layout"):
                 continue
             analysis = chain[1]
             if "plan" in self.book.items[analysis]:
@@ -258,6 +268,25 @@ class Pages(QWidget):
         self.chat.follow()
         book, uid = self.book, self.current
         chain = book.lineage(uid)
+        is_layout = book.items[uid]["kind"]=="layout"
+        self.layout_tools.setVisible(is_layout)
+        self.related.setVisible(not is_layout)
+        if is_layout:
+            self.table = next(self.pages[k] for k,v in book.items.items() if v["kind"]=="table")
+            self.analysis = self.plot = self.results = None
+            for widget in (self.sheet_hint,self.preview_button,self.selection_info,self.new_child,
+                           self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
+                           self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
+                           self.style_label,self.chart,self.points):
+                widget.hide()
+            self.chat.pending = None
+            self.chat.mini.hide()
+            self.chat.preview.setEnabled(False)
+            self.path_label.setText(book.items[uid]["name"])
+            self.context.setText("@ "+book.items[uid]["name"]+" · Layout")
+            self.layout_tools.bind(self.pages[uid])
+            self.pages[uid].update()
+            return
         self.table = self.pages[chain[0]]
         kind = self.table.kind
         self.sheet_hint.setVisible(len(chain)==1)
@@ -277,6 +306,8 @@ class Pages(QWidget):
             self.related.addItem("↑  " + book.items[key]["name"],key)
         for key in list(book.affected(uid))[1:]:
             self.related.addItem("↓  " + book.items[key]["name"],key)
+        for key in book.layouts_for(uid):
+            self.related.addItem("Layout · "+book.items[key]["name"],key)
         self.related.setEnabled(self.related.count() > 1)
         self.new_child.setText(["＋ 从此表新建分析","＋ 从结果新建图形","＋ 复制图形"][len(chain)-1])
         analyses = chain[1:2] or book.children(uid)
@@ -394,6 +425,8 @@ class Pages(QWidget):
         return graph
 
     def graph(self):
+        if self.book.items[self.current]["kind"]=="layout":
+            return self.layout_tools.add_current()
         chain = self.book.lineage(self.current)
         if len(chain)==1:
             kind = self.table.kind
@@ -493,6 +526,8 @@ class Pages(QWidget):
             if op == "remove":
                 if isinstance(self.pages[uid],Report) and self.pages[uid].job is not None:
                     raise ValueError("此分析正在运行，请稍后再移除")
+                if book.layouts_for(uid):
+                    raise ValueError("请先从以下 Layout 移除该分图："+"、".join(book.items[k]["name"] for k in book.layouts_for(uid)))
                 if book.children(uid):
                     raise ValueError("此对象仍被引用，请先更改下游来源：" +
                                      "、".join(book.items[k]["name"] for k in book.children(uid)))
@@ -507,6 +542,8 @@ class Pages(QWidget):
                     page.deleteLater()
                 target = obj.get("source",next(iter(self.pages)))
             elif op == "link":
+                if kind=="layout":
+                    raise ValueError("可直接拖入图形或移除选中分图")
                 if kind == "table":
                     raise ValueError("原始数据表没有上游来源")
                 source = self.choose_source(kind,obj["source"])
@@ -544,6 +581,10 @@ class Pages(QWidget):
                 for key in book.items:
                     if key not in self.pages:
                         self.make_page(key)
+            if op=="layout":
+                self.side.setCurrentIndex(0)
+                if hasattr(self.tabs.window(),"visibility"):
+                    self.tabs.window().visibility[-1].setChecked(True)
             self.mark()
             self.redraw(book.affected(target))
             with QSignalBlocker(self.tabs):

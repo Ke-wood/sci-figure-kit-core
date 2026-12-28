@@ -223,7 +223,7 @@ class SourceDialog(QDialog):
         for k,obj in self.doc.book.items.items():
             if obj["kind"]=="table":
                 self.target.addItem(("● " if k in sources.pending else "")+obj["name"],k)
-        self.target.setCurrentIndex(self.target.findData(uid))
+        self.target.setCurrentIndex(max(0,self.target.findData(uid)))
         form.addRow("项目内数据表",self.target)
         self.file=QLabel()
         self.file.setTextFormat(Qt.TextFormat.PlainText)

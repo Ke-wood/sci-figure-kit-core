@@ -70,7 +70,8 @@ if __name__=="__main__":
             svg = (folder/"out.svg").read_bytes()
             assert b"Saved estimates" in svg and b"Arial" in svg
             if method not in ("factorial","fit","dose","pearson","spearman","cluster","pca"):
-                assert b"#123fab" in svg,method
+                if method not in ("volcano","forest","enrich"):
+                    assert b"#123fab" in svg,method
                 assert b"#823456" in svg,method
             if method=="welch":
                 assert b"sig-letter-" in svg

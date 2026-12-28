@@ -26,12 +26,17 @@ METHODS = {
     "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
     "cluster": ("Hierarchical clustering", ("Matrix",), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
     "pca": ("Principal component analysis · PCA", ("Matrix",), "按列 z 标准化，SVD。碎石图显示解释方差区间，得分与方向向量见结果表。"),
+    "volcano": ("Volcano plot · BH", ("Volcano",), "原始 p 在整张表重算 BH。q < 0.05 且 |log₂FC| ≥ 1。SE 可用时显示 95% CI。"),
+    "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
+    "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
 }
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
+EVIDENCE = ("volcano","forest","enrich")
+TABULAR = MATRIX_METHODS + EVIDENCE
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
-TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",) + DESIGNS + MATRIX_METHODS
+TEMPLATES = GROUP_EFFECTS + PAIR_EFFECTS + ("intervals",) + DESIGNS + TABULAR
 VIEWS = {"points":"Raw points","box":"Box plot + points","violin":"Violin + points","raincloud":"Raincloud"}
 THEMES = {"color":"Colorblind friendly","muted":"Muted","mono":"Monochrome"}
 MATCHED = ("paired","wilcoxon","friedman","rm","mixed") + PAIR_EFFECTS
@@ -60,7 +65,7 @@ def validate_plan(plan):
         raise ValueError("区间图使用来源表上下限")
     if (plan["method"]=="cluster") != (plan["interval"]=="Branch support"):
         raise ValueError("聚类使用变量分支支持率")
-    if plan["method"] in ("fit","dose","pearson","spearman","pca")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS and plan["interval"]!="95% CI":
+    if plan["method"] in ("fit","dose","pearson","spearman","pca")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS+EVIDENCE and plan["interval"]!="95% CI":
         raise ValueError("该方法使用 95% CI")
 
 
@@ -76,7 +81,9 @@ def prepare_input(table, plan):
         raise ValueError("Friedman 需要至少三列配对观测")
     rows = observations(table,paired,allow_missing=method=="mixed")
     if method in TEMPLATES:
-        if method in MATRIX_METHODS:
+        if method in EVIDENCE:
+            cols = headers(table)
+        elif method in MATRIX_METHODS:
             cols = headers(table)
             rows = [[v.strip() for v in r] for r in table["rows"] if any(v.strip() for v in r)]
             limit = 150 if method=="cluster" else 2000

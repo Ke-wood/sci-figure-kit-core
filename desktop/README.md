@@ -104,6 +104,18 @@ python -m venv .venv
 
 独立组需要 SciPy 1.16 以上，R 配对需要可用的 Rscript 和 SVG 设备。工作台读取本地 sci-figure 与 ggpubfigs 模板，模板摘要保存在 settings.json 中。旧结果重开时不自动执行模板。
 
+## 汇总数据工作流程
+
+使用新表型，按标题行粘贴完整结果表，然后选 Analyze 或 Graph。在 Graph「基本外观」中切换图型，或从同一分析新建独立图形。结果包 evidence 目录含明细与 Summary。
+
+|表型|输入列|解释|
+|---|---|---|
+|Volcano|Feature、log2FC、p、SE|已有差异检验结果。使用原始 p 重算 BH，全部输入为一个检验族。绝对 log2FC ≥ 1 且 q < 0.05 着色。SE 可缺失，横线为逐项正态 95% CI。|
+|Forest|Study、Effect、SE|2–35 个独立研究，效应方向与量纲一致。比值需转自然对数和相应 SE。方块面积对应权重，菱形为合并估计及 95% CI。默认 DL 随机效应，可切换逆方差固定效应。|
+|Enrichment|Term、Hits、Selected、SetSize、Background|使用完整集合计数表，含零命中项。单侧超几何检验和 BH，前 15 项按 q 展示。区间表示命中比例的 Wilson 95% CI。|
+
+新版本 enrichment-gseapy 在背景列表和入选列表满足条件时额外生成 counts.csv。导入该文件即可重算。若导入已有差异结果，也可用 ID、log2FoldChange、pvalue、lfcSE 或 Gene、logFC、P.Value。不会把已经校正的 p 当成原始 p。运行 check_evidence.py 可用合成数据测试保存重开、独立视图和三种格式整页导出。
+
 ## Matrix 工作流程
 
 新建 Matrix 表，首列为唯一 ID，其余 2–24 列放数值变量。每行一个独立样本，要求 4–2000 行，聚类限 150 行。整行空白忽略，部分缺测、常量或重复 ID 会提示修正。可选中数据表按 Graph 默认打开 Pearson 设置，或在 Analyze 选下列方法。

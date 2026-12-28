@@ -8,12 +8,12 @@ import shutil
 import subprocess
 import sys
 
-from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, MATRIX_METHODS
+from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE
 
 CORE = Path(__file__).resolve().parents[1]
 SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
            "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
-           **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py")}
+           **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py")}
 
 
 def table(filename, columns, rows):
@@ -58,19 +58,18 @@ def execute_template(request):
     mapped = any(not c.isascii() or len(c)>12 or c.startswith("-") for c in labels)
     if mapped:
         labels = ["A","B"]
-    if method in DESIGNS+MATRIX_METHODS:
-        matrix = method in MATRIX_METHODS
+    if method in DESIGNS+TABULAR:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         import numpy,scipy
-        plot = script.with_name("matrix_plot.py" if matrix else "design_plot.py")
+        plot = script.with_name(script.name.replace("_stats.py","_plot.py"))
         if not plot.is_file():
             raise ValueError("请同步 sci-figure 的 "+plot.name)
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
                         scipy=scipy.__version__,matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
-        if matrix:
+        if method in TABULAR:
             stats = compute(method,cols,data)
         else:
             import statsmodels
@@ -109,7 +108,7 @@ def execute_template(request):
     diagnostics = []
     audit = dict(desktop_plan=plan,diagnostics=diagnostics,interval=plan["interval"],
                  comparison=False,assumptions=METHODS[method][2],input_sha256=digest("data.csv"))
-    if method in MATRIX_METHODS:
+    if method in TABULAR:
         from matrix_tables import tables
         prefix = "design"
         audit.update(template_result=stats,backend="Python",caution=stats["note"])

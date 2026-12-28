@@ -106,7 +106,7 @@ class FineControls(QWidget):
         band = method in ("fit","dose")
         if not method:
             names = [row[0] for row in plot.groups]
-        elif axes and not band and report.snapshot:
+        elif axes and not band and report.snapshot and method not in ("volcano","forest","enrich"):
             try:
                 req = json.loads((Path(report.tmp.name)/"request.json").read_text("utf8"))
                 names = (req["source_columns"][-2:] if method in PAIR_EFFECTS

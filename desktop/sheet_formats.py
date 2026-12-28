@@ -10,8 +10,12 @@ FORMATS = {
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持描述统计、相关矩阵、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
+    "Volcano": (["Feature","log2FC","p","SE"], "完整差异结果。原始 p，不填校正值。SE 可留空。"),
+    "Forest": (["Study","Effect","SE"], "独立研究、同尺度效应和标准误。比值先转对数尺度。"),
+    "Enrichment": (["Term","Hits","Selected","SetSize","Background"], "集合、命中数、入选总数、集合大小、背景总数。保留零命中项。"),
 }
-WIDE = {"Column","Grouped","Matrix"}
+EVIDENCE_FORMATS = {"Volcano","Forest","Enrichment"}
+WIDE = {"Column","Grouped","Matrix"} | EVIDENCE_FORMATS
 
 
 def layout(table):
@@ -51,6 +55,9 @@ def observations(table, paired=False, allow_missing=False):
     for i, row in enumerate(table["rows"],1):
         cells = [v.strip() for v in row]
         if not any(cells):
+            continue
+        if kind in EVIDENCE_FORMATS:
+            result.append(cells)
             continue
         if kind=="ThreeWay":
             if not all(cells):
@@ -109,7 +116,7 @@ def observations(table, paired=False, allow_missing=False):
 
 
 def descriptive(table):
-    if layout(table) in ("XY","Pairs","Intervals","ThreeWay"):
+    if layout(table) in ("XY","Pairs","Intervals","ThreeWay") or layout(table) in EVIDENCE_FORMATS:
         raise ValueError("当前表请通过 Analyze 选择相应方法")
     rows = observations(table)
     if layout(table) == "Grouped":

@@ -1,5 +1,9 @@
 """Report and archive tables from a frozen matrix analysis."""
 def tables(r):
+    if r["method"] in ("volcano","forest","enrich"):
+        title = {"volcano":"Features","forest":"Studies","enrich":"Terms"}[r["method"]]
+        return {title:[list(r["items"][0])]+[list(v.values()) for v in r["items"]],
+                "Summary":[["Metric","Value"]]+[list(pair) for pair in r["summary"].items()]}
     names = r["variables"]
     if r["method"] in ("pearson","spearman"):
         pairs = r["pairs"]

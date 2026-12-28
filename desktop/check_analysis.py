@@ -17,6 +17,13 @@ def sample(method):
     if method=="friedman":
         cols = ["A","B","C"]
         rows = [[i,i+1,i+2] for i in range(1,13)]
+    if method=="volcano":
+        kind,cols,rows = "Volcano",["Feature","log2FC","p","SE"],[["a",1.2,.002,.25],["b",-.2,.63,.55]]
+    if method=="forest":
+        kind,cols,rows = "Forest",["Study","Effect","SE"],[["a",.3,.1],["b",.6,.25]]
+    if method=="enrich":
+        kind,cols = "Enrichment",["Term","Hits","Selected","SetSize","Background"]
+        rows = [["a",5,12,15,100],["b",0,12,11,100]]
     if method in ("pearson","spearman","cluster","pca"):
         kind,cols = "Matrix",["ID","A","B","C"]
         rows = [[str(i),i,i%4,i%3+i/4] for i in range(1,17)]

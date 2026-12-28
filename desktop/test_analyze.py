@@ -36,7 +36,8 @@ class Workflow(unittest.TestCase):
                              ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
                              ("Grouped",["describe","factorial","two_post"]),
                              ("Matrix",["describe","pearson","spearman","cluster","pca"]),
-                             ("ThreeWay",["three"]),
+                             ("ThreeWay",["three"]),("Volcano",["volcano"]),
+                             ("Forest",["forest"]),("Enrichment",["enrich"]),
                              ("XY",["fit","dose"])]:
             dest = self.folder/kind
             dest.mkdir()

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTableWidget,QTableWidgetItem,QApplication,
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
-from methods import MATRIX_METHODS
+from methods import MATRIX_METHODS,TABULAR
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -140,6 +140,9 @@ class Analyze(QDialog):
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
         self.confirm.setText("确认各行采用相同量纲和区间定义" if key=="intervals" else
+                             "确认包含全部检验项，输入为未校正 p 值" if key=="volcano" else
+                             "确认研究相互独立，效应方向和 SE 尺度一致" if key=="forest" else
+                             "确认背景一致，已包含全部待检验的集合" if key=="enrich" else
                              "确认首列为唯一 ID，每行一个独立样本，变量无缺测" if key in MATRIX_METHODS else
                              "确认每行一个独立实验单位，空格代表缺测，已评估缺测机制" if key=="mixed" else
                              "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
@@ -343,7 +346,7 @@ class Report(QWidget):
                 self.add_table("Regression",[["Metric","Estimate"]]+[[k,v] for k,v in record.items()])
         comparison_title = ("Post hoc" if plan["method"] in GROUP_EFFECTS else
                             "Paired differences" if plan["method"] in PAIR_EFFECTS else "Comparisons")
-        if plan["method"] in MATRIX_METHODS:
+        if plan["method"] in TABULAR:
             from matrix_tables import tables
             for name,rows in tables(audit["template_result"]).items():
                 self.add_table(name,rows)
@@ -395,12 +398,13 @@ class Report(QWidget):
                     if rendered:
                         archive.write(Path(rendered.name)/"appearance.json","appearance.json")
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
-                    if audit["desktop_plan"]["method"] in MATRIX_METHODS:
+                    if audit["desktop_plan"]["method"] in TABULAR:
+                        directory = "matrix" if audit["desktop_plan"]["method"] in MATRIX_METHODS else "evidence"
                         import io
                         from matrix_tables import tables
                         for name,rows in tables(audit["template_result"]).items():
                             buffer = io.StringIO()
                             csv.writer(buffer).writerows(rows)
-                            archive.writestr("matrix/"+name+".csv",buffer.getvalue().encode("utf-8-sig"))
+                            archive.writestr(directory+"/"+name+".csv",buffer.getvalue().encode("utf-8-sig"))
             except OSError as exc:
                 QMessageBox.warning(self,"请另选新文件名",str(exc))

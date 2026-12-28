@@ -82,7 +82,9 @@ def inspect_render(fig,folder,style,audit):
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
     result = audit.get("template_result",{})
     method = audit["desktop_plan"]["method"]
-    if method in ("pearson","spearman"):
+    if method=="volcano" and result["summary"]["missing_SE"]:
+        hints.append(f'{result["summary"]["missing_SE"]} 项缺少标准误，未绘制相应区间')
+    elif method in ("pearson","spearman"):
         if any(pair.get("lower95") is None for pair in result["pairs"]):
             hints.append("部分变量对无有效区间，请检查并列秩和样本量")
         if len(result["variables"])>7 or style["view"]=="coefficients":
@@ -118,7 +120,7 @@ def inspect_render(fig,folder,style,audit):
             hints.extend(color_risks(colors))
         except ValueError:
             hints.append("分组配色需人工复核")
-    elif method not in ("pearson","spearman","cluster","pca"):
+    elif method not in ("pearson","spearman","cluster","pca","volcano","forest","enrich"):
         hints.append("未取得分组配色，请人工检查色觉与灰阶可辨性")
     (folder/"proof.json").write_text(json.dumps(hints),"utf8")
 

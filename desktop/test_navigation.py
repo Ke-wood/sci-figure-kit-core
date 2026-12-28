@@ -36,6 +36,10 @@ class Navigation(unittest.TestCase):
         w.objects.setCurrentItem(w.nodes[graph])
         self.assertTrue(tabs.isTabVisible(tabs.indexOf(doc.pages[graph])))
         self.assertEqual(doc.current,graph)
+        tabs.cycle(1)
+        self.assertEqual(doc.current,analysis)
+        tabs.cycle(-1)
+        self.assertEqual(doc.current,graph)
         self.assertEqual(doc.data(),before)
         self.assertFalse(doc.dirty)
 
@@ -62,7 +66,10 @@ class Navigation(unittest.TestCase):
     def test_search_and_sidebar_state(self):
         w = self.w
         doc = w.active
+        w.objects.search.setText("unmatched-test")
+        self.assertTrue(w.objects.empty.isVisible())
         w.objects.search.setText("Graph 1")
+        self.assertFalse(w.objects.empty.isVisible())
         self.assertTrue(w.nav[0].isHidden())
         self.assertFalse(w.nav[1].isHidden())
         w.workspace.setCurrentItem(w.workspace.topLevelItem(1).child(0))

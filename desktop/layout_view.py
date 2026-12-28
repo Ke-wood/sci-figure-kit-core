@@ -8,6 +8,7 @@ from layout_model import add_panel,grid_panels
 from layout_job import LayoutJob
 from layout_geometry import snap
 from layout_tools import PageSettings
+from canvas_navigation import Viewport
 
 MIME = "application/x-figure-studio-graph"
 LEFT = Qt.MouseButton.LeftButton
@@ -63,6 +64,7 @@ class LayoutPage(QWidget):
         self.undo_stack,self.redo_stack = [],[]
         self.images = {}
         self.job = LayoutJob(self)
+        self.viewport_state = Viewport(self,layout=True)
         self.guides = (None,None)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -82,9 +84,8 @@ class LayoutPage(QWidget):
         self.update()
 
     def frame(self):
-        w,h = self.item["width"],self.item["height"]
-        scale = min((self.width()-36)/w,(self.height()-36)/h)
-        return QRectF((self.width()-w*scale)/2,(self.height()-h*scale)/2,w*scale,h*scale),scale
+        frame = self.viewport_state.frame()
+        return frame,frame.width()/self.item["width"]
 
     def rect_for(self,p):
         f,s = self.frame()

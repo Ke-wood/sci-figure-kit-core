@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget,QToolButton,QVBoxLayout,QFormLayout,
 class Section(QWidget):
     def __init__(self,title,form=False):
         super().__init__()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Maximum)
         box = QVBoxLayout(self)
         box.setContentsMargins(0,0,0,0)
         box.setSpacing(2)

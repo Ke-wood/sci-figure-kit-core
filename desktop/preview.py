@@ -77,6 +77,10 @@ class Preview(Canvas):
             p.drawText(self.rect(), center | Qt.TextFlag.TextWordWrap, self.problem)
             return
         self.hits = []
+        p.save()
+        f = self.frame()
+        p.translate(f.topLeft())
+        p.scale(f.width()/self.width(),f.height()/self.height())
         prefs = self.appearance or defaults({})
         font = p.font()
         font.setPointSizeF(max(5,font.pointSizeF()*prefs["font"]/100))
@@ -163,4 +167,5 @@ class Preview(Canvas):
             caption = f"{label}\nn = {len(vals)}"
             w = min(step,p.fontMetrics().horizontalAdvance(max(caption.splitlines(),key=len))+10)
             text_at("group:"+name,caption,QRectF(x-w/2,top+height+9,w,48))
+        p.restore()
         self.overlay(p)

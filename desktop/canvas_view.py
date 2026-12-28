@@ -3,6 +3,7 @@ from PySide6.QtCore import QPointF,QRectF,Qt
 from PySide6.QtGui import QColor,QPen,QPolygonF
 from PySide6.QtWidgets import QWidget,QApplication
 from canvas_spec import symbol_style
+from canvas_navigation import Viewport
 
 MOVABLE = ("text","title","sig")
 
@@ -12,6 +13,7 @@ class Canvas(QWidget):
         super().__init__()
         self.panel = None
         self.clear_map()
+        self.viewport_state = Viewport(self)
         self.setMouseTracking(True)
         self.setToolTip("双击元素调整属性 · 拖动文字或显著性标注 · Esc 取消")
 
@@ -29,10 +31,7 @@ class Canvas(QWidget):
         super().enterEvent(event)
 
     def frame(self):
-        if self.external is not None and not self.external.isNull():
-            s = self.external.size().scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio)
-            return QRectF((self.width()-s.width())//2,(self.height()-s.height())//2,s.width(),s.height())
-        return QRectF(self.rect())
+        return self.viewport_state.frame()
 
     def box(self,hit):
         f = self.frame()

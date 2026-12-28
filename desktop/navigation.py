@@ -27,6 +27,7 @@ class ObjectTabs(QTabWidget):
         menu.aboutToShow.connect(lambda:self.populate(menu))
         self.list_button = QToolButton()
         self.list_button.setText("标签")
+        self.list_button.setStyleSheet("QToolButton::menu-indicator {width:0;}")
         self.list_button.setToolTip("所有项目对象 · 点击重新打开")
         self.list_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.list_button.setMenu(menu)
@@ -43,6 +44,13 @@ class ObjectTabs(QTabWidget):
 
     def setCurrentWidget(self,page):
         self.setCurrentIndex(self.indexOf(page))
+
+    def cycle(self,step):
+        for n in range(1,self.count()):
+            index = (self.currentIndex()+step*n)%self.count()
+            if self.isTabVisible(index):
+                self.setCurrentIndex(index)
+                break
 
     def dismiss(self,index):
         if index<0 or not self.isTabVisible(index):
@@ -125,6 +133,10 @@ class Browser(QTreeWidget):
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.first_match)
         layout.addWidget(self.search)
+        self.empty = QLabel("未找到匹配项")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.hide()
+        layout.addWidget(self.empty)
         self.setHeaderHidden(True)
         self.setIndentation(13)
         self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
@@ -148,7 +160,7 @@ class Browser(QTreeWidget):
             count = 0
             for j in range(group.childCount()):
                 node = group.child(j)
-                key = (node.text(0)+" "+node.toolTip(0)).casefold()
+                key = (node.text(0)+" "+node.toolTip(0)+" "+group.text(0)).casefold()
                 match = all(word in key for word in words)
                 node.setHidden(not match)
                 count += int(match)
@@ -157,6 +169,7 @@ class Browser(QTreeWidget):
                 group.setExpanded(True)
             elif not words and self.before_search and i<len(self.before_search):
                 group.setExpanded(self.before_search[i])
+        self.empty.setVisible(bool(words) and all(g.isHidden() for g in self.groups()))
         if not words:
             self.before_search = None
 

@@ -6,7 +6,7 @@ from style_transfer import StyleBar
 from inspector import Section
 from PySide6.QtGui import QShortcut
 from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout,QSizePolicy
 from pathlib import Path
 import shutil
 import tempfile
@@ -23,6 +23,7 @@ class GraphPanel(QWidget):
     def __init__(self,doc):
         super().__init__()
         self.doc = doc
+        self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Maximum)
         self.loading = True
         form = QFormLayout(self)
         form.setContentsMargins(0,0,0,0)

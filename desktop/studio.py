@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from pages import Pages
 from navigation import Browser,rebuild
+from canvas_navigation import ZoomStrip
 from PySide6.QtGui import QShortcut
 from linked import linked_sample, upgrade
 from grid import NewSheet
@@ -29,7 +30,9 @@ from ui_plugins import discover, Preferences, LABELS
 STYLE = """
 QWidget {color:#263849;font: 10pt "Microsoft YaHei UI";}
 QMainWindow,QToolBar,QTreeWidget,QStatusBar {background:#f4f6f8;border:0;}
-QToolBar {padding:7px;spacing:6px;border-bottom:1px solid #dbe1e7;}
+QToolBar {padding:6px;spacing:4px;border-bottom:1px solid #dbe1e7;}
+QToolBar QToolButton,QToolBar QPushButton {padding:5px 6px;}
+QToolBar::separator {width:1px;background:#d9e1e6;margin:5px 3px;}
 QToolButton,QPushButton,QComboBox {border:1px solid #dbe1e7;border-radius:5px;
     background:white;padding:5px 8px;}
 QToolButton:checked,QPushButton:hover,QToolButton:hover {background:#deefeb;color:#125e54;}
@@ -191,6 +194,9 @@ class Studio(QMainWindow):
         from layout_view import GraphDrag
         self.drag_graph = GraphDrag(self)
         self.nav = []
+        self.zoom_strip = ZoomStrip()
+        self.statusBar().addPermanentWidget(self.zoom_strip)
+        bar.addSeparator()
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
@@ -226,6 +232,7 @@ class Studio(QMainWindow):
         for i in range(4):
             self.split.setStretchFactor(i, int(i == 2))
             self.split.setCollapsible(i, False)
+        bar.addSeparator()
         self.visibility = []
         for index, title in [(0,"工作区"), (1,"项目"), (3,"右侧栏")]:
             action = bar.addAction(title)
@@ -261,6 +268,11 @@ class Studio(QMainWindow):
             self.set_mods(inventory(MODS, vendor_file()))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             self.set_mods([])
+        help_button = QPushButton("快捷键")
+        help_button.setStyleSheet("padding:2px 6px")
+        help_button.clicked.connect(self.key_help)
+        self.statusBar().addPermanentWidget(help_button)
+        QShortcut("F1",self).activated.connect(self.key_help)
         self.sync_button = QPushButton()
         self.sync_button.clicked.connect(self.resolve_disk)
         self.statusBar().addPermanentWidget(self.sync_button)
@@ -293,6 +305,22 @@ class Studio(QMainWindow):
             doc.references.clear()
             doc.references.addItems(["引用科研 Mod…", *names])
 
+    def key_help(self):
+        QMessageBox.information(self,"工作台快捷键",
+            "项目与标签\n"
+            "Ctrl+P   查找项目对象     Ctrl+Shift+P   查找项目\n"
+            "Ctrl+Alt+1 / 2 / 3   切换工作区、项目、右侧栏\n"
+            "Ctrl+PgUp / PgDn   上一张或下一张已打开的标签\n"
+            "Ctrl+W   收起标签     Ctrl+Shift+T   重新打开\n"
+            "F2   在项目树重命名对象\n\n"
+            "图形与 Layout · 先点击画布\n"
+            "滚轮或 Ctrl 加减号   缩放     Ctrl+0   适应窗口\n"
+            "中键或空格 + 左键拖动   平移     Esc   取消拖动\n"
+            "Ctrl+Z / Ctrl+Y   撤销与重做\n"
+            "Ctrl+Shift+C / V   复制与粘贴单图样式\n"
+            "Layout · Ctrl 多选，Ctrl+A 全选，Alt 拖动暂停吸附\n"
+            "Delete   从 Layout 移除选中分图，保留源图")
+
     def install_navigation(self):
         self.rail_sizes = self.options.value("rails/widths",[168,202,280])
         try:
@@ -307,6 +335,8 @@ class Studio(QMainWindow):
         self.split.splitterMoved.connect(self.remember_widths)
         for key,fn in (("Ctrl+P",lambda:self.focus_search(1)),
                        ("Ctrl+Shift+P",lambda:self.focus_search(0)),
+                       ("Ctrl+PgUp",lambda:self.active.tabs.cycle(-1)),
+                       ("Ctrl+PgDown",lambda:self.active.tabs.cycle(1)),
                        ("Ctrl+W",lambda:self.active.tabs.dismiss(self.active.tabs.currentIndex())),
                        ("Ctrl+Shift+T",lambda:self.active.tabs.reopen())):
             QShortcut(key,self).activated.connect(fn)
@@ -431,6 +461,7 @@ class Studio(QMainWindow):
 
     def select_nav(self, index):
         widget = self.active.tabs.widget(index)
+        self.zoom_strip.show_page(widget)
         if widget and widget.object_uid in self.nodes:
             self.objects.setCurrentItem(self.nodes[widget.object_uid])
 
@@ -464,6 +495,7 @@ class Studio(QMainWindow):
 
     def open_path(self, folder):
         folder = Path(folder).resolve()
+        self.workspace.search.clear()
         if folder in self.projects:
             self.workspace.setCurrentItem(self.projects[folder].node)
             return

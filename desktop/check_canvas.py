@@ -48,7 +48,12 @@ def run(w,data,capture):
     assert panel.title.hasSelectedText()
     gesture(plot,"title","title",QPoint(30,14),True)
     assert not fine.data.get("moves")
+    low = next(h for h in plot.hits if h[:2]==["point","Low"])
+    original_files = {ext:Path(plot.rendered.name,"out."+ext).read_bytes() for ext in ("pdf","svg","png")}
+    plot.viewport_state.scale(1.6,plot.box(low).center())
     gesture(plot,"point","Low")
+    assert all(Path(plot.rendered.name,"out."+ext).read_bytes()==raw for ext,raw in original_files.items())
+    plot.viewport_state.fit()
     symbols = fine.symbols
     assert fine.section.currentData()==4 and symbols.scope.currentData()=="Low"
     symbols.shape.setCurrentIndex(symbols.shape.findData("diamond"))

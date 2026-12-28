@@ -1,4 +1,4 @@
-# Figure Studio · P2.4 实时工作台
+# Figure Studio · P2.5 科研工作台
 
 从 Core 仓库根目录在独立环境体验。已在 Windows、Python 3.14.5 下验证。原有 FigureStudio.cmd 继续启动 P1。
 
@@ -8,6 +8,14 @@ python -m venv .venv
 .venv\Scripts\python.exe -m unittest discover -s desktop
 .venv\Scripts\python.exe desktop/studio.py
 ```
+
+## 导航、属性与画布
+
+- 工作区用 Ctrl+Shift+P 查找项目。项目栏用 Ctrl+P 搜索当前项目中的对象、分类和来源路径。Enter 打开首个匹配项，Esc 清空搜索。Ctrl+Alt+1、2、3 分别切换工作区、项目树和右侧栏。正常关闭后保留侧栏宽度及显示状态。
+- 项目树保留所有对象。打开超过五个对象的项目时先显示当前标签，点击对象名即可打开其他标签。标签可拖动排序、双击重命名或右键关闭其他标签。Ctrl+W 或中键收起视图，至少保留一个标签。Ctrl+Shift+T 重新打开，Ctrl+PgUp / PgDown 在已打开的标签间切换。标签排序、关闭记录及视图比例只在本次会话中生效。
+- 右侧属性按当前对象显示分区。点击分区标题展开或折叠。双击画布元素自动显示相应编辑区域。切换到 AI 助手或插件不会修改图形。
+- 在单图或 Layout 上滚轮缩放，倍率相对适应窗口为 25%–800%。中键或按空格拖动可平移，Esc 取消，Ctrl+0 恢复适应窗口。支持右键菜单和底部缩放工具。视图操作不改变出版尺寸、统计或导出。F1 打开快捷键说明。
+- 键盘焦点在单图时 Ctrl+Shift+C / V 复制、粘贴样式，在数据表时 Ctrl+Shift+V 仍为粘贴预览。在 Layout 上 Ctrl+A 全选，右键调用对齐与分布。
 
 ## 实时项目与 AI 助手
 

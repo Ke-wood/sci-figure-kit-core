@@ -2,6 +2,7 @@
 from PySide6.QtWidgets import (QWidget,QComboBox,QCheckBox,QDoubleSpinBox,QSpinBox,
                                QFormLayout,QStackedWidget)
 from layout_geometry import align,ALIGN_MODES
+from inspector import EditorStack
 from layout_model import grid_panels
 from publication_spec import ALLOWED_DPI,ALLOWED_FAMILIES
 
@@ -10,7 +11,7 @@ class PageSettings:
     def sections(self,form):
         selector = QComboBox()
         selector.addItems(["排列与对齐","整页尺寸","统一样式","分图位置"])
-        stack = QStackedWidget()
+        stack = EditorStack()
         selector.currentIndexChanged.connect(stack.setCurrentIndex)
         form.addRow("Layout",selector)
         form.addRow(stack)

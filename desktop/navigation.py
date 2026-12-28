@@ -26,7 +26,7 @@ class ObjectTabs(QTabWidget):
         menu = QMenu(self)
         menu.aboutToShow.connect(lambda:self.populate(menu))
         self.list_button = QToolButton()
-        self.list_button.setText("▾")
+        self.list_button.setText("标签")
         self.list_button.setToolTip("所有项目对象 · 点击重新打开")
         self.list_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.list_button.setMenu(menu)

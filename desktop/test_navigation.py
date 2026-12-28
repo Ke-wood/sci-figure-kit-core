@@ -39,6 +39,26 @@ class Navigation(unittest.TestCase):
         self.assertEqual(doc.data(),before)
         self.assertFalse(doc.dirty)
 
+    def test_context_sections(self):
+        doc = self.w.active
+        graph = doc.graph_panel
+        graph.base.expand(False)
+        graph.details.expand(False)
+        self.w.visibility[-1].setChecked(False)
+        graph.inspect(("point","Low",[],""))
+        self.assertTrue(graph.details.body.isVisible())
+        self.assertEqual(graph.fine.symbols.scope.currentData(),"Low")
+        self.assertFalse(graph.base.body.isVisible())
+        graph.inspect(("title","title",[],""))
+        self.assertTrue(graph.base.body.isVisible())
+        doc.tabs.setCurrentIndex(0)
+        self.assertFalse(graph.isVisible())
+        self.assertTrue(doc.sections["table"].isVisible())
+        self.assertTrue(doc.sections["links"].body.isVisible())
+        doc.tabs.setCurrentIndex(2)
+        self.assertFalse(doc.sections["table"].isVisible())
+        self.assertTrue(doc.sections["stats"].body.isVisible())
+
     def test_search_and_sidebar_state(self):
         w = self.w
         doc = w.active

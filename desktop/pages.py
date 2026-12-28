@@ -15,6 +15,7 @@ from followup import Followup
 from graph_panel import GraphPanel
 from layout_view import LayoutPage,LayoutTools
 from navigation import ObjectTabs
+from inspector import organize,show_sections
 
 TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted","layout":"Layout"}
 
@@ -149,6 +150,7 @@ class Pages(QWidget):
         layout.addWidget(self.points)
         self.layout_tools = LayoutTools(self)
         layout.addWidget(self.layout_tools)
+        organize(self,layout)
         layout.addStretch()
 
     def data(self):
@@ -296,6 +298,7 @@ class Pages(QWidget):
             self.path_label.setText(book.items[uid]["name"])
             self.context.setText("@ "+book.items[uid]["name"]+" · Layout")
             self.layout_tools.bind(self.pages[uid])
+            show_sections(self,"layout")
             self.pages[uid].update()
             return
         self.table = self.pages[chain[0]]
@@ -363,6 +366,7 @@ class Pages(QWidget):
             with QSignalBlocker(self.chart), QSignalBlocker(self.points):
                 self.points.setChecked(book.items[uid]["points"])
                 self.chart.setCurrentIndex(STYLES.index(book.items[uid]["style"]))
+        show_sections(self,book.items[uid]["kind"],advanced)
         self.plugin_summary(book.items[chain[0]]["rows"])
 
     def follow(self, index):
@@ -447,6 +451,7 @@ class Pages(QWidget):
         if self.book.items[self.current]["kind"]=="graph":
             self.graph_panel.warm()
             self.side.setCurrentIndex(0)
+            self.graph_panel.base.expand()
             self.graph_panel.title.setFocus()
             return
         uid = self.linked_graph(chain[1])

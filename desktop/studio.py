@@ -47,6 +47,13 @@ QTabBar::tab:selected {background:white;color:#10675c;border-top:2px solid #1884
 QHeaderView::section {background:#f3f6f9;padding:7px;border:0;}
 QLabel#heading {font-weight:bold;color:#126c62;padding:8px 2px;}
 QMenu {background:white;}
+QScrollArea#inspector {border:0;background:white;}
+QWidget#properties {background:white;}
+QWidget#properties QPushButton,QWidget#properties QComboBox {padding:4px 5px;}
+QToolButton#section {border:0;border-radius:4px;background:#eff3f6;color:#294456;font-weight:bold;text-align:left;padding:5px;}
+QToolButton#section:checked {background:#e5f1ee;color:#13655d;}
+QToolButton#section:hover {background:#d4ebe6;}
+QScrollBar:vertical {width:10px;}
 QMenu::item:selected {background:#deefeb;}
 """
 
@@ -85,9 +92,13 @@ class Project(Pages):
                 for i,value in enumerate([10,12,11,13,14,17,15,18,21,19,23,20])]
         self.side = QTabWidget()
         self.side.tabBar().setExpanding(False)
-        props = panel("对象与来源")
+        props = panel("")
+        props.setObjectName("properties")
+        self.inspector_title = props.layout().itemAt(0).widget()
+        self.inspector_title.setWordWrap(True)
         self.setup_pages(props.layout())
         scroll = QScrollArea()
+        scroll.setObjectName("inspector")
         scroll.setWidgetResizable(True)
         scroll.setWidget(props)
         self.side.addTab(scroll, "属性")

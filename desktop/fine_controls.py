@@ -11,6 +11,7 @@ from graph_style import dimensions,LIMITS
 from methods import GROUP_EFFECTS,PAIR_EFFECTS
 from canvas_controls import Symbols,Positions
 from publication_controls import Publication
+from inspector import EditorStack
 
 
 class FineControls(QWidget):
@@ -21,7 +22,7 @@ class FineControls(QWidget):
         form = QFormLayout(self)
         form.setContentsMargins(0,0,0,0)
         self.section = QComboBox()
-        self.stack = QStackedWidget()
+        self.stack = EditorStack()
         self.section.currentIndexChanged.connect(lambda *_: self.stack.setCurrentIndex(self.section.currentData() or 0))
         form.addRow("精细编辑",self.section)
         form.addRow(self.stack)

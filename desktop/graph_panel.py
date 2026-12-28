@@ -3,6 +3,7 @@ import json
 from copy import deepcopy
 from fine_controls import FineControls
 from style_transfer import StyleBar
+from inspector import Section
 from PySide6.QtGui import QShortcut
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QHBoxLayout
@@ -41,6 +42,10 @@ class GraphPanel(QWidget):
         form.addRow(history)
         self.styles = StyleBar(self)
         form.addRow(self.styles)
+        outer = form
+        self.base = Section("基本外观",form=True)
+        outer.addRow(self.base)
+        form = self.base.content
         self.title = QLineEdit()
         self.title.setMaxLength(64)
         self.title.setPlaceholderText("可选标题")
@@ -63,12 +68,14 @@ class GraphPanel(QWidget):
         self.grid = QCheckBox("显示参考网格")
         form.addRow(self.grid)
         self.fine = FineControls(self)
-        form.addRow(self.fine)
+        self.details = Section("元素与出版")
+        self.details.content.addWidget(self.fine)
+        outer.addRow(self.details)
         for widget in self.findChildren(QWidget):
             widget.installEventFilter(self)
         reset = QPushButton("恢复此图原始外观")
         reset.installEventFilter(self)
-        form.addRow(reset)
+        outer.addRow(reset)
         self.title.textChanged.connect(self.changed)
         self.theme.currentIndexChanged.connect(self.changed)
         self.view.currentIndexChanged.connect(self.changed)
@@ -97,12 +104,12 @@ class GraphPanel(QWidget):
         self.view.clear()
         for key,name in views(method).items():
             self.view.addItem(name,key)
-        self.layout().setRowVisible(self.view, bool(self.view.count()))
+        self.base.content.setRowVisible(self.view, bool(self.view.count()))
         self.view.setCurrentIndex(self.view.findData(style["view"]))
         self.theme.setCurrentIndex(self.theme.findData(style["theme"]))
         for k,spin in self.sizes.items():
             spin.setValue(style[k])
-        self.layout().setRowVisible(self.sizes["marker"],method!="factorial")
+        self.base.content.setRowVisible(self.sizes["marker"],method!="factorial")
         self.grid.setChecked(style["grid"])
         plot = self.doc.plot
         if not hasattr(plot,"has_shortcuts"):
@@ -130,6 +137,7 @@ class GraphPanel(QWidget):
         doc.export_graph.setEnabled(ready)
         publication = obj.get("appearance",{}).get("fine",{}).get("publication",{})
         doc.save_figure.setVisible(bool(plan or publication))
+        doc.sections["export"].setVisible(bool(plan or publication))
         doc.save_figure.setEnabled(ready if plan else page.rendered is not None)
         for name in ("font","stroke"):
             locked = name+"_pt" in publication
@@ -206,9 +214,11 @@ class GraphPanel(QWidget):
         fine = self.fine
         target = {"axis":0,"group":1,"error":2,"sig":3,"point":4,"text":5}.get(kind)
         if kind=="title":
+            self.base.expand()
             widget = self.title
             widget.selectAll()
         else:
+            self.details.expand()
             index = fine.section.findData(target)
             if index<0:
                 index = fine.section.findData(5)

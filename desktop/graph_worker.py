@@ -39,7 +39,7 @@ def figure(folder,style):
         raise ValueError("统计结果与参数不一致")
     method = plan["method"]
     if method in TABULAR:
-        name = "matrix_plot.py" if method in MATRIX_METHODS else "evidence_plot.py"
+        name = "matrix_plot.py" if method in MATRIX_METHODS+("expr_qc",) else "evidence_plot.py"
         options = {}
         if "sample_groups" in audit["template_result"]:
             options["colors"] = style.get("fine",{}).get("colors")
@@ -146,7 +146,7 @@ def fit_cluster_labels(fig):
     step = max(1,math.ceil(len(rows)/32),math.ceil(len(rows)*(height+1)/max(1,ax.bbox.height)))
     if step>1:
         ax.set_yticks(range(0,len(rows),step),rows[::step])
-        fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in Row order")
+        fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in Ordered Z")
 
 
 def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):
@@ -180,7 +180,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             typography(fig,publication)
             method = audit["desktop_plan"]["method"]
             fig.set_dpi(144)
-            if method=="cluster":
+            if hasattr(fig,"matrix_rows"):
                 fit_cluster_labels(fig)
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if preview or panel_mm:

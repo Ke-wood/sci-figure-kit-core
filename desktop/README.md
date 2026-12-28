@@ -114,6 +114,15 @@ python -m venv .venv
 
 需同步 sci-figure Mod。通过配置的 Rscript 运行，优先加载 SCI_FIG_DE_LIB 或开发目录 runtime/p25-de，再用配置的 R 库。换机用 BiocManager 安装 DESeq2、edgeR、limma，测试版本及统计假设见 sci-figure/docs.md。可用 Qt 解释器执行 `check_expression.py 新目录` 生成三引擎合成数据示例。
 
+## 差异热图、MA plot 与样本质量
+
+选中已有差异分析或火山图，在「分析设置」点击「＋ 差异热图 / Sample QC」。选择方向和 Top N（2–150），可为每个样本标记批次（最多 8 类，仅展示）。聚类重排时分组和批次同步重排。热图按 q < 0.05、|log2FC| ≥ 1 及方向选取非常量特征，使用行 z 分数、欧氏距离和平均连接。没有符合条件的特征时可切换至样本视图。
+
+- 从该结果新建独立图形，可切换 Sample correlation、Expression distribution 或 Sample PCA。样本间 Pearson 相关和按特征中心化的 PCA 使用全部非常量已检验特征。分布为已检验特征的中位数、四分位数和最小至最大值，均无需重新拟合差异模型。
+- MA plot 在原差异图的图型菜单中。若需保留火山图，先新建同一结果的独立图形。切换到或离开 MA 时清除不适用的手动轴范围，可使用图形撤销恢复。
+- 结果包 quality 目录包含 Report.txt、样本概览、相关矩阵、聚类列顺序及有入选项时的表达值、重排 z 分数。直接 limma 采用原 log2 值，DESeq2 使用 size factor，limma-voom 和 edgeR 使用过滤后文库大小和 TMM 因子。详见 sci-figure/docs.md。上游重跑会使质控结果失效。
+- 用 Qt 解释器执行 `check_expression_qc.py 差异示例项目目录 新目录` 可验证四种质控图与旧快照兼容性。
+
 ## 从差异结果做 GO、KEGG 与 Preranked GSEA
 
 从 DESeq2、edgeR 或 limma 的结果页或火山图展开「分析设置」，点击「＋ GO / KEGG / GSEA」。启用 enrichment-gseapy 和 sci-figure 两个 Mod。选择本地 UTF-8 GMT。每行依次为集合名、描述、各成员 ID，用 Tab 分隔。GO、KEGG、Custom 是库标签，不自动下载或转换注释。选择与物种、ID 类型一致的文件，核对匹配数。GMT 文本将随项目及导出包保存，分享前请核实使用权限。

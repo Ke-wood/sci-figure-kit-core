@@ -13,7 +13,7 @@ from pathways import PATHWAYS,parse_gmt
 from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE, EXPRESSION
 
 CORE = Path(__file__).resolve().parents[1]
-SCRIPTS = {**dict.fromkeys(PATHWAYS,"pathway_stats.py"),"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
+SCRIPTS = {"expr_qc":"expression_qc_stats.py",**dict.fromkeys(PATHWAYS,"pathway_stats.py"),"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
            "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
            **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py"),
            **dict.fromkeys(EXPRESSION,"expression_stats.py")}
@@ -69,6 +69,8 @@ def execute_template(request):
         import matplotlib.pyplot as plt
         import numpy,scipy
         plot = script.with_name(script.name.replace("_stats.py","_plot.py"))
+        if method=="expr_qc":
+            plot = script.with_name("matrix_plot.py")
         if method in EXPRESSION:
             plot = script.with_name("evidence_plot.py")
         if method in PATHWAYS:
@@ -80,7 +82,13 @@ def execute_template(request):
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
                         scipy=scipy.__version__,matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
-        if method in PATHWAYS:
+        if method=="expr_qc":
+            info = plan["qc"]
+            stats = compute(data,request["samples"],request["engine"],info["top"],info["direction"])
+            if info["batch"]:
+                stats["batch"] = [info["batch"][s[0]] for s in request["samples"]]
+            stats["summary"].update(contrast=request["contrast"],upstream_sha256=request["upstream_sha256"])
+        elif method in PATHWAYS:
             info = plan["pathway"]
             stats = compute(method,data,parse_gmt(info["gmt"]),info["direction"])
             stats["summary"].update(library=info["library"],engine=request["engine"],

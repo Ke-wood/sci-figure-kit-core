@@ -1,5 +1,8 @@
 """Report and archive tables from a frozen matrix analysis."""
 def tables(r):
+    if r["method"]=="expr_qc":
+        from expression_qc import qc_tables
+        return qc_tables(r)
     if r["method"] in ("ora","gsea"):
         keys = list(r["items"][0])
         out = {"Terms":[keys]+[[v[k] for k in keys] for v in r["items"]],

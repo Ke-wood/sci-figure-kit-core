@@ -95,7 +95,7 @@ class FineControls(QWidget):
         self.data = deepcopy(style.get("fine",{}))
         method = plan.get("method")
         self.method = method
-        axes = dimensions(method)
+        axes = {"x":"X · Mean expression","y":"Y · log₂FC"} if style["view"]=="ma" else dimensions(method)
         self.setVisible(True)
         old = self.axis.currentData()
         self.axis.clear()
@@ -106,6 +106,8 @@ class FineControls(QWidget):
         band = method in ("fit","dose")
         if not method:
             names = [row[0] for row in plot.groups]
+        elif method=="expr_qc" and report.snapshot:
+            names = list(dict.fromkeys(r[1] for r in report.tables["Samples"][1:]))
         elif (axes or method in ("pca","cluster")) and not band and report.snapshot and method not in ("deseq2","limma","limma_log","edger","ora","gsea","volcano","forest","enrich"):
             try:
                 req = json.loads((Path(report.tmp.name)/"request.json").read_text("utf8"))
@@ -130,7 +132,7 @@ class FineControls(QWidget):
         post = method in GROUP_EFFECTS
         for i,(name,show) in enumerate((("坐标轴",axes),("分组配色",names),
                 ("置信带" if band else "误差线",axes),("显著性标注",post or plan.get("annotation","none")!="none"),
-                ("数据点",method not in ("intervals","factorial","cluster","pearson","spearman") and
+                ("数据点",method not in ("expr_qc","intervals","factorial","cluster","pearson","spearman") and
                  (method!="pca" or style["view"] not in ("loadings","scree"))),("文字位置",True),("出版设置",True))):
             if show:
                 self.section.addItem(name,i)

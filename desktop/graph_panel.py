@@ -187,6 +187,8 @@ class GraphPanel(QWidget):
                      grid=self.grid.isChecked(),**{k:v.value() for k,v in self.sizes.items()})
         if self.fine.data:
             style["fine"] = deepcopy(self.fine.data)
+            if self.sender() is self.view and ("ma" in (style["view"],obj.get("appearance",{}).get("view"))):
+                style["fine"].pop("axes",None)
         if self.sender() is self.title:
             merge = "title"
         for key,spin in self.sizes.items():

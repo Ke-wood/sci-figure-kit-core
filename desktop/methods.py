@@ -31,6 +31,7 @@ METHODS = {
     "limma": ("limma-voom", ("Counts",), "原始 counts，filterByExpr、TMM、voom 和经验贝叶斯。moderated t 95% CI。"),
     "edger": ("edgeR · QL F-test", ("Counts",), "原始 counts，filterByExpr、TMM 和负二项准似然 F 检验。未提供直接 SE。"),
     "limma_log": ("limma · eBayes", ("LogExpression",), "输入已标准化的 log2 表达量。线性模型与经验贝叶斯，moderated t 95% CI。"),
+    "expr_qc": ("Differential heatmap · Sample QC", ("Counts","LogExpression"), "差异表达热图、样本相关性、分布和 PCA。"),
     "ora": ("Over-representation · GMT", ("Counts","LogExpression"), "以已检验特征为背景，超几何检验与 BH 校正。"),
     "gsea": ("Preranked GSEA", ("Counts","LogExpression"), "带符号的统计量排序，1000 次基因集置换。"),
     "volcano": ("Volcano plot · BH", ("Volcano",), "原始 p 在整张表重算 BH。q < 0.05 且 |log₂FC| ≥ 1。SE 可用时显示 95% CI。"),
@@ -40,7 +41,8 @@ METHODS = {
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 EXPRESSION = ("deseq2","limma","edger","limma_log")
 EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
-TABULAR = MATRIX_METHODS + EVIDENCE + PATHWAYS
+DOWNSTREAM = PATHWAYS + ("expr_qc",)
+TABULAR = MATRIX_METHODS + EVIDENCE + DOWNSTREAM
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
@@ -53,7 +55,14 @@ COMPARE = ("welch","paired")
 ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
 
 
+def binding(plan):
+    return plan.get("qc") or plan.get("pathway",{})
+
+
 def validate_plan(plan):
+    if isinstance(plan,dict) and plan.get("method")=="expr_qc":
+        from expression_qc import validate_qc
+        return validate_qc(plan)
     fields = {"method","unit","annotation","interval"}
     if isinstance(plan,dict) and plan.get("method") in PATHWAYS:
         if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":
@@ -101,6 +110,9 @@ def prepare_input(table, plan, parent=None):
     method = plan["method"]
     if layout(table) not in METHODS[method][1]:
         raise ValueError("当前表格结构与分析方法不匹配，请更改来源")
+    if method=="expr_qc":
+        from expression_qc import qc_request
+        return qc_request(table,plan,parent)
     if method in PATHWAYS:
         from pathways import pathway_request
         return pathway_request(table,plan,parent)

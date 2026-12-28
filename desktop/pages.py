@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 from linked import Book, ERRORS, PARENT, STYLES
 from preview import Preview
 from analyze import Analyze, Report
-from methods import EXPRESSION,prepare_input, COMPARE, ADJUST
+from methods import binding,EXPRESSION,prepare_input, COMPARE, ADJUST
 from followup import Followup
 from graph_panel import GraphPanel
 from layout_view import LayoutPage,LayoutTools
@@ -127,6 +127,9 @@ class Pages(QWidget):
         self.save_figure = QPushButton("仅导出图形 · PDF / SVG / PNG")
         self.save_figure.clicked.connect(self.save_current_figure)
         layout.addWidget(self.save_figure)
+        self.qc_button = QPushButton("＋ 差异热图 / Sample QC")
+        self.qc_button.clicked.connect(lambda:self.pathway(qc=True))
+        layout.addWidget(self.qc_button)
         self.pathway_button = QPushButton("＋ GO / KEGG / GSEA")
         self.pathway_button.clicked.connect(lambda:self.pathway())
         layout.addWidget(self.pathway_button)
@@ -189,10 +192,10 @@ class Pages(QWidget):
                 self.tabs.isolate(self.tabs.currentIndex())
                 self.tabs.history.clear()
         self.redraw(self.book.items)
-        for obj in sorted(data.get("objects",[]),key=lambda o:"pathway" in o.get("plan",{})):
+        for obj in sorted(data.get("objects",[]),key=lambda o:bool(binding(o.get("plan",{})))):
             if "snapshot" in obj:
                 uid = obj["id"]
-                parent = self.pages.get(obj["plan"].get("pathway",{}).get("upstream"))
+                parent = self.pages.get(binding(obj["plan"]).get("upstream"))
                 self.pages[uid].reopen(obj["snapshot"],self.book.items[obj["source"]],obj["plan"],parent)
                 self.redraw(self.book.affected(uid))
         self.refresh()
@@ -254,8 +257,8 @@ class Pages(QWidget):
             obj = self.book.items[uid]
             page = self.pages[uid]
             chain = self.book.lineage(uid)
-            if len(chain)>1 and "pathway" in self.book.items[chain[1]].get("plan",{}):
-                upstream = self.book.items[chain[1]]["plan"]["pathway"]["upstream"]
+            if len(chain)>1 and binding(self.book.items[chain[1]].get("plan",{})):
+                upstream = binding(self.book.items[chain[1]]["plan"])["upstream"]
                 shown = [chain[0],upstream,*chain[1:]]
             else:
                 shown = chain
@@ -298,7 +301,7 @@ class Pages(QWidget):
             self.analysis = self.plot = self.results = None
             for widget in (self.sheet_hint,self.preview_button,self.selection_info,self.new_child,
                            self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
-                           self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
+                           self.qc_button,self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
                            self.style_label,self.chart,self.points):
                 widget.hide()
             self.chat.pending = None
@@ -341,8 +344,9 @@ class Pages(QWidget):
         self.plot = self.pages.get(graphs[0]) if len(graphs) == 1 else None
         advanced = self.analysis and "plan" in book.items[self.analysis]
         adjusted = book.items[uid]["kind"]=="adjustment"
-        self.pathway_button.setVisible(bool(advanced and book.items[self.analysis]["plan"]["method"] in EXPRESSION))
-        self.pathway_button.setEnabled(bool(advanced and self.results.snapshot))
+        for button in (self.pathway_button,self.qc_button):
+            button.setVisible(bool(advanced and book.items[self.analysis]["plan"]["method"] in EXPRESSION))
+            button.setEnabled(bool(advanced and self.results.snapshot))
         self.adjust_button.setVisible(bool(advanced and book.items[self.analysis]["plan"]["method"] in COMPARE))
         self.correct.setVisible(adjusted)
         if adjusted:
@@ -472,15 +476,18 @@ class Pages(QWidget):
         self.tabs.setCurrentWidget(self.pages[uid])
         self.structure.emit()
 
-    def pathway(self,uid=None):
+    def pathway(self,uid=None,qc=False):
+        from qc_dialog import QCDialog
         from pathway_dialog import PathwayDialog
         previous = self.book.items[uid]["plan"] if uid else None
-        source = previous["pathway"]["upstream"] if previous else self.analysis
+        source = binding(previous)["upstream"] if previous else self.analysis
+        if previous:
+            qc = "qc" in previous
         report = self.pages[source]
         if not report.snapshot:
             QMessageBox.warning(self.tabs,"需要差异结果","请先运行 "+self.book.items[source]["name"])
             return
-        dialog = PathwayDialog(self,source,previous)
+        dialog = (QCDialog if qc else PathwayDialog)(self,source,previous)
         try:
             if not dialog.exec():
                 return
@@ -490,7 +497,7 @@ class Pages(QWidget):
             if uid:
                 name = self.book.items[uid]["name"]
             else:
-                base = plan["pathway"]["library"]+" · "+plan["method"].upper()
+                base = "Expression QC" if qc else plan["pathway"]["library"]+" · "+plan["method"].upper()
                 used = {o["name"].casefold() for o in self.book.items.values()}
                 i = 1
                 while f"{base} {i}".casefold() in used:
@@ -505,12 +512,12 @@ class Pages(QWidget):
             self.structure.emit()
             self.pages[target].start(request,table)
         except (ValueError,KeyError) as exc:
-            QMessageBox.warning(self.tabs,"无法运行富集分析",str(exc))
+            QMessageBox.warning(self.tabs,"无法运行下游分析",str(exc))
         finally:
             dialog.deleteLater()
 
     def analyze(self,uid=None,preset=None,graph=False):
-        if uid and "pathway" in self.book.items[uid].get("plan",{}):
+        if uid and binding(self.book.items[uid].get("plan",{})):
             return self.pathway(uid)
         dialog = Analyze(self,uid)
         if preset:

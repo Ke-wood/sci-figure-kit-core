@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QVBoxLayout, QLabel
 from analyze import Report, label
 from followup import Followup
+from methods import binding
 from projects import load_snapshot, NAME
 
 
@@ -108,8 +109,8 @@ class Versions(QDialog):
         self.body.addWidget(report)
         report.path.setText(table["name"]+" → "+obj["name"])
         parent = None
-        if "pathway" in obj["plan"]:
-            upstream = self.items[obj["plan"]["pathway"]["upstream"]]
+        if binding(obj["plan"]):
+            upstream = self.items[binding(obj["plan"])["upstream"]]
             if "snapshot" in upstream:
                 parent = Report()
                 parent.reopen(upstream["snapshot"],table,upstream["plan"])

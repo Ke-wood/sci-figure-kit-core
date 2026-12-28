@@ -52,7 +52,7 @@ def organize(doc,layout):
         ("table","数据表与选区",(doc.sheet_hint,doc.selection_info,doc.preview_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
-                             doc.rerun,doc.pathway_button,doc.adjust_button,doc.correct)),
+                             doc.rerun,doc.qc_button,doc.pathway_button,doc.adjust_button,doc.correct)),
         ("basic","描述统计图",(doc.style_label,doc.chart,doc.points)),
         ("layout","组合画布",(doc.layout_tools,)),
         ("export","导出",(doc.save_figure,doc.export_graph)),

@@ -1,7 +1,7 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
-from methods import EXPRESSION,validate_plan, METHODS, ADJUST, COMPARE
+from methods import binding,EXPRESSION,validate_plan, METHODS, ADJUST, COMPARE
 from graph_style import validate_style
 from layout_model import new_layout,validate_layout
 import math
@@ -65,10 +65,10 @@ def validate_links(data):
             if obj["kind"]=="adjustment" and (obj["correction"] not in ADJUST or
                     by_id[source].get("plan",{}).get("method") not in COMPARE):
                 raise ValueError("下游校正依赖两两比较，请先更改其来源或移除引用")
-            if "pathway" in obj.get("plan",{}):
-                upstream = by_id.get(obj["plan"]["pathway"]["upstream"],{})
+            if binding(obj.get("plan",{})):
+                upstream = by_id.get(binding(obj["plan"])["upstream"],{})
                 if upstream.get("source")!=source or upstream.get("plan",{}).get("method") not in EXPRESSION:
-                    raise ValueError("富集分析依赖同表的差异结果，请先处理下游引用")
+                    raise ValueError("下游分析依赖同表的差异结果，请先处理下游引用")
             if "plan" in obj and by_id[source].get("layout","Long") not in METHODS[obj["plan"]["method"]][1]:
                 raise ValueError("此来源表结构不适用于当前分析")
 
@@ -165,12 +165,12 @@ class Book:
 
     def pathways_for(self,uid):
         return [k for k,obj in self.items.items()
-                if obj.get("plan",{}).get("pathway",{}).get("upstream")==uid]
+                if binding(obj.get("plan",{})).get("upstream")==uid]
 
     def affected(self, uid):
         yield uid
         for child in self.children(uid):
-            if self.items[uid]["kind"]=="table" and "pathway" in self.items[child].get("plan",{}):
+            if self.items[uid]["kind"]=="table" and binding(self.items[child].get("plan",{})):
                 continue
             yield from self.affected(child)
         for child in self.pathways_for(uid):
@@ -245,8 +245,8 @@ class Book:
                 item["name"] = name.strip()
             else:
                 item["source"] = new_ids.get(item["source"],item["source"])
-                if "pathway" in item.get("plan",{}):
-                    info = item["plan"]["pathway"]
+                if binding(item.get("plan",{})):
+                    info = binding(item["plan"])
                     info["upstream"] = new_ids[info["upstream"]]
                 base = item["name"][:65]
                 index = 1

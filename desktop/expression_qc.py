@@ -22,7 +22,7 @@ def qc_request(table,plan,parent):
         raise ValueError("请先运行差异分析")
     samples = parent.tables["Samples"][1:]
     names = [s[0] for s in samples]
-    if headers(table)[1:]!=[f"{group}:{name}" for name,group,factor in samples]:
+    if any(h not in (name,f"{group}:{name}") for h,(name,group,_) in zip(headers(table)[1:],samples,strict=True)):
         raise ValueError("样本顺序或组别与差异结果不一致")
     batch = plan["qc"]["batch"]
     if batch and set(batch)!=set(names):

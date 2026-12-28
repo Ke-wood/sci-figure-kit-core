@@ -196,7 +196,7 @@ class Pages(QWidget):
             if "snapshot" in obj:
                 uid = obj["id"]
                 parent = self.pages.get(binding(obj["plan"]).get("upstream"))
-                self.pages[uid].reopen(obj["snapshot"],self.book.items[obj["source"]],obj["plan"],parent)
+                self.pages[uid].reopen(obj["snapshot"],self.book.items[obj["source"]],obj["plan"],parent,self.book.items)
                 self.redraw(self.book.affected(uid))
         self.refresh()
         self.structure.emit()
@@ -328,6 +328,11 @@ class Pages(QWidget):
         self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))
         self.related.clear()
         self.related.addItem("跳转关联对象…",None)
+        if len(chain)>1:
+            info = book.items[chain[1]].get("plan",{}).get("design")
+            if info:
+                sheet = info["sheet"]
+                self.related.addItem("↑ SampleInfo · "+book.items[sheet]["name"],sheet)
         for key in chain[:-1]:
             self.related.addItem("↑  " + book.items[key]["name"],key)
         for key in list(book.affected(uid))[1:]:
@@ -519,7 +524,17 @@ class Pages(QWidget):
     def analyze(self,uid=None,preset=None,graph=False):
         if uid and binding(self.book.items[uid].get("plan",{})):
             return self.pathway(uid)
+        preferred = None
+        if self.book.items[self.current].get("layout")=="SampleInfo":
+            preferred = self.current
+            matrix = next((k for k,v in self.book.items.items() if v.get("layout") in ("Counts","LogExpression")),None)
+            if not matrix:
+                QMessageBox.information(self.tabs,"需要表达矩阵","请先新建 Counts 或 LogExpression，再关联此样本表")
+                return
+            self.tabs.setCurrentWidget(self.pages[matrix])
+            preset = None
         dialog = Analyze(self,uid)
+        dialog.preferred_sheet = preferred
         if preset:
             dialog.method.setCurrentIndex(dialog.method.findData(preset))
         if graph:
@@ -547,7 +562,7 @@ class Pages(QWidget):
             self.refresh()
             self.structure.emit()
             if "plan" in obj:
-                page.start(prepare_input(self.book.items[obj["source"]],obj["plan"]),obj["source"])
+                page.start(prepare_input(self.book.items[obj["source"]],obj["plan"],items=self.book.items),obj["source"])
         dialog.deleteLater()
 
     def running(self):

@@ -68,6 +68,12 @@ def validate_plan(plan):
         if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":
             raise ValueError("富集分析来源无效")
         return validate_pathway(plan)
+    if isinstance(plan,dict) and "design" in plan:
+        from sample_design import validate_spec
+        if set(plan)!=fields|{"design"} or plan.get("method") not in EXPRESSION:
+            raise ValueError("该方法不支持 SampleInfo")
+        validate_spec(plan["design"])
+        fields.add("design")
     if (not isinstance(plan,dict) or set(plan) not in (fields,fields|{"view","theme"})
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
@@ -105,7 +111,7 @@ def expression_groups(cols):
     return names
 
 
-def prepare_input(table, plan, parent=None):
+def prepare_input(table, plan, parent=None, items=None):
     validate_plan(plan)
     method = plan["method"]
     if layout(table) not in METHODS[method][1]:
@@ -123,9 +129,15 @@ def prepare_input(table, plan, parent=None):
         raise ValueError("Friedman 需要至少三列配对观测")
     rows = observations(table,paired,allow_missing=method=="mixed")
     if method in TEMPLATES:
+        extra = {}
         if method in EXPRESSION:
             cols = headers(table)
-            expression_groups(cols)
+            if "design" in plan:
+                from sample_design import design_request
+                spec = plan["design"]
+                extra["design"] = design_request(cols,spec,(items or {}).get(spec["sheet"]))
+            else:
+                expression_groups(cols)
             if len({row[0] for row in rows})!=len(rows) or any(not row[0] for row in rows):
                 raise ValueError("特征 ID 须非空且唯一")
             for i,row in enumerate(rows,1):
@@ -178,7 +190,7 @@ def prepare_input(table, plan, parent=None):
             if not 2<=len({r[0] for r in rows})<=6:
                 raise ValueError("请使用 2–6 个独立组")
             cols = ["group","value"]
-        return dict(columns=cols,rows=rows,plan=plan,source_layout=layout(table),
+        return dict(columns=cols,rows=rows,plan=plan,source_layout=layout(table),**extra,
                     source_columns=headers(table),source_name=table.get("name",""))
     if layout(table)=="Column" and len({r[0] for r in rows})!=len(table["headers"]):
         raise ValueError("存在整列空白，请移除未使用的列")

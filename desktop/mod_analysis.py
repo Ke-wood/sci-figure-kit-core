@@ -101,7 +101,7 @@ def execute_template(request):
             layer = Path(os.environ.get("SCI_FIG_DE_LIB") or CORE.parent.parent/"runtime"/"p25-de")
             env["R_LIBS"] = os.pathsep.join([str(layer),cfg["r_lib"]])
             settings.update(backend="R",r_sha256=digest(script.with_name("expression.R")))
-            stats = compute(method,cols,data,rscript=cfg["rscript"],env=env)
+            stats = compute(method,cols,data,rscript=cfg["rscript"],env=env,design=request.get("design"))
             settings["packages"] = stats["summary"]["packages"]
         elif request["source_layout"]=="GroupedMatrix":
             stats = compute(method,cols,data,grouped=True)

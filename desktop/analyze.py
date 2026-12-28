@@ -72,7 +72,7 @@ class Analyze(QDialog):
         form = QFormLayout(self)
         self.source = QComboBox()
         for key,item in self.book.items.items():
-            if item["kind"]=="table":
+            if item["kind"]=="table" and item.get("layout")!="SampleInfo":
                 self.source.addItem(item["name"],key)
         self.source.setCurrentIndex(max(0,self.source.findData(source)))
         form.addRow("来源表",self.source)
@@ -82,6 +82,11 @@ class Analyze(QDialog):
         form.addRow("分析方法",self.method)
         self.notes = label()
         form.addRow(self.notes)
+        self.design = None
+        self.preferred_sheet = None
+        self.design_button = QPushButton("SampleInfo · Design / Contrast…")
+        self.design_button.clicked.connect(self.configure_design)
+        form.addRow(self.design_button)
         self.view = QComboBox()
         self.theme = QComboBox()
         for key,title in VIEWS.items():
@@ -120,6 +125,9 @@ class Analyze(QDialog):
             plan = obj["plan"]
             self.source.setEnabled(False)
             self.method.setCurrentIndex(self.method.findData(plan["method"]))
+            if "design" in plan:
+                self.design = plan["design"]
+                self.update_method()
             self.name.setText(obj["name"])
             self.unit.setText(plan["unit"])
             self.annotation.setCurrentIndex(self.annotation.findData(plan["annotation"]))
@@ -135,7 +143,18 @@ class Analyze(QDialog):
             note += "每组 n < 5 时省略密度轮廓。"
         self.figure_note.setText(note)
 
+    def configure_design(self):
+        from contrast_dialog import ContrastDialog
+        dialog = ContrastDialog(self)
+        if dialog.exec():
+            self.design = dialog.result_spec
+            name = self.name.text()
+            self.update_method()
+            self.name.setText(name)
+        dialog.deleteLater()
+
     def update_source(self):
+        self.design = None
         table = self.book.items[self.source.currentData()]
         kind = layout(table)
         self.details.setText(kind+"   ·   "+"  /  ".join(headers(table))[:100])
@@ -151,7 +170,11 @@ class Analyze(QDialog):
             return
         basic = key=="describe"
         note = METHODS[key][2]
-        if key in EXPRESSION:
+        self.layout().setRowVisible(self.design_button,key in EXPRESSION)
+        if key in EXPRESSION and self.design:
+            from sample_design import formula
+            note += "\n"+self.book.items[self.design["sheet"]]["name"]+" · "+formula(self.design["weights"])
+        elif key in EXPRESSION:
             try:
                 ref,case = expression_groups(headers(self.book.items[self.source.currentData()]))
                 note += f"  {case} vs {ref}，正值表示 {case} 上调。"
@@ -211,7 +234,9 @@ class Analyze(QDialog):
                             interval=error)
                 if key in GROUP_EFFECTS:
                     plan.update(view=self.view.currentData(),theme=self.theme.currentData())
-                prepare_input(table,plan)
+                if key in EXPRESSION and self.design:
+                    plan["design"] = self.design
+                prepare_input(table,plan,items=self.book.items)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")
                 self.target = self.book.analysis(src,self.name.text(),plan,self.uid)
@@ -263,11 +288,11 @@ class Report(QWidget):
         self.tables.clear()
         self.tmp = None
 
-    def reopen(self,record,table,plan,parent=None):
+    def reopen(self,record,table,plan,parent=None,items=None):
         tmp = tempfile.TemporaryDirectory()
         try:
             root = Path(tmp.name)
-            restore(record,prepare_input(table,plan,parent),table["id"],root)
+            restore(record,prepare_input(table,plan,parent,items),table["id"],root)
             self.read(root)
             self.tmp = tmp
             self.snapshot = record

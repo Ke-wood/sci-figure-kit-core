@@ -65,6 +65,10 @@ def validate_links(data):
             if obj["kind"]=="adjustment" and (obj["correction"] not in ADJUST or
                     by_id[source].get("plan",{}).get("method") not in COMPARE):
                 raise ValueError("下游校正依赖两两比较，请先更改其来源或移除引用")
+            if "design" in obj.get("plan",{}):
+                info = by_id.get(obj["plan"]["design"]["sheet"],{})
+                if info.get("layout")!="SampleInfo":
+                    raise ValueError("差异分析缺少关联的 SampleInfo")
             if binding(obj.get("plan",{})):
                 upstream = by_id.get(binding(obj["plan"])["upstream"],{})
                 if upstream.get("source")!=source or upstream.get("plan",{}).get("method") not in EXPRESSION:
@@ -163,6 +167,10 @@ class Book:
             chain.insert(0,self.items[chain[0]]["source"])
         return chain
 
+    def models_for(self,uid):
+        return [k for k,obj in self.items.items()
+                if obj.get("plan",{}).get("design",{}).get("sheet")==uid]
+
     def pathways_for(self,uid):
         return [k for k,obj in self.items.items()
                 if binding(obj.get("plan",{})).get("upstream")==uid]
@@ -173,7 +181,7 @@ class Book:
             if self.items[uid]["kind"]=="table" and binding(self.items[child].get("plan",{})):
                 continue
             yield from self.affected(child)
-        for child in self.pathways_for(uid):
+        for child in self.pathways_for(uid)+self.models_for(uid):
             yield from self.affected(child)
 
     def result(self, uid):
@@ -245,6 +253,9 @@ class Book:
                 item["name"] = name.strip()
             else:
                 item["source"] = new_ids.get(item["source"],item["source"])
+                if "design" in item.get("plan",{}):
+                    spec = item["plan"]["design"]
+                    spec["sheet"] = new_ids.get(spec["sheet"],spec["sheet"])
                 if binding(item.get("plan",{})):
                     info = binding(item["plan"])
                     info["upstream"] = new_ids[info["upstream"]]
@@ -265,7 +276,7 @@ class Book:
         return self.put({**self.items[uid], **fields})
 
     def remove(self, uid):
-        refs = [self.items[key]["name"] for key in self.children(uid)+self.layouts_for(uid)+self.pathways_for(uid)]
+        refs = [self.items[key]["name"] for key in self.children(uid)+self.layouts_for(uid)+self.pathways_for(uid)+self.models_for(uid)]
         if refs:
             raise ValueError("请先改接或移除下游引用：" + "、".join(refs))
         remaining = [v for k,v in self.items.items() if k != uid]

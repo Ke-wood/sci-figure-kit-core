@@ -15,6 +15,10 @@ def tables(r):
         title = {"volcano":"Features","forest":"Studies","enrich":"Terms"}[r["method"]]
         out = {title:[list(r["items"][0])]+[list(v.values()) for v in r["items"]],
                 "Summary":[["Metric","Value"]]+[list(pair) for pair in r["summary"].items()]}
+        if "model" in r:
+            spec = r["model"]
+            out["Contrast"] = [["Coefficient","Weight"]]+[list(pair) for pair in zip(spec["columns"],spec["contrast"])]
+            out["Model matrix"] = [["Sample",*spec["columns"]]]+[[s[0],*row] for s,row in zip(r["samples"],spec["matrix"])]
         if "samples" in r:
             out["Samples"] = [["Sample","Group","Normalization factor"],*r["samples"]]
         return out

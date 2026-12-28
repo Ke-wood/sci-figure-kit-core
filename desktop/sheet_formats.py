@@ -11,15 +11,16 @@ FORMATS = {
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持描述统计、相关矩阵、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
-    "Counts": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "原始整数计数。首列唯一特征 ID，其他列为 组名:样本ID。首组为参照，每组至少两个独立生物学重复。"),
-    "LogExpression": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "已标准化的 log2 表达值。列名为 组名:样本ID，首组为参照。"),
+    "SampleInfo": (["Sample","Group","Subject","Batch"], "独立样本表。前两列为唯一 Sample 和 Group，每个样本一行。通过表达矩阵的 Analyze → Design / Contrast 关联。"),
+    "Counts": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "原始整数计数。首列唯一特征 ID，其他列为样本 ID（关联 SampleInfo）或 组名:样本ID。首组为参照，每组至少两个独立生物学重复。"),
+    "LogExpression": (["Feature","Control:C1","Control:C2","Treated:T1","Treated:T2"], "已标准化的 log2 表达值。列名为样本 ID（关联 SampleInfo）或 组名:样本ID，首组为参照。"),
     "Volcano": (["Feature","log2FC","p","SE"], "完整差异结果。原始 p，不填校正值。SE 可留空。"),
     "Forest": (["Study","Effect","SE"], "独立研究、同尺度效应和标准误。比值先转对数尺度。"),
     "Enrichment": (["Term","Hits","Selected","SetSize","Background"], "集合、命中数、入选总数、集合大小、背景总数。保留零命中项。"),
 }
 EXPRESSION_FORMATS = {"Counts","LogExpression"}
 EVIDENCE_FORMATS = EXPRESSION_FORMATS | {"Volcano","Forest","Enrichment"}
-WIDE = {"Column","Grouped","Matrix","GroupedMatrix"} | EVIDENCE_FORMATS
+WIDE = {"SampleInfo","Column","Grouped","Matrix","GroupedMatrix"} | EVIDENCE_FORMATS
 
 
 def row_limit(kind):
@@ -57,6 +58,8 @@ def check_grid(table):
 def observations(table, paired=False, allow_missing=False):
     check_grid(table)
     kind, cols = layout(table), headers(table)
+    if kind=="SampleInfo":
+        raise ValueError("样本信息表通过 Counts 或 LogExpression 的 Analyze 关联")
     if kind == "Intervals" and [v.casefold() for v in cols]!=FORMATS[kind][0]:
         raise ValueError("区间表列名和顺序须为 label, estimate, low, high, interval")
     if paired and kind not in ("Column","Pairs"):

@@ -104,6 +104,12 @@ python -m venv .venv
 
 独立组需要 SciPy 1.16 以上，R 配对需要可用的 Rscript 和 SVG 设备。工作台读取本地 sci-figure 与 ggpubfigs 模板，模板摘要保存在 settings.json 中。旧结果重开时不自动执行模板。
 
+## 独立样本表和多组对比
+
+新建 SampleInfo 表，首两列为 Sample、Group，各样本一行。Counts 或 LogExpression 的样本列可直接用样本 ID。也可保留 Group:Sample 格式，组别必须一致。表内顺序任意，ID 须唯一且与表达列精确匹配。
+
+选择表达矩阵的 Analyze → SampleInfo · Design / Contrast，指定样本表。在两组快捷选择后点击「填入权重」，或直接编辑权重列。每组至少两个样本，共 2–8 组。权重需有正有负且和为零。例如 Control = −1、Low = 0.5、High = 0.5。每个结果保存一个 Contrast，重复新建可保留多个比较，BH 校正分别计算。结果包含 Model matrix、Contrast 和 Samples。样本表编辑会使所关联的差异分析、富集与质控快照失效。
+
 ## 从表达矩阵生成火山图
 
 新建 Counts 表，使用带表头粘贴或关联 CSV / XLSX。第一列为唯一特征 ID，后续列为 `组名:样本ID`，例如 `Feature,Control:C1,Control:C2,Treated:T1,Treated:T2`。首个出现的组为参照，正 log2FC 表示第二组上调。对调组的首次出现顺序可反转方向。仅支持两组独立样本，每组至少两个生物学重复，不能把技术重复当成生物学重复。配对、批次或其他协变量设计需另建模型。

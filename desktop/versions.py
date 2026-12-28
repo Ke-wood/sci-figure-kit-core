@@ -113,8 +113,8 @@ class Versions(QDialog):
             upstream = self.items[binding(obj["plan"])["upstream"]]
             if "snapshot" in upstream:
                 parent = Report()
-                parent.reopen(upstream["snapshot"],table,upstream["plan"])
-        report.reopen(obj["snapshot"],table,obj["plan"],parent)
+                parent.reopen(upstream["snapshot"],table,upstream["plan"],items=self.items)
+        report.reopen(obj["snapshot"],table,obj["plan"],parent,self.items)
         if parent:
             parent.deleteLater()
         if not report.snapshot:

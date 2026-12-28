@@ -7,6 +7,7 @@ FORMATS = {
     "Grouped": (["Factor A","Control","Treatment"], "首列为因素 A，其余列名为因素 B 的水平。重复填写 A 水平表示该行的各格各有一次观测。"),
     "ThreeWay": (["Factor A","Factor B","Factor C","Response"], "前三列是因素水平，末列是数值。每行一次独立观测，每格重复数相同。"),
     "XY": (["X","Y"], "每行一对 X、Y 数值。相同 X 可有多次观测。"),
+    "GroupedMatrix": (["Sample","Group","Variable A","Variable B"], "首列唯一 ID，第二列组名（最多 8 组），后续为数值。组别仅用于 PCA 和聚类图展示。"),
     "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持描述统计、相关矩阵、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
@@ -15,7 +16,7 @@ FORMATS = {
     "Enrichment": (["Term","Hits","Selected","SetSize","Background"], "集合、命中数、入选总数、集合大小、背景总数。保留零命中项。"),
 }
 EVIDENCE_FORMATS = {"Volcano","Forest","Enrichment"}
-WIDE = {"Column","Grouped","Matrix"} | EVIDENCE_FORMATS
+WIDE = {"Column","Grouped","Matrix","GroupedMatrix"} | EVIDENCE_FORMATS
 
 
 def layout(table):
@@ -32,6 +33,7 @@ def check_grid(table):
         raise ValueError("表格类型无效")
     cols, rows = headers(table), table["rows"]
     if (not isinstance(cols,list) or not 2 <= len(cols) <= 64 or
+            (kind=="GroupedMatrix" and len(cols)<4) or
             (kind not in WIDE and len(cols) != len(FORMATS[kind][0])) or
             any(not isinstance(c,str) or not c.strip() or c != c.strip() or
                 not c.isprintable() or len(c)>100 for c in cols) or
@@ -89,11 +91,15 @@ def observations(table, paired=False, allow_missing=False):
             continue
         if kind != "Column" and (not cells[0] or not any(cells[1:])):
             raise ValueError(f"第 {i} 行不完整")
-        if kind == "Matrix":
+        if kind in ("Matrix","GroupedMatrix"):
+            if kind=="GroupedMatrix" and not cells[1]:
+                raise ValueError(f"第 {i} 行缺少组名")
             if cells[0] in seen:
                 raise ValueError(f"第 {i} 行的行标签重复")
             seen.add(cells[0])
         for j,v in enumerate(cells):
+            if kind=="GroupedMatrix" and j==1:
+                continue
             if j == 0 and kind not in ("XY","Column"):
                 continue
             if not v and kind == "Column" and (not paired or allow_missing):
@@ -106,7 +112,7 @@ def observations(table, paired=False, allow_missing=False):
                 raise ValueError(f"第 {i} 行 {cols[j]} 需要有效数字，不能缺失") from None
             if kind == "Grouped":
                 result.append([cells[0],cols[j],v])
-            elif kind in ("Column","Matrix"):
+            elif kind in ("Column","Matrix","GroupedMatrix"):
                 result.append([cols[j],v]+([str(i)] if paired else []))
         if kind in ("Long","XY"):
             result.append(cells)
@@ -116,7 +122,7 @@ def observations(table, paired=False, allow_missing=False):
 
 
 def descriptive(table):
-    if layout(table) in ("XY","Pairs","Intervals","ThreeWay") or layout(table) in EVIDENCE_FORMATS:
+    if layout(table) in ("XY","Pairs","Intervals","ThreeWay","GroupedMatrix") or layout(table) in EVIDENCE_FORMATS:
         raise ValueError("当前表请通过 Analyze 选择相应方法")
     rows = observations(table)
     if layout(table) == "Grouped":

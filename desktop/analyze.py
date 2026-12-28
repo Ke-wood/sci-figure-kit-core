@@ -299,7 +299,7 @@ class Report(QWidget):
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
                 shown = "—" if value is None else str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables"):
+                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","status"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):

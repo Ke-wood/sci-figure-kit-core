@@ -40,7 +40,10 @@ def figure(folder,style):
     method = plan["method"]
     if method in TABULAR:
         name = "matrix_plot.py" if method in MATRIX_METHODS else "evidence_plot.py"
-        return template(name)["plot"](audit["template_result"],style["theme"],style["view"],style["grid"])
+        options = {}
+        if "sample_groups" in audit["template_result"]:
+            options["colors"] = style.get("fine",{}).get("colors")
+        return template(name)["plot"](audit["template_result"],style["theme"],style["view"],style["grid"],**options)
     if method in DESIGNS:
         return template("design_plot.py")["plot"](audit["template_result"],style["theme"],
                                                    style.get("fine",{}).get("colors"))

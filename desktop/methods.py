@@ -24,8 +24,8 @@ METHODS = {
     "mixed": ("Linear mixed model · REML + Holm", ("Column",), "每行一名受试者，条件固定、受试者随机截距。可留空缺测，假定 MAR。渐近 Wald 检验，小样本谨慎。"),
     "pearson": ("Pearson correlation · BH", ("Matrix",), "线性相关，独立样本，近似二元正态。双侧检验、BH 校正、Fisher z 逐对区间。"),
     "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
-    "cluster": ("Hierarchical clustering", ("Matrix",), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
-    "pca": ("Principal component analysis · PCA", ("Matrix",), "按列 z 标准化，SVD。碎石图显示解释方差区间，得分与方向向量见结果表。"),
+    "cluster": ("Hierarchical clustering", ("Matrix","GroupedMatrix"), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
+    "pca": ("Principal component analysis · PCA", ("Matrix","GroupedMatrix"), "按列 z 标准化，SVD。碎石图显示解释方差区间，分组椭圆估计固定得分轴上的组均值，假定组内近似二元正态。"),
     "volcano": ("Volcano plot · BH", ("Volcano",), "原始 p 在整张表重算 BH。q < 0.05 且 |log₂FC| ≥ 1。SE 可用时显示 95% CI。"),
     "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
     "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
@@ -87,7 +87,10 @@ def prepare_input(table, plan):
             cols = headers(table)
             rows = [[v.strip() for v in r] for r in table["rows"] if any(v.strip() for v in r)]
             limit = 150 if method=="cluster" else 2000
-            if not 4<=len(rows)<=limit or not 3<=len(cols)<=25:
+            grouped = layout(table)=="GroupedMatrix"
+            if grouped and len({r[1] for r in rows})>8:
+                raise ValueError("分组矩阵最多支持 8 组")
+            if not 4<=len(rows)<=limit or not 2<=len(cols)-(2 if grouped else 1)<=24:
                 raise ValueError(f"需 4–{limit} 个独立样本、首列 ID 和 2–24 个变量")
         elif method in ("rm","mixed"):
             order = headers(table)

@@ -30,6 +30,8 @@ def observations(ax,method,fine):
                         linewidths=0,zorder=2.1))
     if method in ("fit","dose") or len(names)!=len(dots):
         names = [""]*len(dots)
+    if method=="pca":
+        names = [getattr(c,"group_name","") for c in dots]
     for c,name in zip(dots,names):
         s = symbol_style(fine,name)
         if "shape" in s:
@@ -45,6 +47,13 @@ def observations(ax,method,fine):
             c.set_linewidth(s.get("width",7)/10)
         if "alpha" in s:
             c.set_alpha(s["alpha"]/100)
+    if method=="pca" and hasattr(ax.figure,"group_palette"):
+        for handle,c in zip(ax.get_legend().legend_handles,dots):
+            handle.set_alpha(c.get_alpha())
+            handle.set_facecolor(c.get_facecolor())
+            handle.set_edgecolor(c.get_edgecolor())
+            handle.set_linewidth(c.get_linewidth())
+            handle.set_paths(c.get_paths())
     return list(zip(dots,names))
 
 

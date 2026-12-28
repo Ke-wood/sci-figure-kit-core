@@ -153,7 +153,12 @@ python -m venv .venv
 |Column|每列一组。另有 Paired t test、Wilcoxon signed-rank test（两列）、Friedman test（至少三列）、Repeated-measures ANOVA 与 Linear mixed model。独立组可不等长，按行匹配的设计中只有混合模型允许部分缺测。|
 |Grouped|首列为因素 A，后续列名为因素 B 的水平。同一 A 水平的重复观测分行放置。支持逐格描述、平衡固定效应 Two-way ANOVA，要求每格独立重复数相同且至少为 2。|
 |XY|单系列 X、Y 两列。Simple linear regression 含留一验证诊断。Dose-response · LL.4 需要 R 和 drc，至少五个不同正剂量。|
+|GroupedMatrix|唯一 ID、Group、2–24 个数值变量。Analyze 选 PCA 或 Hierarchical clustering。支持 1–8 组，组别仅用于展示。|
 |Matrix|首列为唯一行标签，后续列为变量。支持逐列描述、Pearson、Spearman、聚类和 PCA。单个矩阵格不能当作独立重复。|
+
+GroupedMatrix 的首两列依次为样本和组名。每样本一行，PCA 需 4–2000 个样本，聚类需 4–150 个。热图注释条按 Row order 重排，Ordered Z 和 Scores 保留组名。选择 Graph 属性里的分组配色可逐组调整。
+
+PCA 的 Scores 视图显示分组散点与组均值 95% Hotelling 置信椭圆，依赖独立样本、组内近似二元正态和已拟合的固定坐标轴。椭圆不表示个体分布范围，不能用于判断组间显著性。每组少于 3 个样本或协方差奇异时跳过该组椭圆，见 Mean regions。Points only 可隐藏椭圆。普通 Matrix 和分组表均可切换 Biplot，箭头为统一缩放的单位方向投影，最多显示投影最长的 10 个变量。完整系数见 Loadings，解释方差的重采样区间见 Scree plot。用 Qt 解释器运行 `check_matrix.py 新目录 --grouped` 可生成示例项目并验证导出。
 
 Welch 和配对比较为双侧检验，在所有组对内做 Holm 校正。差值区间为未校正的 95% CI。可选显著性括号或字母，共享字母表示未检出差异。One-way ANOVA 仅报告总体 F 检验，Two-way ANOVA 的两个主效应及交互项未做多重校正。拟合图的带状区间为均值的逐点 95% CI。
 

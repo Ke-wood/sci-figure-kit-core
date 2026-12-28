@@ -95,6 +95,8 @@ def inspect_render(fig,folder,style,audit):
         elif len(result["variables"])>12:
             hints.append("分支支持率见 Branches 表，请在图注注明")
     elif method=="pca":
+        if style["view"]=="scores" and any(g["status"]!="OK" for g in result.get("ellipses",[])):
+            hints.append("部分组无法估计均值置信椭圆，请查阅 Mean regions 表")
         if result["lower95"][0] is None:
             hints.append("解释方差有效重采样不足，区间不可用")
         elif style["view"]!="scree":
@@ -113,6 +115,8 @@ def inspect_render(fig,folder,style,audit):
     colors = {name:fine.get("colors",{}).get(name,palette[i%len(palette)]) for i,name in enumerate(names)}
     if hasattr(fig,"design_colors"):
         colors = fig.design_colors
+    if hasattr(fig,"group_palette"):
+        colors = fig.group_palette
     if not colors:
         colors = fine.get("colors",{})
     if colors:

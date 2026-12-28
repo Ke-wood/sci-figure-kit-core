@@ -106,11 +106,14 @@ class FineControls(QWidget):
         band = method in ("fit","dose")
         if not method:
             names = [row[0] for row in plot.groups]
-        elif axes and not band and report.snapshot and method not in ("volcano","forest","enrich"):
+        elif (axes or method in ("pca","cluster")) and not band and report.snapshot and method not in ("volcano","forest","enrich"):
             try:
                 req = json.loads((Path(report.tmp.name)/"request.json").read_text("utf8"))
                 names = (req["source_columns"][-2:] if method in PAIR_EFFECTS
                          else list(dict.fromkeys(str(r[0]) for r in req["rows"])))
+                if method in ("cluster","pca"):
+                    names = (list(dict.fromkeys(r[1] for r in req["rows"]))
+                             if req["source_layout"]=="GroupedMatrix" and style["view"] not in ("loadings","scree") else [])
                 if method in ("two_post","three"):
                     names = list(dict.fromkeys(r[1] for r in req["rows"]))
             except (OSError,ValueError,KeyError):
@@ -128,7 +131,7 @@ class FineControls(QWidget):
         for i,(name,show) in enumerate((("坐标轴",axes),("分组配色",names),
                 ("置信带" if band else "误差线",axes),("显著性标注",post or plan.get("annotation","none")!="none"),
                 ("数据点",method not in ("intervals","factorial","cluster","pearson","spearman") and
-                 (method!="pca" or style["view"]=="scores")),("文字位置",True),("出版设置",True))):
+                 (method!="pca" or style["view"] not in ("loadings","scree"))),("文字位置",True),("出版设置",True))):
             if show:
                 self.section.addItem(name,i)
         self.section.setCurrentIndex(max(0,self.section.findData(old)))

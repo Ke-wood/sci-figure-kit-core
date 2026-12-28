@@ -11,6 +11,28 @@ from test_pages import action
 from grid import NewSheet
 
 
+class GroupedMatrix(unittest.TestCase):
+    def test_metadata(self):
+        plan = dict(method="pca",unit="sample",annotation="none",interval="95% CI")
+        table = dict(layout="GroupedMatrix",headers=["ID","Group","X","Y"],
+                     rows=[[str(i),"01",str(i),str(i*i)] for i in range(4)])
+        self.assertEqual(prepare_input(table,plan)["rows"][0][1],"01")
+        with self.assertRaises(ValueError):
+            prepare_input(table,dict(plan,method="pearson"))
+        for j,value in [(1,""),(0,"1"),(2,"NA")]:
+            with self.assertRaises(ValueError):
+                prepare_input(dict(table,rows=[table["rows"][0][:j]+[value]+table["rows"][0][j+1:],
+                                               *table["rows"][1:]]),plan)
+
+    def test_ordered_groups(self):
+        from matrix_tables import tables
+        result = tables(dict(method="cluster",ids=["S1","S2"],sample_groups=["B","A"],
+                             variables=["x","y"],col_order=[1,0],row_order=[1,0],
+                             z=[[1,2],[3,4]],col_linkage=[],support=[]))
+        self.assertEqual(result["Row order"][1],[1,"S2","A"])
+        self.assertEqual(result["Ordered Z"][1],["S2","A",4,3])
+
+
 class Workflow(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
@@ -35,6 +57,7 @@ class Workflow(unittest.TestCase):
                                         "games","tukey","pair_py","pair_r","rm","mixed"]),
                              ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
                              ("Grouped",["describe","factorial","two_post"]),
+                             ("GroupedMatrix",["cluster","pca"]),
                              ("Matrix",["describe","pearson","spearman","cluster","pca"]),
                              ("ThreeWay",["three"]),("Volcano",["volcano"]),
                              ("Forest",["forest"]),("Enrichment",["enrich"]),

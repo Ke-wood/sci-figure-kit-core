@@ -69,7 +69,9 @@ def execute_template(request):
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
                         scipy=scipy.__version__,matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
-        if method in TABULAR:
+        if request["source_layout"]=="GroupedMatrix":
+            stats = compute(method,cols,data,grouped=True)
+        elif method in TABULAR:
             stats = compute(method,cols,data)
         else:
             import statsmodels

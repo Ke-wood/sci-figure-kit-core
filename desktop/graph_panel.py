@@ -107,7 +107,12 @@ class GraphPanel(QWidget):
         self.loading = True
         self.title.setText(style["title"])
         self.view.clear()
+        grouped = method=="pca" and self.doc.book.items.get(analysis.get("source"),{}).get("layout")=="GroupedMatrix"
         for key,name in views(method).items():
+            if key=="score_points" and not grouped:
+                continue
+            if key=="scores" and grouped:
+                name = "Scores · 95% mean ellipses"
             self.view.addItem(name,key)
         self.base.content.setRowVisible(self.view, bool(self.view.count()))
         self.view.setCurrentIndex(self.view.findData(style["view"]))

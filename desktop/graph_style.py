@@ -13,7 +13,7 @@ RESULT_VIEWS = {
     "volcano":{"labelled":"Volcano · labels","plain":"Volcano · points"},
     "forest":{"random":"Random effects · DL","fixed":"Fixed effect"},
     "enrich":{"bubbles":"Dot plot · CI","bars":"Bar plot · CI"},
-    "pca":{"scores":"Scores","loadings":"Loadings","scree":"Scree plot · 95% CI"},
+    "pca":{"scores":"Scores","biplot":"Biplot","score_points":"Points only","loadings":"Loadings","scree":"Scree plot · 95% CI"},
     **dict.fromkeys(("pearson","spearman"),{"matrix":"Correlation · CI ≤ 7 variables",
                                             "coefficients":"Coefficients"})
 }

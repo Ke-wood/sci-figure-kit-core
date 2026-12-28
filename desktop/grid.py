@@ -293,7 +293,7 @@ class Grid(QTableWidget):
         elif op == "add":
             self.commit(self.extend(cols,len(cols)+1),[r+[""] for r in rows])
         elif op in ("remove","insert_col"):
-            if j==0 and self.kind in ("Grouped","Matrix"):
+            if (self.kind=="GroupedMatrix" and j<2) or (j==0 and self.kind in ("Grouped","Matrix")):
                 raise ValueError("请保留首列标签")
             if op=="remove":
                 k = r.rightColumn()+1

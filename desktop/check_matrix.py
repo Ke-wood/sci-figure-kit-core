@@ -18,19 +18,27 @@ from projects import write_project
 from studio import Studio
 
 
-def sample():
+def sample(grouped=False):
     rng = Random(305)
     rows = []
     for i in range(24):
         a,b = rng.gauss(0,1),rng.gauss(0,1)
+        if grouped:
+            a += (i%3-1)*1.6
+            b += 2*(i%3==1)
         values = [a,.86*a+.4*b,b,-.64*a+.45*b,.85*b-.17*a]
         rows.append([f"S{i+1:02}",*[str(round(10+v+rng.gauss(0,.34),3)) for v in values]])
+    if grouped:
+        for i,row in enumerate(rows):
+            row.insert(1,("Control","Low","High")[i%3])
+        return dict(id=str(uuid4()),kind="table",layout="GroupedMatrix",name="Synthetic groups",
+                    headers=["Sample","Group","Mass","Height","Depth","Flow","Slope"],rows=rows)
     return dict(id=str(uuid4()),kind="table",layout="Matrix",name="Synthetic samples",
                 headers=["Sample","Mass","Height","Depth","Flow","Slope"],rows=rows)
 
 
-def run(dest,state):
-    table = sample()
+def run(dest,state,grouped=False):
+    table = sample(grouped)
     with (dest/"samples.csv").open("w",newline="",encoding="utf-8-sig") as f:
         csv.writer(f).writerows([table["headers"],*table["rows"]])
     w = Studio(state)
@@ -42,6 +50,11 @@ def run(dest,state):
     for method,titles in (("pearson",["Correlation","Pairs"]),("spearman",["Correlation","Pairs"]),
                           ("cluster",["Ordered Z","Branches","Column order","Row order"]),
                           ("pca",["Variance","Scores","Loadings"])):
+        if grouped:
+            if method not in ("cluster","pca"):
+                continue
+            if method=="pca":
+                titles.append("Mean regions")
         doc.tabs.setCurrentWidget(doc.pages[table["id"]])
         def confirm(dlg):
             dlg.method.setCurrentIndex(dlg.method.findData(method))
@@ -69,7 +82,7 @@ def run(dest,state):
         print(method,titles,flush=True)
     with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
         saved = report.snapshot.copy()
-        for view in ("loadings","scree"):
+        for view in (("biplot","score_points","loadings","scree") if grouped else ("loadings","scree")):
             doc.variant.click()
             combo = doc.graph_panel.view
             combo.setCurrentIndex(combo.findData(view))
@@ -82,6 +95,8 @@ def run(dest,state):
                       width=260,height=350,uniform=dict(font_pt=7.5,stroke_pt=.8))
         for i,g in enumerate(graphs):
             y,h = [(4,96),(104,142),(250,96)][i//2]
+            if grouped:
+                y,h = [(4,132),(140,104),(248,98)][i//2]
             layout["panels"].append(dict(graph=g,x=4+i%2*128,y=y,w=124,h=h))
         data = doc.data()
         data["objects"].append(layout)
@@ -115,4 +130,4 @@ if __name__=="__main__":
     with TemporaryDirectory() as tmp:
         dest = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(tmp)/"demo"
         dest.mkdir()
-        run(dest,Path(tmp)/"state")
+        run(dest,Path(tmp)/"state","--grouped" in sys.argv)

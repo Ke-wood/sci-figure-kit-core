@@ -25,6 +25,8 @@ def validate_links(data):
             raise ValueError("项目对象类型无效")
         kind = obj["kind"]
         extras = {"layout","headers"} if kind=="table" and "layout" in obj else set()
+        if kind=="layout" and "annotations" in obj:
+            extras = {"annotations"}
         if kind=="graph" and "appearance" in obj:
             extras = {"appearance"}
             validate_style(obj["appearance"])

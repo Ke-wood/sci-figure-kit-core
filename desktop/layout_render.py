@@ -24,7 +24,8 @@ def build(folder,ext):
         spec.update({k:v for k,v in item["uniform"].items() if k!="theme"})
         spec["dpi"] = item["dpi"] if ext else 150
         fine["publication"] = spec
-        warning = render(root,style,panel_mm=(p["w"],p["h"]-margin),output=ext,numbered=item["labels"])
+        crop = any(n.get("graph")==p["graph"] for n in item.get("annotations",[]))
+        warning = render(root,style,panel_mm=(p["w"],p["h"]-margin),output=ext,numbered=item["labels"],crop=crop)
         if warning:
             notes.append(chr(65+i)+" · "+warning)
     if ext:

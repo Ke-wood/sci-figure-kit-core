@@ -13,7 +13,7 @@ REQUIRED_KEYS = frozenset((
     "panels",
     "uniform",
 ))
-METADATA_KEYS = frozenset(("id", "kind", "name"))
+METADATA_KEYS = frozenset(("id", "kind", "name", "annotations"))
 PANEL_KEYS = frozenset(("graph", "x", "y", "w", "h"))
 UNIFORM_KEYS = frozenset(("family", "font_pt", "stroke_pt", "theme"))
 MIN_PANEL_WIDTH = 30.0
@@ -115,6 +115,8 @@ def new_layout():
 def validate_layout(item, ids):
     """Validate a layout and ensure every panel references a graph object."""
     width, height, panels = _validate_layout_base(item)
+    from layout_notes import validate_notes
+    validate_notes(item)
     if not isinstance(ids, dict):
         raise ValueError("ids 必须是对象标识到类型的字典")
     _validate_existing_panels(panels, width, height)

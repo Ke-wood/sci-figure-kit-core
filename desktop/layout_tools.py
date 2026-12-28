@@ -10,20 +10,22 @@ from publication_spec import ALLOWED_DPI,ALLOWED_FAMILIES
 class PageSettings:
     def sections(self,form):
         selector = QComboBox()
-        selector.addItems(["排列与对齐","整页尺寸","统一样式","分图位置"])
+        selector.addItems(["排列与对齐","整页尺寸","统一样式","分图位置","排版模板","独立标注"])
         stack = EditorStack()
         selector.currentIndexChanged.connect(stack.setCurrentIndex)
         form.addRow("Layout",selector)
         form.addRow(stack)
         self.selector = selector
         forms = []
-        for _ in range(4):
+        for _ in range(6):
             w = QWidget()
             stack.addWidget(w)
             box = QFormLayout(w)
             box.setContentsMargins(0,0,0,0)
             forms.append(box)
-        arrange,size,style,position = forms
+        arrange,size,style,position,template,notes = forms
+        from note_tools import setup
+        setup(self,template,notes)
         self.labels = QCheckBox("自动编号 A、B、C…")
         self.labels.toggled.connect(self.toggle_labels)
         arrange.addRow(self.labels)
@@ -111,6 +113,7 @@ class PageSettings:
         self.page.change(panels=grid_panels(self.page.item,self.columns.value()))
 
     def select_all(self):
+        self.page.notes.clear()
         self.page.selected = set(range(len(self.page.item["panels"])))
         self.page.sync()
 

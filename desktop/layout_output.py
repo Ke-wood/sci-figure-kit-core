@@ -7,6 +7,8 @@ from PySide6.QtGui import QImage,QPainter,QColor
 from PySide6.QtCore import QRectF
 from publication_spec import pixel_size
 
+from note_paint import overlay as draw_notes
+
 PT = 72/25.4
 SVG = "http://www.w3.org/2000/svg"
 
@@ -41,6 +43,8 @@ def png(folder,item,dest):
         painter.drawImage(canvas.rect(),overlay)
     finally:
         painter.end()
+    if item.get("annotations"):
+        draw_notes(folder,item,"png",canvas)
     if not canvas.save(str(dest),"PNG"):
         raise OSError("无法保存 PNG")
 
@@ -55,6 +59,10 @@ def pdf(folder,item,dest):
                                             h*PT/float(part.mediabox.height))
         page.merge_transformed_page(part,transform.translate(x*PT,(item["height"]-y-h)*PT))
     page.merge_page(PdfReader(folder/"labels.pdf").pages[0])
+    if item.get("annotations"):
+        layer = PdfReader(draw_notes(folder,item,"pdf")).pages[0]
+        page.merge_transformed_page(layer,Transformation().scale(item["width"]*PT/float(layer.mediabox.width),
+                                                                 item["height"]*PT/float(layer.mediabox.height)))
     writer.write(str(dest))
 
 
@@ -65,6 +73,8 @@ def svg(folder,item,dest):
     root = ET.Element("{"+SVG+"}svg",width=f"{w}mm",height=f"{h}mm",viewBox=f"0 0 {w} {h}")
     layers = [(folder/str(i)/"out.svg",x,y,pw,ph) for i,x,y,pw,ph in bounds(item)]
     layers.append((folder/"labels.svg",0,0,w,h))
+    if item.get("annotations"):
+        layers.append((draw_notes(folder,item,"svg"),0,0,w,h))
     for i,(file,x,y,pw,ph) in enumerate(layers):
         child = parse(file).getroot()
         prefix = f"L{i}_"

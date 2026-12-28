@@ -125,7 +125,7 @@ def decorate(fig,style,group=False):
         text.set_fontsize(text.get_fontsize()*font)
 
 
-def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):
     validate_style(style)
     try:
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
@@ -167,7 +167,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False):
                     if not preview():
                         return
                 fig.set_layout_engine("none")
-            for ext in ((output,) if panel_mm else ("png","pdf","svg")):
+            formats = (output,"png") if crop and output!="png" else (output,)
+            for ext in (formats if panel_mm else ("png","pdf","svg")):
                 fig.savefig(folder/("out."+ext),dpi=publication.get("dpi",300))
             return warning
     finally:

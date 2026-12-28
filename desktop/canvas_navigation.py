@@ -142,6 +142,7 @@ class Viewport(QObject):
         p = self.page
         menu = QMenu(p)
         if self.layout:
+            p.notes.clear()
             i = p.hit(pos)
             if i is not None and i not in p.selected:
                 p.selected = {i}
@@ -150,7 +151,7 @@ class Viewport(QObject):
             if i is not None:
                 uid = p.item["panels"][i]["graph"]
                 menu.addAction("打开源图",lambda:p.doc.tabs.setCurrentWidget(p.doc.pages[uid]))
-                menu.addAction("移除选中分图    Delete",p.remove)
+                menu.addAction("移除选中分图    Delete",lambda:tools.safe(p.remove))
             menu.addAction("全选分图    Ctrl+A",tools.select_all)
             menu.addAction("按当前列数排列",lambda:tools.safe(tools.grid))
             if len(p.selected)>1:

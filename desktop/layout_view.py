@@ -63,6 +63,8 @@ class LayoutPage(QWidget):
         self.drag = None
         self.undo_stack,self.redo_stack = [],[]
         self.images = {}
+        from note_tools import Notes
+        self.notes = Notes(self)
         self.job = LayoutJob(self)
         self.viewport_state = Viewport(self,layout=True)
         self.guides = (None,None)
@@ -98,13 +100,18 @@ class LayoutPage(QWidget):
 
     def change(self,**fields):
         old = self.item
-        if all(old[k]==v for k,v in fields.items()):
+        if all(old.get(k,[])==v for k,v in fields.items()):
             return
         self.doc.book.change(self.uid,**fields)
-        self.undo_stack.append({k:old[k] for k in fields})
+        self.undo_stack.append({k:old.get(k,[]) for k in fields})
         self.undo_stack = self.undo_stack[-50:]
         self.redo_stack.clear()
-        self.invalidate()
+        self.refresh_changes(fields)
+
+    def refresh_changes(self,fields):
+        self.notes.clear()
+        if set(fields)!={"annotations"} or self.job.exporting:
+            self.invalidate()
         self.doc.mark()
         self.sync()
 
@@ -115,19 +122,20 @@ class LayoutPage(QWidget):
         fields = src[-1]
         old = self.item
         self.doc.book.change(self.uid,**fields)
-        dst.append({k:old[k] for k in fields})
+        dst.append({k:old.get(k,[]) for k in fields})
         src.pop()
-        self.invalidate()
-        self.doc.mark()
         self.selected.clear()
-        self.sync()
+        self.refresh_changes(fields)
 
     def add(self,uid,x=None,y=None):
+        self.notes.clear()
         panels = add_panel(self.item,uid,x,y)
         self.selected = {len(panels)-1}
         self.change(panels=panels)
 
     def remove(self):
+        if self.notes.index is not None:
+            return self.notes.remove()
         if self.selected:
             panels = [p for i,p in enumerate(self.item["panels"]) if i not in self.selected]
             self.selected.clear()
@@ -155,6 +163,8 @@ class LayoutPage(QWidget):
                      if self.rect_for(p).contains(pos)),None)
 
     def mouseDoubleClickEvent(self,event):
+        if self.notes.index is not None or self.notes.pending:
+            return
         i = self.hit(event.position())
         self.drag = None
         if i is not None:
@@ -164,6 +174,8 @@ class LayoutPage(QWidget):
         if event.button()!=LEFT:
             return
         self.setFocus()
+        if self.notes.press(event):
+            return
         i = self.hit(event.position())
         if i is None:
             self.selected.clear()
@@ -178,6 +190,8 @@ class LayoutPage(QWidget):
         self.sync()
 
     def mouseMoveEvent(self,event):
+        if self.notes.start is not None:
+            return self.notes.move(event)
         if not self.drag:
             return
         i,start,resize,p = self.drag
@@ -199,6 +213,8 @@ class LayoutPage(QWidget):
         self.update()
 
     def mouseReleaseEvent(self,event):
+        if self.notes.start is not None:
+            return self.doc.layout_tools.safe(lambda:self.notes.release(event))
         if self.drag:
             self.mouseMoveEvent(event)
             i,_,_,p = self.drag
@@ -210,10 +226,11 @@ class LayoutPage(QWidget):
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key.Key_Escape:
+            self.notes.clear()
             self.drag = None
             self.update()
         elif event.key()==Qt.Key.Key_Delete:
-            self.remove()
+            self.doc.layout_tools.safe(self.remove)
         elif event.modifiers() & Qt.KeyboardModifier.ControlModifier and event.key() in (Qt.Key.Key_Z,Qt.Key.Key_Y):
             self.doc.layout_tools.safe(lambda:self.travel(event.key()==Qt.Key.Key_Y))
         else:
@@ -275,6 +292,7 @@ class LayoutPage(QWidget):
             painter.drawRect(box)
             if active:
                 painter.fillRect(QRectF(box.right()-7,box.bottom()-7,8,8),QColor("#087f76"))
+        self.notes.draw(painter)
         if self.drag:
             x,y = self.guides
             painter.setPen(QPen(QColor("#d85375"),1,Qt.PenStyle.DashLine))

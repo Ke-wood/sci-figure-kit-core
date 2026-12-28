@@ -57,6 +57,7 @@ class Workflow(unittest.TestCase):
                                         "games","tukey","pair_py","pair_r","rm","mixed"]),
                              ("Pairs",["pair_py","pair_r"]),("Intervals",["intervals"]),
                              ("Grouped",["describe","factorial","two_post"]),
+                             ("Counts",["deseq2","limma","edger"]),("LogExpression",["limma_log"]),
                              ("GroupedMatrix",["cluster","pca"]),
                              ("Matrix",["describe","pearson","spearman","cluster","pca"]),
                              ("ThreeWay",["three"]),("Volcano",["volcano"]),

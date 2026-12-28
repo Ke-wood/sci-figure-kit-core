@@ -26,12 +26,17 @@ METHODS = {
     "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
     "cluster": ("Hierarchical clustering", ("Matrix","GroupedMatrix"), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
     "pca": ("Principal component analysis · PCA", ("Matrix","GroupedMatrix"), "按列 z 标准化，SVD。碎石图显示解释方差区间，分组椭圆估计固定得分轴上的组均值，假定组内近似二元正态。"),
+    "deseq2": ("DESeq2 · Wald", ("Counts",), "原始 counts，median ratio 归一化，负二项模型与独立过滤。Wald 95% CI。"),
+    "limma": ("limma-voom", ("Counts",), "原始 counts，filterByExpr、TMM、voom 和经验贝叶斯。moderated t 95% CI。"),
+    "edger": ("edgeR · QL F-test", ("Counts",), "原始 counts，filterByExpr、TMM 和负二项准似然 F 检验。未提供直接 SE。"),
+    "limma_log": ("limma · eBayes", ("LogExpression",), "输入已标准化的 log2 表达量。线性模型与经验贝叶斯，moderated t 95% CI。"),
     "volcano": ("Volcano plot · BH", ("Volcano",), "原始 p 在整张表重算 BH。q < 0.05 且 |log₂FC| ≥ 1。SE 可用时显示 95% CI。"),
     "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
     "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
 }
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
-EVIDENCE = ("volcano","forest","enrich")
+EXPRESSION = ("deseq2","limma","edger","limma_log")
+EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
 TABULAR = MATRIX_METHODS + EVIDENCE
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
@@ -50,7 +55,7 @@ def validate_plan(plan):
     if (not isinstance(plan,dict) or set(plan) not in (fields,fields|{"view","theme"})
             or plan["method"] not in tuple(METHODS)[1:] or
             plan["annotation"] not in ("none","letters","brackets") or
-            plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds","Branch support") or
+            plan["interval"] not in ("SD","SEM","95% CI","IQR","Source bounds","Branch support","QL F-test") or
             not isinstance(plan["unit"],str) or not plan["unit"].strip()
             or len(plan["unit"])>100 or not plan["unit"].isprintable()):
         raise ValueError("无效的分析方法或实验单位")
@@ -65,8 +70,23 @@ def validate_plan(plan):
         raise ValueError("区间图使用来源表上下限")
     if (plan["method"]=="cluster") != (plan["interval"]=="Branch support"):
         raise ValueError("聚类使用变量分支支持率")
-    if plan["method"] in ("fit","dose","pearson","spearman","pca")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS+EVIDENCE and plan["interval"]!="95% CI":
+    if (plan["method"]=="edger") != (plan["interval"]=="QL F-test"):
+        raise ValueError("edgeR 使用 QL F-test")
+    if plan["method"]!="edger" and plan["method"] in ("fit","dose","pearson","spearman","pca")+GROUP_EFFECTS+PAIR_EFFECTS+DESIGNS+EVIDENCE and plan["interval"]!="95% CI":
         raise ValueError("该方法使用 95% CI")
+
+
+def expression_groups(cols):
+    pairs = [s.split(":") for s in cols[1:]]
+    if any(len(p)!=2 or any(not v or v.strip()!=v for v in p) for p in pairs):
+        raise ValueError("样本列名请使用 组名:样本ID")
+    groups = [g for g,s in pairs]
+    names = list(dict.fromkeys(groups))
+    if len(names)!=2 or min(groups.count(g) for g in names)<2:
+        raise ValueError("需两组，每组至少两个独立生物学重复")
+    if len({s for g,s in pairs})!=len(groups):
+        raise ValueError("样本 ID 须全表唯一")
+    return names
 
 
 def prepare_input(table, plan):
@@ -81,7 +101,20 @@ def prepare_input(table, plan):
         raise ValueError("Friedman 需要至少三列配对观测")
     rows = observations(table,paired,allow_missing=method=="mixed")
     if method in TEMPLATES:
-        if method in EVIDENCE:
+        if method in EXPRESSION:
+            cols = headers(table)
+            expression_groups(cols)
+            if len({row[0] for row in rows})!=len(rows) or any(not row[0] for row in rows):
+                raise ValueError("特征 ID 须非空且唯一")
+            for i,row in enumerate(rows,1):
+                for cell in row[1:]:
+                    try:
+                        x = float(cell)
+                        if not abs(x)<=1e9 or (method!="limma_log" and (x<0 or not x.is_integer())):
+                            raise ValueError
+                    except ValueError:
+                        raise ValueError(f"第 {i} 行需完整数值，Counts 只接受非负整数") from None
+        elif method in EVIDENCE:
             cols = headers(table)
         elif method in MATRIX_METHODS:
             cols = headers(table)

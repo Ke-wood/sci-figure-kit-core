@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QMenu, QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView,
     QCheckBox, QVBoxLayout, QTableWidgetSelectionRange,
 )
-from sheet_formats import FORMATS, WIDE, check_grid, headers, layout, observations
+from sheet_formats import row_limit, FORMATS, WIDE, check_grid, headers, layout, observations
 
 
 def parse_block(text,delimiter="\t"):
@@ -17,8 +17,8 @@ def parse_block(text,delimiter="\t"):
         raise ValueError("剪贴板数据超过 16 MiB")
     block = []
     for row in csv.reader(io.StringIO(text.lstrip("\ufeff")),delimiter=delimiter,strict=True):
-        if len(row)>64 or len(block)>=5001:
-            raise ValueError("最多 5000 行数据、64 列")
+        if len(row)>64 or len(block)>=30001:
+            raise ValueError("最多 30000 行数据、64 列")
         block.append(row)
     return block
 
@@ -194,7 +194,7 @@ class Grid(QTableWidget):
         if not width or any(r and len(r)!=width for r in block):
             raise ValueError("粘贴区域各行列数不一致，请检查分隔符")
         ncol = max(len(cols),j+width)
-        if ncol>64 or (self.kind not in WIDE and ncol>len(cols)) or i+len(block)>5000:
+        if ncol>64 or (self.kind not in WIDE and ncol>len(cols)) or i+len(block)>row_limit(self.kind):
             raise ValueError("超出当前表格允许的行列数")
         cols = self.extend(cols,ncol)
         new = [r+[""]*(ncol-len(r)) for r in rows]
@@ -345,7 +345,7 @@ class Grid(QTableWidget):
             return
         if event.key() in (Qt.Key.Key_Return,Qt.Key.Key_Enter) and event.modifiers() in (Qt.KeyboardModifier.NoModifier,shift):
             i = self.currentRow()+(-1 if event.modifiers()==shift else 1)
-            if i==self.rowCount() and i<5000:
+            if i==self.rowCount() and i<row_limit(self.kind):
                 self.resize_grid("append")
             self.setCurrentCell(max(0,min(self.rowCount()-1,i)),self.currentColumn())
             return

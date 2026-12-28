@@ -152,7 +152,7 @@ def write_map(fig,method,prepared,path):
         if ax.get_label()=="<colorbar>" or method=="factorial":
             continue
         names = [t.get_text().rsplit("\n(n=",1)[0] for t in ax.get_xticklabels()]
-        if not i and method not in ("fit","dose","intervals","two_post","three","pearson","spearman","cluster","pca","volcano","forest","enrich"):
+        if not i and method not in ("fit","dose","intervals","two_post","three","pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","volcano","forest","enrich"):
             for name,t in zip(names,ax.get_xticklabels()):
                 add("group",name,t.get_window_extent(renderer).extents)
             for patch in ax.patches:

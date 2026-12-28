@@ -60,8 +60,8 @@ def excel_rows(raw,sheet):
         rows=[]
         ws.reset_dimensions()
         for i,row in enumerate(ws.iter_rows(),1):
-            if i>5001 or len(row)>64:
-                raise ValueError("工作表超过 5000 条观测或 64 列")
+            if i>30001 or len(row)>64:
+                raise ValueError("工作表超过 30000 条观测或 64 列")
             fields=[]
             for cell in row:
                 if cell.data_type in ("f","e"):

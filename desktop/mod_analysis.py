@@ -1,4 +1,5 @@
 """Adapter for fixed, locally installed P2.5 templates. Runs only in the worker."""
+import os
 import csv
 import hashlib
 import json
@@ -8,12 +9,13 @@ import shutil
 import subprocess
 import sys
 
-from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE
+from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE, EXPRESSION
 
 CORE = Path(__file__).resolve().parents[1]
 SCRIPTS = {"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
            "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
-           **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py")}
+           **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py"),
+           **dict.fromkeys(EXPRESSION,"expression_stats.py")}
 
 
 def table(filename, columns, rows):
@@ -64,12 +66,22 @@ def execute_template(request):
         import matplotlib.pyplot as plt
         import numpy,scipy
         plot = script.with_name(script.name.replace("_stats.py","_plot.py"))
+        if method in EXPRESSION:
+            plot = script.with_name("evidence_plot.py")
         if not plot.is_file():
             raise ValueError("请同步 sci-figure 的 "+plot.name)
         settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
                         scipy=scipy.__version__,matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
-        if request["source_layout"]=="GroupedMatrix":
+        if method in EXPRESSION:
+            from run_r import child_env
+            env = child_env()
+            layer = Path(os.environ.get("SCI_FIG_DE_LIB") or CORE.parent.parent/"runtime"/"p25-de")
+            env["R_LIBS"] = os.pathsep.join([str(layer),cfg["r_lib"]])
+            settings.update(backend="R",r_sha256=digest(script.with_name("expression.R")))
+            stats = compute(method,cols,data,rscript=cfg["rscript"],env=env)
+            settings["packages"] = stats["summary"]["packages"]
+        elif request["source_layout"]=="GroupedMatrix":
             stats = compute(method,cols,data,grouped=True)
         elif method in TABULAR:
             stats = compute(method,cols,data)
@@ -113,7 +125,7 @@ def execute_template(request):
     if method in TABULAR:
         from matrix_tables import tables
         prefix = "design"
-        audit.update(template_result=stats,backend="Python",caution=stats["note"])
+        audit.update(template_result=stats,backend=settings["backend"],caution=stats["note"])
         for name,rows in zip(("estimates","comparisons"),tables(stats).values()):
             table(name+".csv",rows[0],rows[1:])
     elif method in DESIGNS:

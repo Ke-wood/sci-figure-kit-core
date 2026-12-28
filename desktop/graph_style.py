@@ -3,14 +3,14 @@ import re
 from publication_spec import validate_publication
 from canvas_spec import validate_canvas
 from graph_axes import validate_axis
-from methods import GROUP_EFFECTS, VIEWS, THEMES, PAIR_EFFECTS
+from methods import EXPRESSION, GROUP_EFFECTS, VIEWS, THEMES, PAIR_EFFECTS
 
 LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
           "offset":(-30,30), "opacity":(5,70)}
 
 
 RESULT_VIEWS = {
-    "volcano":{"labelled":"Volcano · labels","plain":"Volcano · points"},
+    **dict.fromkeys(EXPRESSION+("volcano",),{"labelled":"Volcano · labels","plain":"Volcano · points"}),
     "forest":{"random":"Random effects · DL","fixed":"Fixed effect"},
     "enrich":{"bubbles":"Dot plot · CI","bars":"Bar plot · CI"},
     "pca":{"scores":"Scores","biplot":"Biplot","score_points":"Points only","loadings":"Loadings","scree":"Scree plot · 95% CI"},
@@ -24,7 +24,7 @@ def dimensions(method):
         return {}
     if method in ("forest","enrich"):
         return {"x":"X · 效应" if method=="forest" else "X · 命中比例"}
-    if method=="volcano":
+    if method in EXPRESSION+("volcano",):
         return {"x":"X · log₂FC","y":"Y · −log₁₀ q"}
     if method=="intervals":
         return {"x":"X · 区间"}

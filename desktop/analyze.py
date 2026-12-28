@@ -6,15 +6,15 @@ from pathlib import Path
 import tempfile
 import zipfile
 
-from PySide6.QtCore import Qt, QProcess, QTimer, Signal
+from PySide6.QtCore import QAbstractTableModel,QModelIndex,Qt, QProcess, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,QComboBox,QDialog,QFormLayout,QLabel,QLineEdit,QMessageBox,
     QPlainTextEdit,QPushButton,QTabWidget,QVBoxLayout,QWidget,QFileDialog,
-    QTableWidget,QTableWidgetItem,QApplication,
+    QTableView,QTableWidget,QTableWidgetItem,QApplication,
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
-from methods import MATRIX_METHODS,TABULAR
+from methods import MATRIX_METHODS,TABULAR,EXPRESSION,expression_groups
 from sheet_formats import layout,headers,descriptive
 from receipts import pack, restore, FILES
 
@@ -31,6 +31,32 @@ def label(text=""):
     widget.setTextFormat(Qt.TextFormat.PlainText)
     widget.setWordWrap(True)
     return widget
+
+
+class FeatureModel(QAbstractTableModel):
+    """Expose large expression results without creating a widget item per cell."""
+    def __init__(self,rows,parent):
+        super().__init__(parent)
+        self.rows = rows
+
+    def rowCount(self,parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)-1
+
+    def columnCount(self,parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows[0])
+
+    def headerData(self,section,orientation,role):
+        if role==Qt.ItemDataRole.DisplayRole:
+            return self.rows[0][section] if orientation==Qt.Orientation.Horizontal else str(section+1)
+
+    def data(self,index,role):
+        if index.isValid() and role in (Qt.ItemDataRole.DisplayRole,Qt.ItemDataRole.ToolTipRole):
+            v = self.rows[index.row()+1][index.column()]
+            if v is None:
+                return "—"
+            if role==Qt.ItemDataRole.DisplayRole and isinstance(v,float):
+                return f"{v:.5g}"
+            return str(v)
 
 
 class Analyze(QDialog):
@@ -122,7 +148,14 @@ class Analyze(QDialog):
         if not key:
             return
         basic = key=="describe"
-        self.notes.setText(METHODS[key][2])
+        note = METHODS[key][2]
+        if key in EXPRESSION:
+            try:
+                ref,case = expression_groups(headers(self.book.items[self.source.currentData()]))
+                note += f"  {case} vs {ref}，正值表示 {case} 上调。"
+            except ValueError as exc:
+                note += "  "+str(exc)
+        self.notes.setText(note)
         for widget in (self.view,self.theme,self.figure_note):
             self.layout().setRowVisible(widget,key in GROUP_EFFECTS)
         self.describe_view()
@@ -130,7 +163,7 @@ class Analyze(QDialog):
         self.make_graph.setVisible(not self.uid)
         self.error.clear()
         self.error.addItems(["SD","SEM","IQR"] if basic else ["IQR"] if key in RANK else
-                            ["Source bounds"] if key=="intervals" else ["Branch support"] if key=="cluster" else
+                            ["QL F-test"] if key=="edger" else ["Source bounds"] if key=="intervals" else ["Branch support"] if key=="cluster" else
                             ["95% CI"] if key in ("fit","dose")+TEMPLATES else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
         self.layout().setRowVisible(self.annotation,key in COMPARE)
@@ -140,6 +173,8 @@ class Analyze(QDialog):
         self.confirm.setChecked(False)
         self.confirm.setVisible(not basic)
         self.confirm.setText("确认各行采用相同量纲和区间定义" if key=="intervals" else
+                             "确认输入已标准化并取 log2，两组样本独立" if key=="limma_log" else
+                             "确认输入为原始整数 counts，两组生物学重复独立，比较方向正确" if key in EXPRESSION else
                              "确认包含全部检验项，输入为未校正 p 值" if key=="volcano" else
                              "确认研究相互独立，效应方向和 SE 尺度一致" if key=="forest" else
                              "确认背景一致，已包含全部待检验的集合" if key=="enrich" else
@@ -292,6 +327,21 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
+        if title=="Features":
+            grid = QTableView()
+            grid.setModel(FeatureModel(rows,grid))
+            grid.setColumnWidth(0,155)
+            grid.setColumnWidth(len(rows[0])-1,160)
+        else:
+            grid = self.small_table(rows)
+        grid.setAlternatingRowColors(True)
+        box.addWidget(grid)
+        self.add_copy(box,rows)
+        self.tabs.addTab(page,title)
+        self.tables[title] = rows
+
+    @staticmethod
+    def small_table(rows):
         grid = QTableWidget(len(rows)-1,len(rows[0]))
         grid.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         grid.setHorizontalHeaderLabels(rows[0])
@@ -299,7 +349,7 @@ class Report(QWidget):
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
                 shown = "—" if value is None else str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","status"):
+                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","status","Feature"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):
@@ -310,8 +360,10 @@ class Report(QWidget):
                 widths[j] = max(widths[j],grid.fontMetrics().horizontalAdvance(shown)+20)
         for j,width in enumerate(widths):
             grid.setColumnWidth(j,min(width,235))
-        grid.setAlternatingRowColors(True)
-        box.addWidget(grid)
+        return grid
+
+    @staticmethod
+    def add_copy(box,rows):
         copy = QPushButton("复制结果表")
         def copy_table():
             def safe(value):
@@ -324,8 +376,6 @@ class Report(QWidget):
             QApplication.clipboard().setText("\n".join("\t".join(map(safe,row)) for row in rows))
         copy.clicked.connect(copy_table)
         box.addWidget(copy)
-        self.tabs.addTab(page,title)
-        self.tables[title] = rows
 
     def read(self,root):
         audit = json.loads((root/"analysis.json").read_text("utf8"))
@@ -356,6 +406,9 @@ class Report(QWidget):
                     self.add_table(title,list(csv.reader(f)))
         details = QPlainTextEdit()
         details.setReadOnly(True)
+        if plan["method"] in EXPRESSION:
+            # The complete feature list remains in Features and the exported audit.
+            audit = dict(audit,template_result={k:v for k,v in audit["template_result"].items() if k!="items"})
         details.setPlainText(json.dumps(audit,indent=2,ensure_ascii=False))
         self.tabs.addTab(details,"Diagnostics")
         self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
@@ -399,7 +452,7 @@ class Report(QWidget):
                         archive.write(Path(rendered.name)/"appearance.json","appearance.json")
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
                     if audit["desktop_plan"]["method"] in TABULAR:
-                        directory = "matrix" if audit["desktop_plan"]["method"] in MATRIX_METHODS else "evidence"
+                        directory = "expression" if audit["desktop_plan"]["method"] in EXPRESSION else "matrix" if audit["desktop_plan"]["method"] in MATRIX_METHODS else "evidence"
                         import io
                         from matrix_tables import tables
                         for name,rows in tables(audit["template_result"]).items():

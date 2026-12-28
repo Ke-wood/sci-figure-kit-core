@@ -447,6 +447,7 @@ class Pages(QWidget):
             kind = self.table.kind
             preset = {"Column":"games","Long":"games","Pairs":"pair_py",
                       "Intervals":"intervals","XY":"fit","Grouped":"factorial","ThreeWay":"three",
+                      "Counts":"deseq2","LogExpression":"limma_log",
                       "GroupedMatrix":"pca","Matrix":"pearson","Volcano":"volcano","Forest":"forest","Enrichment":"enrich"}.get(kind,"describe")
             return self.analyze(preset=preset,graph=True)
         if self.book.items[self.current]["kind"]=="graph":

@@ -128,7 +128,13 @@ class GraphPanel(QWidget):
         ready = bool(plan and doc.results.snapshot and
                      ("appearance" not in obj or page.rendered is not None))
         doc.export_graph.setEnabled(ready)
-        doc.save_figure.setEnabled(ready)
+        publication = obj.get("appearance",{}).get("fine",{}).get("publication",{})
+        doc.save_figure.setVisible(bool(plan or publication))
+        doc.save_figure.setEnabled(ready if plan else page.rendered is not None)
+        for name in ("font","stroke"):
+            locked = name+"_pt" in publication
+            self.sizes[name].setEnabled(not locked)
+            self.sizes[name].setToolTip("出版设置中的绝对值优先" if locked else "")
         self.undo.setEnabled(page.history.can_undo)
         self.redo.setEnabled(page.history.can_redo)
         self.note.setText(page.graph_message or "仅修改此图 · 分析结果保持不变")
@@ -243,6 +249,32 @@ class GraphPanel(QWidget):
             self.delay.start(40)
         return True
 
+    def describe(self,uid,result,error):
+        page = self.doc.pages[uid]
+        obj = self.doc.book.items[uid]
+        style = obj.get("appearance")
+        groups,problem = result
+        if not problem and groups and len(groups)<=12 and (style or {}).get("fine",{}).get("publication"):
+            payload = dict(groups=groups,error=error,points=obj["points"],chart=obj["style"])
+            key = (obj["source"],json.dumps(payload,ensure_ascii=False,allow_nan=False),style)
+            if page.render_key==key:
+                return
+            page.clear_map()
+            page.groups = groups
+            page.error, page.points, page.style = error,obj["points"],obj["style"]
+            page.problem = page.graph_message = "正在绘制出版图…"
+            if page.last_source!=key[:2]:
+                page.external = None
+            page.rendered = None
+            page.render_key = key
+            page.last_source = key[:2]
+            self.waiting[uid] = (page,key)
+            self.delay.start(110)
+            page.update()
+        else:
+            self.waiting.pop(uid,None)
+            page.display(result,error,obj["points"],obj["style"],style)
+
     def request(self,uid,report):
         doc = self.doc
         page = doc.pages[uid]
@@ -293,10 +325,13 @@ class GraphPanel(QWidget):
         try:
             root = Path(tmp.name)
             (root/"appearance.json").write_text(json.dumps(key[2],ensure_ascii=False,indent=2),"utf8")
-            for name in ("request.json","data.csv","settings.json","analysis.json","comparisons.csv","estimates.csv"):
-                shutil.copyfile(Path(report.tmp.name)/name,root/name)
+            if "plan" in self.doc.book.items[key[0]]:
+                for name in ("request.json","data.csv","settings.json","analysis.json","comparisons.csv","estimates.csv"):
+                    shutil.copyfile(Path(report.tmp.name)/name,root/name)
+            else:
+                (root/"description.json").write_text(key[1],"utf8")
             self.start()
-            self.timeout.start(60000)
+            self.timeout.start(120000)
             message = dict(folder=tmp.name,style=key[2])
             self.proc.write((json.dumps(message)+"\n").encode())
         except OSError as exc:
@@ -360,12 +395,15 @@ class GraphPanel(QWidget):
                     page.graph_message = "无法定位元素 · "+error
                     page.pending = None
             elif not error:
-                img = QPixmap(str(Path(tmp.name)/"out.png"))
+                # Keep the 144 dpi preview for large publication files; export uses the original.
+                name = "preview.png" if key[2].get("fine",{}).get("publication") else "out.png"
+                img = QPixmap(str(Path(tmp.name)/name))
                 if img.isNull():
                     error = "无法读取预览"
                 else:
                     page.external = img
                     page.rendered = tmp
+                    page.problem = ""
             if len(key)==3:
                 page.graph_message = "绘图失败，请调整或恢复外观 · "+error if error else warning
             if error and len(key)==3:

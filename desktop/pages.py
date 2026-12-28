@@ -122,7 +122,7 @@ class Pages(QWidget):
         self.export_graph.clicked.connect(self.export_current_graph)
         layout.addWidget(self.export_graph)
         self.save_figure = QPushButton("仅导出图形 · PDF / SVG / PNG")
-        self.save_figure.clicked.connect(lambda: self.results.save_figure(self.pages[self.current].rendered))
+        self.save_figure.clicked.connect(self.save_current_figure)
         layout.addWidget(self.save_figure)
         self.adjust_button = QPushButton("＋ 下游多重校正与区间图")
         self.adjust_button.clicked.connect(lambda:self.manage("adjustment"))
@@ -247,7 +247,7 @@ class Pages(QWidget):
             result = self.book.result(analysis)
             error = self.book.items[analysis]["error"]
             if obj["kind"] == "graph":
-                page.display(result,error,obj["points"],obj["style"],obj.get("appearance"))
+                self.graph_panel.describe(uid,result,error)
                 continue
             page.display(path, result, error)
 
@@ -354,6 +354,13 @@ class Pages(QWidget):
                 self.mark()
             self.redraw(self.book.affected(uid))
             self.refresh()
+
+    def save_current_figure(self):
+        page = self.pages[self.current]
+        if isinstance(self.results,Report):
+            self.results.save_figure(page.rendered)
+        elif page.rendered:
+            Report.export_file(self,page.rendered)
 
     def export_current_graph(self):
         page = self.pages[self.current]

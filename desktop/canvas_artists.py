@@ -59,7 +59,11 @@ def prepare(fig,method,fine):
             continue
         for role,obj in (("x",ax.xaxis.label),("y",ax.yaxis.label),("heading",ax.title),
                          ("left",ax._left_title),("right",ax._right_title)):
-            add(obj,"text",f"{i}:{role}",None)
+            key = "summary" if method=="describe" and role=="left" else f"{i}:{role}"
+            add(obj,"text",key,None)
+        if method=="describe":
+            for tick in ax.get_xticklabels():
+                add(tick,"text","group:"+tick.get_text().rsplit("\n(n",1)[0],None)
         for j,t in enumerate(ax.texts):
             gid = t.get_gid() or ""
             if gid.startswith("sig-"):

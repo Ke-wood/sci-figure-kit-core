@@ -36,7 +36,9 @@ if __name__=="__main__":
             style.update(title="Saved estimates",theme="mono",marker=120,stroke=115,font=105,grid=False)
             style["fine"] = dict(width=150,cap=5,line="dashed",ink="#823456",opacity=30,
                                  colors={str(request["rows"][0][0]):"#123fab"},posthoc=True,
-                                 offset=3,rise=4,spacing=2)
+                                 offset=3,rise=4,spacing=2,
+                                 publication=dict(width_mm=180,height_mm=115,dpi=300,
+                                                  family="Arial",font_pt=8,stroke_pt=.8))
             if method!="factorial":
                 style["fine"]["axes"] = {"x" if method=="intervals" else "y":{"min":-10,"max":100,"step":10}}
             if style["view"]=="dot":
@@ -66,7 +68,7 @@ if __name__=="__main__":
                 assert b"#345678" in (folder/"out.svg").read_bytes(),method
             assert all(p.read_bytes()==v for p,v in original.items())
             svg = (folder/"out.svg").read_bytes()
-            assert b"Saved estimates" in svg
+            assert b"Saved estimates" in svg and b"Arial" in svg
             if method not in ("factorial","fit","dose"):
                 assert b"#123fab" in svg,method
                 assert b"#823456" in svg,method

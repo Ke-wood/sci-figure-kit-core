@@ -18,6 +18,7 @@ from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
 from canvas_artists import prepare,write_map
+from publication_render import configure,check_layout,descriptive,typography
 
 
 @lru_cache(maxsize=2)
@@ -129,21 +130,30 @@ def render(folder,style,preview=None):
     try:
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
                              "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
-            fig = figure(folder,style)
-            audit = json.loads((folder/"analysis.json").read_text("utf8"))
-            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS)
+            if (folder/"description.json").exists():
+                fig = descriptive(json.loads((folder/"description.json").read_text("utf8")),style)
+                audit = {"desktop_plan":{"method":"describe"}}
+            else:
+                fig = figure(folder,style)
+                audit = json.loads((folder/"analysis.json").read_text("utf8"))
+            publication = style.get("fine",{}).get("publication",{})
+            decorate(fig,style,audit["desktop_plan"]["method"] in GROUP_EFFECTS+("describe",))
+            configure(fig,publication)
             warning = apply_fine(fig,style.get("fine",{}),audit)
+            typography(fig,publication)
             method = audit["desktop_plan"]["method"]
             fig.set_dpi(144)
             prepared = prepare(fig,method,style.get("fine",{}))
             if preview:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
+                layout = check_layout(fig,publication)
+                warning = " · ".join(filter(None,[warning,layout]))
                 write_map(fig,method,prepared,folder/"hits.json")
                 if not preview():
                     return
                 fig.set_layout_engine("none")
             for ext in ("png","pdf","svg"):
-                fig.savefig(folder/("out."+ext),dpi=300)
+                fig.savefig(folder/("out."+ext),dpi=publication.get("dpi",300))
             return warning
     finally:
         plt.close("all")

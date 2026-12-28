@@ -59,6 +59,7 @@ class StyleBar(QWidget):
         super().__init__()
         self.panel = panel
         self.shared = panel.doc.styles
+        self.setStyleSheet("QPushButton {padding: 4px 3px;}")
         row = QHBoxLayout(self)
         row.setContentsMargins(0,0,0,0)
         self.copy_button = QPushButton("复制样式")

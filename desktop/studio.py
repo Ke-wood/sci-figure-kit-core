@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
 )
 
 from pages import Pages
+from navigation import Browser,rebuild
+from PySide6.QtGui import QShortcut
 from linked import linked_sample, upgrade
 from grid import NewSheet
 from sheet_formats import FORMATS
@@ -31,11 +33,16 @@ QToolBar {padding:7px;spacing:6px;border-bottom:1px solid #dbe1e7;}
 QToolButton,QPushButton,QComboBox {border:1px solid #dbe1e7;border-radius:5px;
     background:white;padding:5px 8px;}
 QToolButton:checked,QPushButton:hover,QToolButton:hover {background:#deefeb;color:#125e54;}
-QTreeWidget::item {height:32px;padding:2px;border-radius:5px;}
+QWidget#browser {background:#f4f6f8;}
+QWidget#browser QToolButton {padding:2px;border:none;background:transparent;}
+QWidget#browser QToolButton:hover {background:#dcece9;}
+QWidget#browser QLineEdit {padding:5px;border:1px solid #dce3e7;border-radius:5px;background:white;}
+QTreeWidget::item {height:27px;padding:2px;border-radius:4px;}
+QTreeWidget::item:hover {background:#e7edef;}
 QTreeWidget::item:selected {background:#dcece9;color:#105951;}
 QSplitter::handle {background:#dce1e7;}
 QTabWidget::pane,QPlainTextEdit,QTableWidget {background:white;border:1px solid #e1e5eb;}
-QTabBar::tab {background:#edf0f4;padding:9px 12px;}
+QTabBar::tab {background:#edf0f4;padding:7px 9px;}
 QTabBar::tab:selected {background:white;color:#10675c;border-top:2px solid #188477;}
 QHeaderView::section {background:#f3f6f9;padding:7px;border:0;}
 QLabel#heading {font-weight:bold;color:#126c62;padding:8px 2px;}
@@ -168,8 +175,8 @@ class Studio(QMainWindow):
         self.setCentralWidget(self.split)
         self.split.setHandleWidth(3)
         self.projects = {}
-        self.workspace = self.tree("工作区", "本地与合成样例")
-        self.objects = self.tree("项目", "导航")
+        self.workspace = Browser("工作区","查找项目",self.split)
+        self.objects = Browser("项目","查找对象  Ctrl+P",self.split)
         from layout_view import GraphDrag
         self.drag_graph = GraphDrag(self)
         self.nav = []
@@ -204,7 +211,7 @@ class Studio(QMainWindow):
         self.workspace.expandAll()
         self.workspace.currentItemChanged.connect(self.switch)
         self.workspace.setCurrentItem(self.workspace.topLevelItem(0).child(0))
-        self.split.setSizes([170, 166, 690, 268])
+        self.split.setSizes([168,202,670,280])
         for i in range(4):
             self.split.setStretchFactor(i, int(i == 2))
             self.split.setCollapsible(i, False)
@@ -215,6 +222,7 @@ class Studio(QMainWindow):
             action.setChecked(True)
             action.toggled.connect(lambda on, i=index: self.split.widget(i).setVisible(on))
             self.visibility.append(action)
+        self.install_navigation()
         self.menu = QMenu("桌面插件", self)
         button = QPushButton("桌面插件")
         button.setMenu(self.menu)
@@ -274,14 +282,37 @@ class Studio(QMainWindow):
             doc.references.clear()
             doc.references.addItems(["引用科研 Mod…", *names])
 
-    def tree(self, name, heading):
-        box = panel(name)
-        view = QTreeWidget()
-        view.setHeaderLabel(heading)
-        view.setIndentation(13)
-        box.layout().addWidget(view)
-        self.split.addWidget(box)
-        return view
+    def install_navigation(self):
+        self.rail_sizes = self.options.value("rails/widths",[168,202,280])
+        try:
+            a,b,c = [max(115,min(620,int(v))) for v in self.rail_sizes]
+        except (ValueError,TypeError):
+            a,b,c = 168,202,280
+        self.rail_sizes = [a,b,c]
+        self.split.setSizes([a,b,max(380,self.width()-a-b-c),c])
+        for i,action in enumerate(self.visibility):
+            action.setToolTip(action.text()+f"    Ctrl+Alt+{i+1}")
+            action.setShortcut(f"Ctrl+Alt+{i+1}")
+        self.split.splitterMoved.connect(self.remember_widths)
+        for key,fn in (("Ctrl+P",lambda:self.focus_search(1)),
+                       ("Ctrl+Shift+P",lambda:self.focus_search(0)),
+                       ("Ctrl+W",lambda:self.active.tabs.dismiss(self.active.tabs.currentIndex())),
+                       ("Ctrl+Shift+T",lambda:self.active.tabs.reopen())):
+            QShortcut(key,self).activated.connect(fn)
+        rename = QShortcut("F2",self.objects)
+        rename.setContext(Qt.ShortcutContext.WidgetShortcut)
+        rename.activated.connect(lambda:self.active.manage("rename"))
+
+    def focus_search(self,index):
+        self.visibility[index].setChecked(True)
+        field = (self.workspace,self.objects)[index].search
+        field.setFocus()
+        field.selectAll()
+
+    def remember_widths(self,*_):
+        for n,i in enumerate((0,1,3)):
+            if self.split.sizes()[i]>0:
+                self.rail_sizes[n] = self.split.sizes()[i]
 
     def switch(self, item):
         key = item.data(0, Qt.ItemDataRole.UserRole) if item else None
@@ -303,6 +334,7 @@ class Studio(QMainWindow):
         self.active = doc
         self.source_status()
         self.sync_status()
+        self.objects.search.setToolTip("当前项目 · "+item.text(0))
         self.objects.setHeaderLabel(item.text(0))
         self.rebuild_nav(doc)
         self.statusBar().showMessage(str(key) if doc.folder else "合成样例   /   " + key)
@@ -379,28 +411,17 @@ class Studio(QMainWindow):
     def rebuild_nav(self, doc):
         if doc is not self.active:
             return
-        self.objects.blockSignals(True)
-        self.objects.clear()
-        self.nav = []
-        sections = {kind:QTreeWidgetItem(self.objects,[name]) for kind,name in
-                    [("table","Data Tables"),("analysis","Analyses"),("graph","Graphs"),("layout","Layouts")]}
-        for index, (uid, item) in enumerate(doc.book.items.items()):
-            node = QTreeWidgetItem(sections["analysis" if item["kind"]=="adjustment" else item["kind"]],[item["name"]])
-            node.setData(0,Qt.ItemDataRole.UserRole,index)
-            node.setToolTip(0,doc.tabs.tabToolTip(index))
-            self.nav.append(node)
-        self.objects.expandAll()
-        self.objects.blockSignals(False)
-        self.select_nav(doc.tabs.currentIndex())
+        rebuild(self,doc)
 
     def navigate(self, item):
-        index = item.data(0, Qt.ItemDataRole.UserRole) if item else None
-        if index is not None:
-            self.active.tabs.setCurrentIndex(index)
+        uid = item.data(0, Qt.ItemDataRole.UserRole) if item else None
+        if uid in self.active.pages:
+            self.active.tabs.setCurrentWidget(self.active.pages[uid])
 
     def select_nav(self, index):
-        if 0 <= index < len(self.nav):
-            self.objects.setCurrentItem(self.nav[index])
+        widget = self.active.tabs.widget(index)
+        if widget and widget.object_uid in self.nodes:
+            self.objects.setCurrentItem(self.nodes[widget.object_uid])
 
     def toggle(self, key, on, action):
         try:
@@ -621,6 +642,10 @@ class Studio(QMainWindow):
                         pending.timer.start(3000)
                 event.ignore()
                 return
+        self.options.setValue("rails/widths",self.rail_sizes)
+        for i,action in enumerate(self.visibility):
+            self.options.setValue(f"visible{i}",action.isChecked())
+        self.options.sync()
         for doc in self.projects.values():
             doc.stop_renderers()
             if doc.sources:

@@ -14,6 +14,7 @@ from methods import prepare_input, COMPARE, ADJUST
 from followup import Followup
 from graph_panel import GraphPanel
 from layout_view import LayoutPage,LayoutTools
+from navigation import ObjectTabs
 
 TITLES = {"table": "Data", "analysis": "Summary", "graph": "Graph","adjustment":"Adjusted","layout":"Layout"}
 
@@ -85,7 +86,7 @@ class Pages(QWidget):
     structure = Signal()
 
     def setup_pages(self, layout):
-        self.tabs = QTabWidget()
+        self.tabs = ObjectTabs(self)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.currentChanged.connect(self.refresh)
         self.tabs.tabBarDoubleClicked.connect(self.rename_tab)
@@ -179,6 +180,9 @@ class Pages(QWidget):
                 self.make_page(uid)
             self.tabs.setCurrentIndex(next((i for i, v in enumerate(self.book.items.values())
                                             if v["kind"] == "graph"), 0))
+            if self.tabs.count()>5:
+                self.tabs.isolate(self.tabs.currentIndex())
+                self.tabs.history.clear()
         self.redraw(self.book.items)
         for obj in data.get("objects",[]):
             if "snapshot" in obj:
@@ -205,6 +209,7 @@ class Pages(QWidget):
                 page.refreshed.connect(lambda: self.report_changed(uid,page))
         else:
             page = Preview()
+        page.object_uid = uid
         self.pages[uid] = page
         self.tabs.addTab(page,obj["name"].replace("&","&&"))
 
@@ -270,7 +275,7 @@ class Pages(QWidget):
     def refresh(self):
         if self.tabs.currentIndex() < 0:
             return
-        self.current = list(self.pages)[self.tabs.currentIndex()]
+        self.current = self.tabs.currentWidget().object_uid
         self.chat.follow()
         book, uid = self.book, self.current
         chain = book.lineage(uid)

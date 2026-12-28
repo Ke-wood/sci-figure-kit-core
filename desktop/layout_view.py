@@ -33,9 +33,8 @@ class GraphDrag(QObject):
         pos = event.position().toPoint()
         if kind==QEvent.Type.MouseButtonPress and event.button()==LEFT:
             node = self.host.objects.itemAt(pos)
-            index = node.data(0,Qt.ItemDataRole.UserRole) if node else None
-            if index is not None:
-                uid = list(doc.pages)[index]
+            uid = node.data(0,Qt.ItemDataRole.UserRole) if node else None
+            if uid in doc.pages:
                 if doc.book.items[uid]["kind"]=="graph":
                     self.press = pos,uid
                     return True

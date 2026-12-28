@@ -63,8 +63,9 @@ def note(layout, text):
 
 
 class Project(Pages):
-    def __init__(self, key, offset, backend):
+    def __init__(self, key, offset, backend, styles=None):
         super().__init__()
+        self.styles = styles
         self.key = key
         self.dirty = False
         self.folder = self.revision = self.node = None
@@ -137,6 +138,8 @@ class Studio(QMainWindow):
         self.registry, issues = discover(Path(__file__).parent / "plugins")
         self.plugin_issues = issues + ([self.prefs.error] if self.prefs.error else [])
         directory = self.prefs.path.parent
+        from style_transfer import SharedStyles
+        self.styles = SharedStyles(directory)
         self.options = QSettings(str(directory/"studio.ini"), QSettings.Format.IniFormat)
         self.mod_options = QSettings(str(directory/"mod-references.ini"), QSettings.Format.IniFormat)
         bar = QToolBar()
@@ -187,7 +190,7 @@ class Studio(QMainWindow):
                 key = name + "  /  " + title
                 item = QTreeWidgetItem(group, [title])
                 item.setData(0, Qt.ItemDataRole.UserRole, key)
-                doc = Project(key, 5*len(self.projects), backend)
+                doc = Project(key, 5*len(self.projects), backend,self.styles)
                 if title == "多表关联":
                     doc.populate(linked_sample())
                 else:
@@ -436,7 +439,7 @@ class Studio(QMainWindow):
             root.setToolTip(0, str(folder.parent))
             self.roots[folder.parent] = root
         root = self.roots[folder.parent]
-        doc = Project(str(folder), 0, self.backend)
+        doc = Project(str(folder), 0, self.backend,self.styles)
         doc.populate(data)
         doc.folder, doc.revision = folder, revision
         doc.chat.attach(self.prefs.path.parent,disk["id"])

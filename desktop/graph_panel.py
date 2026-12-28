@@ -2,6 +2,7 @@
 import json
 from copy import deepcopy
 from fine_controls import FineControls
+from style_transfer import StyleBar
 from PySide6.QtGui import QShortcut
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QHBoxLayout
@@ -38,6 +39,8 @@ class GraphPanel(QWidget):
         history.addWidget(self.undo)
         history.addWidget(self.redo)
         form.addRow(history)
+        self.styles = StyleBar(self)
+        form.addRow(self.styles)
         self.title = QLineEdit()
         self.title.setMaxLength(64)
         self.title.setPlaceholderText("可选标题")

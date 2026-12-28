@@ -278,6 +278,8 @@ class Studio(QMainWindow):
         self.statusBar().addPermanentWidget(self.sync_button)
         self.sync_status()
         self.statusBar().showMessage("合成样例   /   使用文件菜单新建项目或另存副本")
+        from workspace_session import restore
+        restore(self)
 
     def dialog(self, cls):
         window = cls(self)
@@ -493,13 +495,15 @@ class Studio(QMainWindow):
             self.split.setSizes([*sizes[:2],max(350,sizes[2]+sizes[3]-350),350])
         self.active.draft.setFocus()
 
-    def open_path(self, folder):
+    def open_path(self, folder, expected=None):
         folder = Path(folder).resolve()
         self.workspace.search.clear()
         if folder in self.projects:
             self.workspace.setCurrentItem(self.projects[folder].node)
             return
         disk, revision, _ = load_snapshot(folder/NAME)
+        if expected is not None and disk["id"]!=expected:
+            raise ValueError("项目身份已变化")
         data = disk["data"]
         if folder.parent not in self.roots:
             root = QTreeWidgetItem(self.workspace, [folder.parent.name or str(folder.parent)])
@@ -685,6 +689,8 @@ class Studio(QMainWindow):
                         pending.timer.start(3000)
                 event.ignore()
                 return
+        from workspace_session import save
+        save(self)
         self.options.setValue("rails/widths",self.rail_sizes)
         for i,action in enumerate(self.visibility):
             self.options.setValue(f"visible{i}",action.isChecked())

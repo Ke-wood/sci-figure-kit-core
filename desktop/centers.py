@@ -92,6 +92,9 @@ class Settings(QDialog):
         self.auto = QCheckBox("停止编辑 3 秒后保存本地项目（含草稿）")
         self.auto.setChecked(host.options.value("autosave",False,type=bool))
         form.addRow("自动保存", self.auto)
+        self.session = QCheckBox("重开本机项目、标签页与画布视图")
+        self.session.setChecked(host.options.value("session/enabled",True,type=bool))
+        form.addRow("启动时", self.session)
         message(box,"默认误差仅用于新表。AI 只在点击发送后调用所选 CLI，可先检查发送内容。")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel)
@@ -104,6 +107,9 @@ class Settings(QDialog):
     def accept(self):
         host = self.parent()
         host.options.setValue("autosave", self.auto.isChecked())
+        host.options.setValue("session/enabled",self.session.isChecked())
+        if not self.session.isChecked():
+            host.options.remove("session/openProjects")
         for name, field in (("font",self.font_size), ("error",self.error), ("cli",self.cli)):
             host.options.setValue(name, field.currentText())
         for i, check in enumerate(self.visibility):

@@ -42,9 +42,16 @@ class Layers(Section):
         reset = QPushButton("还原为当前图型")
         reset.clicked.connect(lambda:self.commit({}))
         self.content.addWidget(reset)
+        self.compose = QPushButton("系列、左右错位与坐标轴…")
+        self.compose.clicked.connect(self.edit_series)
+        self.content.addWidget(self.compose)
         self.legend = QCheckBox("显示可拖动组色图例")
         self.legend.clicked.connect(lambda checked:self.panel.fine.set_value("group_legend",checked or None))
         self.content.addWidget(self.legend)
+
+    def edit_series(self):
+        from composition_ui import Compose
+        Compose(self.panel,self.names).exec()
 
     def bind(self,obj,names):
         self.setVisible(bool(names))
@@ -53,6 +60,7 @@ class Layers(Section):
         self.scope.addItem("全部组",None)
         for name in names:
             self.scope.addItem(name,name)
+        self.compose.setVisible(obj.get("appearance",{}).get("view")=="original")
         self.legend.setVisible(obj.get("appearance",{}).get("view")=="original")
         self.legend.setChecked(self.panel.fine.data.get("group_legend",False))
         while self.cells.count():

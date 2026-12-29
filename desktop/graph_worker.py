@@ -204,7 +204,14 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                     data["groups"] = template("interval_display.py")["summarize"](data["groups"],kind)
                     data["error"] = kind
                 dist = template("group_effects.py")["distribution"] if style.get("fine",{}).get("layers") or data["chart"] in ("box","violin","raincloud") else None
-                fig = descriptive(data,style,dist)
+                composition = style.get("fine",{}).get("composition")
+                if composition:
+                    from composition import default_group
+                    if composition.get("detail")=="break" and (shared or linked or probe or style["fine"].get("axes")):
+                        raise ValueError("断轴需使用独立自动范围，请先解除共享或手动范围")
+                    fig = template("series_plot.py")["plot"](data,style,COLORS[style["theme"]],default_group)
+                else:
+                    fig = descriptive(data,style,dist)
                 audit = {"desktop_plan":{"method":"describe"}}
             else:
                 fig = figure(folder,style)

@@ -191,20 +191,31 @@ else:
         combinations = {"raw":("dot",["points"]),"bars_only":("bar",["bar"]),
                         "bar_box":("box",["bar","box"]),"box_only":("box",["box"])}
         if not plan:
+            items.update(split_right="左半琴 · 右空心点",split_left="左空心点 · 右半琴")
             items.update(raw="仅散点",bars_only="仅柱",bar_box="柱＋箱线",box_only="仅箱线")
         custom = (obj or {}).get("appearance",{}).get("fine",{}).get("layers")
-        if custom:
+        composition = (obj or {}).get("appearance",{}).get("fine",{}).get("composition")
+        if custom or composition:
             items = {"custom":"当前组合 · 自定义图层",**items}
         cards = []
         for choice in items:
             key = combinations[choice][0] if not plan and choice in combinations else choice
+            if choice in ("split_right","split_left"):
+                key = "raincloud"
             if choice=="custom":
                 key = obj["appearance"]["view"] if plan else obj["style"]
             card = dict(style=variant(obj,plan,key))
             if choice=="custom":
-                card["style"]["fine"]["layers"] = custom
+                if custom:
+                    card["style"]["fine"]["layers"] = custom
+                if composition:
+                    card["style"]["fine"]["composition"] = composition
             if not plan:
                 points = obj["points"] if choice=="custom" else True
+                if choice in ("split_right","split_left"):
+                    from composition import default_group,split
+                    card["style"]["fine"]["composition"] = dict(groups={
+                        name:split(default_group(name),choice=="split_right") for name,*_ in groups})
                 if choice in combinations:
                     active = combinations[choice][1]
                     points = "points" in active

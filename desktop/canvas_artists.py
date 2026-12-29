@@ -89,6 +89,12 @@ def design_points(fig,fine):
 
 def prepare(fig,method,fine):
     dots = design_points(fig,fine) if hasattr(fig,"design_colors") else observations(fig.axes[0],method,fine)
+    if method=="describe" and fine.get("composition"):
+        for extra in fig.axes[1:]:
+            dots.extend(observations(extra,method,fine))
+        for axis in fig.axes:
+            for inset in axis.child_axes:
+                observations(inset,method,fine)
     targets = []
     def add(obj,kind,key,label):
         if obj is not None and obj.get_visible() and obj.get_text():

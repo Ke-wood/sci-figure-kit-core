@@ -62,6 +62,8 @@ def prepare_page(folder,item):
             style["theme"] = "color"
         if "theme" in cfg:
             style["theme"] = cfg["theme"]
+        if colors and any(g["series"] for g in fine.get("composition",{}).get("groups",{}).values()):
+            raise ValueError("多系列已按系列着色，请关闭整页按来源组锁色与图例")
         if cfg.get("legend"):
             fine.pop("group_legend",None)
         if colors and groups:

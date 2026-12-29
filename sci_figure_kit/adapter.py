@@ -19,10 +19,12 @@ from receipts import restore,FILES
 from hybrid import TYPES
 from composition import default_group,split
 from domain_core import TOOLS,execute
+import extensions as ext
 
 VERSION = "sci-figure/adapter/1"
 ACTIONS = {
-    "discover":[], "inspect":["source"], "table":["source","dest"],
+    "discover":[],"remix":["source","graph","dest","extensions"],
+    "extend":["source","dest","extension","unit"], "inspect":["source"], "table":["source","dest"],
     "analyze":["source","dest","method","unit"],"analyze_request":["source","dest"],
     "graph":["source","dest"],"intervals":["source","dest"],
     "layout":["graphs","dest"],"export_layout":["source","dest"],
@@ -66,7 +68,7 @@ def discover(method=None):
         mods = {k:v for k,v,*_ in inventory(folder,vendor_file())}
     except (OSError,ValueError) as exc:
         mods = {"error":str(exc)}
-    return dict(version=VERSION,core=revision(CORE),mods_revision=revision(folder.parent),
+    return dict(version=VERSION,extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
                 methods=caps,domains={k:dict(mod=v[0],name=v[1],csv=v[2],note=v[3]) for k,v in TOOLS.items()},
                 actions=ACTIONS,mods=mods,profiles=list(PROFILES),themes=list(THEMES),
                 hybrid=list(TYPES),custom="Python SDK callable or frozen R/Python PNG",
@@ -104,7 +106,7 @@ def from_project(source,dest,analysis):
     obj = matches[0]
     data = items[obj["source"]]
     if "plan" not in obj:
-        return op.analyze(data,dest,"describe","descriptive only",interval=obj["error"])
+        return op.analyze(data,dest,"describe","descriptive only",interval=obj["error"],_trace=obj.get("extensions"))
     if not obj.get("snapshot"):
         raise ValueError("分析结果过期或缺失，需要先在工作台计算")
     plan = obj["plan"]
@@ -113,7 +115,7 @@ def from_project(source,dest,analysis):
         restore(obj["snapshot"],req,data["id"],root)
         for name in FILES[6:]:
             (root/name).unlink()
-        op.seal(root,data,plan,FILES[:6])
+        op.seal(root,data,plan,FILES[:6],obj.get("extensions"))
     return Path(dest)
 
 
@@ -145,17 +147,19 @@ def render_layout(source,dest,formats=("pdf","svg","png"),page=None):
 def inspect(source):
     p = Path(source)
     if (p/"result.json").exists():
-        return dict(type="AnalysisResult",plan=op.verify(p),verified=True)
+        return dict(type="AnalysisResult",plan=op.verify(p),verified=True,
+                    extensions=op.load(p/"result.json").get("extensions",[]))
     if (p/"graph.json").exists():
         meta = op.load(p/"graph.json")
         return dict(type=meta["schema"],view=meta.get("view"),warning=meta.get("warning"),
+                    extensions=meta.get("extensions",[]),
                     checks=op.load(p/"proof.json") if (p/"proof.json").exists() else [])
     if (p/"table.json").is_file():
         obj = op.load(p/"table.json")
         validate_links(dict(objects=[obj],draft=""))
         return dict(type="DataTable",layout=obj["layout"],columns=obj["headers"],rows=len(obj["rows"]))
     doc = read_project(p/"project" if (p/"project"/"figure-studio.json").is_file() else p)
-    return dict(type="Project",objects=[{k:v for k,v in o.items() if k in ("id","kind","name","source")}
+    return dict(type="Project",objects=[{k:v for k,v in o.items() if k in ("id","kind","name","source","extensions")}
                                         for o in doc["objects"]])
 
 
@@ -169,8 +173,8 @@ def dispatch(request):
         if k not in request:
             raise ValueError("缺少参数 "+k)
     common = {"schema","action",*ACTIONS[action]}
-    optional = dict(discover=["method"],table=["layout"],analyze=["layout","options"],
-                    graph=["layout","style","view","layers","points","project","split"],
+    optional = dict(extend=["layout"],discover=["method"],table=["layout"],analyze=["layout","options"],
+                    graph=["layout","style","view","layers","points","project","split","extensions"],
                     intervals=["style","layers","project"],layout=["options"],export_layout=["formats","page"])
     if set(request)-common-set(optional.get(action,[])):
         raise ValueError("未识别的参数 "+str(set(request)-common-set(optional.get(action,[]))))
@@ -188,6 +192,10 @@ def dispatch(request):
         validate_links(dict(objects=[data],draft=""))
         with op.output(dest) as root:
             op.dump(root/"table.json",data)
+    elif action=="extend":
+        extension_analysis(read_table(source,layout),dest,request["extension"],request["unit"])
+    elif action=="remix":
+        remix(source,dest,request["graph"],request["extensions"])
     elif action=="analyze":
         op.analyze(read_table(source,layout),dest,method,request["unit"],**options)
     elif action=="analyze_request":
@@ -195,7 +203,7 @@ def dispatch(request):
     elif action=="graph":
         frozen = isinstance(source,str) and (Path(source)/"result.json").is_file()
         data = Path(source) if frozen else read_table(source,layout)
-        kwargs = {k:request[k] for k in ("view","style","layers","points","project") if k in request}
+        kwargs = {k:request[k] for k in ("view","style","layers","points","project","extensions") if k in request}
         if request.get("split"):
             if request["split"] not in ("left","right"):
                 raise ValueError("split 必须为 left 或 right")
@@ -226,3 +234,35 @@ def dispatch(request):
             shutil.copyfile(source,root/"input.csv")
             execute(method,root)
     return dict(action=action,dest=str(dest.absolute()),files=sorted(p.name for p in dest.iterdir()))
+
+
+def extension_analysis(data,dest,step,unit):
+    plan,stamp = ext.analyze_plan(ext.discover()["entries"],step,unit)
+    method = plan.pop("method")
+    plan.pop("unit")
+    if method=="describe":
+        plan.pop("annotation")
+    return op.analyze(data,dest,method,unit,_trace=[stamp],**plan)
+
+
+def remix(source,dest,graph,steps):
+    """Save an independent editable project, preserving all source and layout IDs."""
+    from uuid import uuid4
+    source = Path(source)
+    doc = read_project(source/"project" if (source/"project"/"figure-studio.json").exists() else source)
+    items = {o["id"]:o for o in doc["objects"]}
+    targets = [o for o in doc["objects"] if o["kind"]=="graph" and graph in (o["id"],o["name"])]
+    if len(targets)!=1:
+        raise ValueError("请指定唯一图形 ID")
+    obj = targets[0]
+    analysis = items[obj["source"]]
+    table = items[analysis["source"]]
+    changed = ext.compose(ext.discover()["entries"],steps,obj,analysis.get("plan",{}),table)
+    obj.update(changed)
+    validate_links(doc)
+    with op.output(dest) as root:
+        target = root/"figure-studio.json"
+        op.dump(target,dict(format="figure-studio/2",id=str(uuid4()),version=str(uuid4()),data=doc))
+        if target.stat().st_size>64*1024*1024:
+            raise ValueError("项目超过 64 MiB")
+    return Path(dest)

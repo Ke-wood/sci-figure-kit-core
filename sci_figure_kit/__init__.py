@@ -11,6 +11,8 @@ from operations import (table,from_csv,analyze,analyze_request,graph,custom,layo
                         capabilities,verify)
 from composition import default_group,split
 from hybrid import image_layer
-from .adapter import discover,dispatch,render_layout,from_project,graph_intervals
+from .adapter import discover,dispatch,render_layout,from_project,graph_intervals,extension_analysis,remix
 
-__version__ = "2.5.2"
+from .analyzer import Analyzer
+
+__version__ = "2.5.3"

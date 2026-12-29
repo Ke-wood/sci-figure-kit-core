@@ -199,11 +199,14 @@ class Studio(QMainWindow):
         bar.addSeparator()
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
-        bar.addAction("Analyze",lambda:self.active.analyze())
+        from extension_dialog import install_menu
+        install_menu(self,bar,bar.addAction("Analyze",lambda:self.active.analyze()),"analysis")
         from domain_analysis import Domain
         bar.addAction("领域分析",lambda:self.dialog(Domain))
-        bar.addAction("Graph",self.open_graph)
+        install_menu(self,bar,bar.addAction("Graph",self.open_graph),"graph")
         bar.addAction("图型图库",self.gallery)
+        from extension_dialog import Extensions
+        bar.addAction("Mod 组合",lambda:self.dialog(Extensions))
         bar.addAction("＋ Layout",lambda:self.active.manage("layout"))
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)

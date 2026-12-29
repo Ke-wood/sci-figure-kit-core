@@ -3,7 +3,7 @@ from copy import deepcopy
 import time
 
 
-FIELDS = ("style", "points", "appearance")
+FIELDS = ("style", "points", "appearance", "extensions")
 LIMIT = 50
 MERGE_SECONDS = 0.5
 

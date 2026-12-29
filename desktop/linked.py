@@ -35,6 +35,10 @@ def validate_links(data):
             if "snapshot" in obj:
                 extras.add("snapshot")
             validate_plan(obj["plan"])
+        if kind in ("graph","analysis") and "extensions" in obj:
+            from extensions import validate_trace
+            validate_trace(obj["extensions"])
+            extras.add("extensions")
         if set(obj) != {"id", "kind", "name"} | required[kind] | extras:
             raise ValueError("项目对象字段无效")
         uid, name = obj["id"], obj["name"]

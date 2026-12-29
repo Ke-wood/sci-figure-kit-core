@@ -80,7 +80,7 @@ def capabilities():
             for k,v in METHODS.items()}
 
 
-def analyze(data,dest,method,unit,**options):
+def analyze(data,dest,method,unit,*,_trace=None,**options):
     """Run a validated plan using the same worker as Analyze. No figure is generated."""
     if method not in METHODS or not isinstance(unit,str) or not unit.strip():
         raise ValueError("请选择分析方法并注明实验单位")
@@ -102,12 +102,12 @@ def analyze(data,dest,method,unit,**options):
                 for n,v,m,e in groups:
                     bounds = e if isinstance(e,tuple) else (m-e,m+e)
                     writer.writerow([n,len(v),m,*bounds,plan["interval"]])
-            seal(root,data,plan,["analysis.json","estimates.csv"])
+            seal(root,data,plan,["analysis.json","estimates.csv"],_trace)
         return Path(dest)
-    return analyze_request(prepare_input(data,plan),dest,data)
+    return analyze_request(prepare_input(data,plan),dest,data,_trace)
 
 
-def analyze_request(request,dest,data=None):
+def analyze_request(request,dest,data=None,_trace=None):
     plan = request["plan"]
     validate_plan(plan)
     if data is not None and prepare_input(data,plan)!=request:
@@ -122,20 +122,28 @@ def analyze_request(request,dest,data=None):
             raise RuntimeError("统计流程意外生成图像")
         if (root/"rendered").exists():
             shutil.rmtree(root/"rendered")
-        seal(root,data,plan,FILES[:6])
+        seal(root,data,plan,FILES[:6],_trace)
     return Path(dest)
 
 
-def seal(root,data,plan,files):
+def seal(root,data,plan,files,trace=None):
     dump(root/"source.json",data)
     checks = {n:digest(root/n) for n in [*files,"source.json"]}
-    dump(root/"result.json",dict(schema=RESULT,plan=plan,files=checks))
+    record = dict(schema=RESULT,plan=plan,files=checks)
+    if trace:
+        from extensions import validate_trace
+        validate_trace(trace)
+        record["extensions"] = trace
+    dump(root/"result.json",record)
 
 
 def verify(root):
     record = load(root/"result.json")
     plan = record["plan"]
     names = ["analysis.json","estimates.csv"] if plan["method"]=="describe" else FILES[:6]
+    if "extensions" in record:
+        from extensions import validate_trace
+        validate_trace(record["extensions"])
     if record.get("schema")!=RESULT or set(record["files"])!={*names,"source.json"}:
         raise ValueError("统计结果清单无效")
     for n,value in record["files"].items():
@@ -146,7 +154,7 @@ def verify(root):
     return plan
 
 
-def graph(source,dest,view=None,style=None,*,layers=(),renderer=None,project=True,points=True):
+def graph(source,dest,view=None,style=None,*,layers=(),renderer=None,project=True,points=True,extensions=None):
     """Render a frozen result or raw descriptive table. Renderer is an explicit in-process callable."""
     from graph_worker import render
     raw = isinstance(source,dict)
@@ -184,6 +192,11 @@ def graph(source,dest,view=None,style=None,*,layers=(),renderer=None,project=Tru
             raise ValueError("图型不适用于该结果")
     if layers:
         fine["hybrid"] = list(deepcopy(layers))
+    trace = []
+    if extensions is not None:
+        from extensions import discover,compose
+        obj = compose(discover()["entries"],extensions,dict(style=chart,appearance=appearance,points=points),plan,data)
+        appearance,chart,trace = obj["appearance"],obj["style"],obj["extensions"]
     validate_style(appearance)
     with output(dest) as root:
         if basic:
@@ -196,14 +209,15 @@ def graph(source,dest,view=None,style=None,*,layers=(),renderer=None,project=Tru
         if not raw:
             verify(source)
         dump(root/"graph.json",dict(schema=GRAPH,view=chart if basic else appearance["view"],
-             appearance=appearance,source=data,plan=plan,points=points,warning=warning,
+             appearance=appearance,source=data,plan=plan,points=points,warning=warning,extensions=trace,
              provenance=None if raw else digest(source/"result.json")))
         if project:
-            write_graph_project(root,data,plan,appearance,chart,points)
+            origin = [] if raw else load(source/"result.json").get("extensions",[])
+            write_graph_project(root,data,plan,appearance,chart,points,trace,origin)
     return Path(dest)
 
 
-def write_graph_project(root,data,plan,appearance,chart,points):
+def write_graph_project(root,data,plan,appearance,chart,points,trace=(),origin=()):
     ids = [str(uuid4()) for _ in range(4)]
     analysis = dict(id=ids[0],name="Analysis 1",kind="analysis",source=data["id"],error=plan["interval"])
     if plan["method"]!="describe":
@@ -211,6 +225,10 @@ def write_graph_project(root,data,plan,appearance,chart,points):
     if data["name"].casefold() in ("analysis 1","graph 1"):
         data = dict(data,name="Source table")
     graph = dict(id=ids[1],name="Graph 1",kind="graph",source=ids[0],style=chart,points=points,appearance=appearance)
+    if trace:
+        graph["extensions"] = trace
+    if origin:
+        analysis["extensions"] = origin
     project = dict(objects=[data,analysis,graph],draft="")
     validate_links(project)
     dest = root/"project"
@@ -274,7 +292,7 @@ def layout(graphs,dest,*,columns=2,width=183,height=150,uniform=None,dpi=300,box
         signature = (a["source"],a.get("plan"),a["error"])
         prior = next((v for v in objects if v["kind"]=="analysis" and
                       (v["source"],v.get("plan"),v["error"])==signature and
-                      v.get("snapshot")==a.get("snapshot")),None)
+                      v.get("snapshot")==a.get("snapshot") and v.get("extensions")==a.get("extensions")),None)
         if prior is None:
             a.update(id=str(uuid4()),name=f"Analysis {i}")
             objects.append(a)

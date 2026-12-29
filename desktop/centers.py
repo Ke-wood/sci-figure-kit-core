@@ -1,58 +1,23 @@
 """Separate desktop dialogs. Scientific state is read-only, with local P2 visibility."""
-import json
-import os
-import re
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QUrl
+from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QVBoxLayout,
+    QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QScrollArea,
+    QVBoxLayout,
+)
+
+from mod_inventory import (
+    build_inventory, group_catalog, inventory, load_catalog, render_detail,
+    search_text, vendor_file,
 )
 
 CORE = Path(__file__).resolve().parents[1]
 MODS = CORE.parent / "mods" / "mods"
 if not MODS.is_dir():
     MODS = CORE / "mods"
-
-
-def vendor_file():
-    root = Path(os.environ.get("SCI_FIG_ROOT") or
-                ("D:/app" if os.name == "nt" else Path.home()/".sci-fig"))
-    for cfg in (os.getenv("SCI_FIG_ENVS"), CORE/"envs.json", root/"envs/envs.json"):
-        if cfg and Path(cfg).is_file():
-            config = json.loads(Path(cfg).read_text("utf8"))
-            if not isinstance(config, dict) or not isinstance(config.get("mods_vendor", ""), str):
-                raise ValueError("环境配置无效")
-            if config.get("mods_vendor"):
-                return Path(config["mods_vendor"].replace("{root}", str(root))) / "_state.json"
-            break
-    return root/"envs/_mods/_state.json"
-
-
-def inventory(root, state):
-    rows = []
-    installed = None
-    if state.is_file():
-        installed = json.loads(state.read_text("utf8"))["mods"]
-        if not isinstance(installed, dict):
-            raise ValueError("Mod 状态格式无效")
-    for path in sorted(root.glob("*/mod.json")):
-        if path.parent.name.startswith("_"):
-            continue
-        spec = json.loads(path.read_text("utf8"))
-        mid = spec["id"]
-        if mid != path.parent.name:
-            raise ValueError(f"目录与 Mod ID 不符 {mid}")
-        info = (installed or {}).get(mid, {})
-        phase = info.get("phase", {})
-        loaded = bool(phase.get("activated") or phase.get("fetched"))
-        enabled = str(info.get("enabled", True)).strip().lower() not in ("false","0","no","off")
-        status = ("状态未知" if installed is None else "未装载" if not loaded
-                  else "后端禁用" if not enabled else "已装载")
-        rows.append((mid, status, str(spec.get("env") or "通用"), spec.get("summary", "")))
-    return rows
 
 
 def message(layout, text):
@@ -156,7 +121,7 @@ class ModCenter(QDialog):
         super().__init__(host)
         self.setWindowTitle("Mod 管理中心")
         self.resize(720, 590)
-        self.root = root
+        self.root = Path(root)
         box = QVBoxLayout(self)
         self.settings = host.mod_options
         self.task = QComboBox()
@@ -166,12 +131,29 @@ class ModCenter(QDialog):
         box.addWidget(self.palette_button)
         self.count = message(box, "")
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索科研 Mod、环境或用途")
+        self.search.setPlaceholderText("搜索 Mod、版本、路径、工作台能力或替代")
         box.addWidget(self.search)
         self.listing = QListWidget()
+        self.listing.setMinimumHeight(120)
         box.addWidget(self.listing)
-        self.detail = message(box, "")
+        self.detail = QLabel("")
+        self.detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.detail.setWordWrap(True)
         self.detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.detail.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        detail_scroll = QScrollArea()
+        detail_scroll.setWidgetResizable(True)
+        detail_scroll.setWidget(self.detail)
+        box.addWidget(detail_scroll, 1)
+        alternative_row = QHBoxLayout()
+        self.alternative_label = QLabel("重叠替代")
+        self.alternative = QComboBox()
+        self.alternative_button = QPushButton("打开替代入口")
+        self.alternative_button.clicked.connect(self.open_alternative)
+        alternative_row.addWidget(self.alternative_label)
+        alternative_row.addWidget(self.alternative, 1)
+        alternative_row.addWidget(self.alternative_button)
+        box.addLayout(alternative_row)
         self.folder = QPushButton("打开模板目录")
         self.folder.clicked.connect(self.open_templates)
         box.addWidget(self.folder)
@@ -183,32 +165,37 @@ class ModCenter(QDialog):
         box.addWidget(self.samples)
         self.local = QCheckBox("在 P2 的 AI 草稿中允许引用")
         box.addWidget(self.local)
-        message(box, "仅影响 P2 引用列表。装载状态来自后端记录，不代表已经通过运行验证。")
+        message(box, "仅影响 P2 引用列表。版本与路径来自只读清单和后端记录，不代表运行验证通过；桌面 Plugin 独立配置。")
         self.listing.currentRowChanged.connect(self.select)
         self.search.textChanged.connect(self.filter)
         self.local.clicked.connect(self.update_local)
+
+        self.records = []
+        self.records_by_id = {}
         self.rows = []
         try:
-            state = state or vendor_file()
-            self.rows = inventory(root, state)
-            message(box, str(state))
+            if state is None:
+                state_path = vendor_file()
+                self.records = build_inventory(self.root, None)
+            else:
+                state_path = state
+                self.records = build_inventory(self.root, state_path)
+            self.records_by_id = {record["id"]: record for record in self.records}
+            self.rows = [
+                (record["id"], record["status"], str(record["env"] or "通用"),
+                 record["summary"])
+                for record in self.records
+            ]
+            message(box, str(state_path))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             message(box, f"无法读取科研 Mod 记录 · {exc}")
         self.groups, self.hints, self.projects = {}, {}, []
-        catalog = root / "_catalog.json"
-        if catalog.is_file():
+        if (self.root / "_catalog.json").is_file():
             try:
-                data = json.loads(catalog.read_text("utf8"))
-                for group in data.get("tasks", []):
-                    ids = [mid for mid in group["tools"] if any(r[0]==mid for r in self.rows)]
-                    if ids:
-                        self.groups[group["name"]] = ids
-                        self.hints.update(group["tools"])
-                for item in data.get("recommendations", []):
-                    if not re.fullmatch(r"[\w-]+/[\w-][\w.-]*",item["repo"]):
-                        continue
-                    self.projects.append((item["repo"], "仅推荐", item["env"],
-                                          item["summary"]+"\nhttps://github.com/"+item["repo"]))
+                self.groups, self.hints, self.projects = group_catalog(
+                    load_catalog(self.root),
+                    set(self.records_by_id),
+                )
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 message(box, "无法完整读取任务目录，仍可查看全部清单")
         self.task.addItems([*self.groups, "全部 Mod"])
@@ -254,9 +241,63 @@ class ModCenter(QDialog):
     def open_templates(self):
         index = self.listing.currentRow()
         if index >= 0 and self.filtered[index][1] != "仅推荐":
-            path = self.root / self.filtered[index][0] / "templates"
+            base = self.root / self.filtered[index][0]
+            path = base / "templates"
+            if not path.is_dir():
+                path = base
             if path.is_dir() and path.resolve().is_relative_to(self.root.resolve()):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve())))
+
+    def open_alternative(self):
+        choice = self.alternative.currentData()
+        if not isinstance(choice, dict):
+            return
+        if choice["kind"] == "palette":
+            self.compare_palettes()
+        elif choice["kind"] == "mod":
+            self.show_mod(choice["target"])
+        elif choice["kind"] == "workbench":
+            self.open_workbench(choice["target"])
+
+    def show_mod(self, mid):
+        if mid not in self.records_by_id:
+            return
+        self.search.clear()
+        self.task.setCurrentText("全部 Mod")
+        self.filter()
+        for index, row in enumerate(self.filtered):
+            if row[0] == mid:
+                self.listing.setCurrentRow(index)
+                self.listing.scrollToItem(self.listing.item(index))
+                break
+
+    def open_workbench(self, target):
+        if target == "palette":
+            self.compare_palettes()
+            return
+        host = self.parent()
+        hint = None
+        if target in ("analyze", "intervals"):
+            active = getattr(host, "active", None)
+            callback = getattr(active, "analyze", None)
+            if target == "intervals":
+                hint = "Analyze · 选择 Interval plot · Mod results"
+        elif target == "graph":
+            callback = getattr(host, "open_graph", None) or getattr(host, "gallery", None)
+        else:
+            return
+        if not callable(callback):
+            QMessageBox.information(self, "入口不可用", "当前工作台尚未就绪。")
+            return
+        self.accept()
+        def launch():
+            if hint:
+                try:
+                    host.statusBar().showMessage(hint, 6000)
+                except AttributeError:
+                    pass
+            callback()
+        QTimer.singleShot(0, launch)
 
     def filter(self):
         self.listing.clear()
@@ -265,8 +306,12 @@ class ModCenter(QDialog):
         self.palette_button.setVisible(task == "配色" and not query)
         ids = self.groups.get(task, [])
         if query:
-            self.filtered = [r for r in self.rows + self.projects
-                             if query in (" ".join(r)+" "+self.hints.get(r[0],"")).casefold()]
+            def searchable(row):
+                text = " ".join(row) + " " + self.hints.get(row[0], "")
+                record = self.records_by_id.get(row[0])
+                return text + (" " + search_text(record) if record else "")
+            self.filtered = [row for row in self.rows + self.projects
+                             if query in searchable(row).casefold()]
         elif task == "项目推荐":
             self.filtered = self.projects
         elif ids:
@@ -277,23 +322,53 @@ class ModCenter(QDialog):
             hint = summary.split("\n")[0] if status == "仅推荐" else self.hints.get(mid,"")
             self.listing.addItem(f"{mid}    ·    {env}    ·    {status}    {hint}")
         scope = "跨任务搜索" if query else task
-        self.count.setText(f"{scope}    /    {len(self.filtered)} 项    ·    共 {len(self.rows)} 份 Mod 清单")
+        self.count.setText(f"{scope}    /    {len(self.filtered)} 项    ·    共 {len(self.rows)} 项 Mod 清单")
         self.listing.setCurrentRow(0 if self.filtered else -1)
         self.select(self.listing.currentRow())
 
     def select(self, index):
         mid, status, _, summary = self.filtered[index] if index >= 0 else ("","","","")
-        templates = self.root / mid / "templates"
-        available = bool(mid and status != "仅推荐" and templates.is_dir())
+        record = self.records_by_id.get(mid)
+        base = self.root / mid if mid and status != "仅推荐" else None
+        templates = base / "templates" if base else None
+        available = bool(base and base.is_dir())
+        self.folder.setText("打开模板目录" if templates and templates.is_dir() else "打开 Mod 目录")
         self.folder.setEnabled(available)
         self.folder.setVisible(status != "仅推荐")
         self.local.setVisible(status != "仅推荐")
         self.github.setVisible(status == "仅推荐")
-        self.examples = sorted(path for path in (templates.parent/"examples").glob("*.png")
-                               if path.resolve().is_relative_to(self.root.resolve())) if available else []
+        if record:
+            self.examples = [
+                Path(path)
+                for path in record.get("examples", ())
+                if Path(path).resolve().is_relative_to(self.root.resolve())
+            ]
+        else:
+            self.examples = sorted(
+                path for path in (base / "examples").glob("*.png")
+                if path.resolve().is_relative_to(self.root.resolve())
+            ) if base and (base / "examples").is_dir() else []
         self.samples.setVisible(bool(self.examples))
-        names = sorted(p.name for p in templates.iterdir() if p.is_file()) if available else []
-        self.detail.setText(summary + ("\n模板 · " + " / ".join(names) if names else ""))
+        if record:
+            self.detail.setText(render_detail(record))
+        else:
+            names = sorted(p.name for p in templates.iterdir()
+                           if p.is_file()) if templates and templates.is_dir() else []
+            self.detail.setText(summary + ("\n模板 · " + " / ".join(names) if names else ""))
+        alternatives = record.get("alternatives", ()) if record else ()
+        self.alternative.clear()
+        for item in alternatives:
+            self.alternative.addItem(item["label"], item)
+            self.alternative.setItemData(
+                self.alternative.count() - 1,
+                item["detail"],
+                Qt.ItemDataRole.ToolTipRole,
+            )
+        show_alternatives = bool(alternatives)
+        self.alternative_label.setVisible(show_alternatives)
+        self.alternative.setVisible(show_alternatives)
+        self.alternative_button.setVisible(show_alternatives)
+        self.alternative_button.setEnabled(show_alternatives)
         self.local.setEnabled(status == "已装载")
         self.local.setChecked(status == "已装载" and self.settings.value(mid,True,type=bool))
 

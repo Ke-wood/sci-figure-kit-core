@@ -39,7 +39,12 @@ class Canvas(QWidget):
     def box(self,hit):
         f = self.frame()
         x,y,w,h = hit[2]
-        return QRectF(f.x()+x*f.width(),f.y()+y*f.height(),w*f.width(),h*f.height())
+        # Normalized moves are stored at seven decimals. Stabilize half-pixel
+        # centers before Qt converts the result to an integer pointer position.
+        rect = QRectF(f.x()+x*f.width(),f.y()+y*f.height(),w*f.width(),h*f.height())
+        c = rect.center()
+        rect.moveCenter(QPointF(round(c.x(),3),round(c.y(),3)))
+        return rect
 
     def local_hit(self,kind,key,rect,label=""):
         self.hits.append((kind,key,[rect.x()/self.width(),rect.y()/self.height(),

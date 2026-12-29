@@ -200,6 +200,8 @@ class Studio(QMainWindow):
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
+        from domain_analysis import Domain
+        bar.addAction("领域分析",lambda:self.dialog(Domain))
         bar.addAction("Graph",self.open_graph)
         bar.addAction("图型图库",self.gallery)
         bar.addAction("＋ Layout",lambda:self.active.manage("layout"))

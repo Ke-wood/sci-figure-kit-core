@@ -10,10 +10,10 @@ import subprocess
 import sys
 
 from pathways import PATHWAYS,parse_gmt
-from methods import GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE, EXPRESSION
+from methods import MODEL_SCRIPTS,GROUP_EFFECTS, PAIR_EFFECTS, METHODS, DESIGNS, TABULAR, MATRIX_METHODS, EVIDENCE, EXPRESSION
 
 CORE = Path(__file__).resolve().parents[1]
-SCRIPTS = {"joint":"contrast_sets_stats.py","expr_qc":"expression_qc_stats.py",**dict.fromkeys(PATHWAYS,"pathway_stats.py"),"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
+SCRIPTS = {**{key:name+"_stats.py" for key,name in MODEL_SCRIPTS.items()},"joint":"contrast_sets_stats.py","expr_qc":"expression_qc_stats.py",**dict.fromkeys(PATHWAYS,"pathway_stats.py"),"games":"group_effects.py","tukey":"group_effects.py","pair_py":"paired_effect.py",
            "pair_r":"paired-effect.R","intervals":"interval_plot.py",**dict.fromkeys(DESIGNS,"design_stats.py"),
            **dict.fromkeys(MATRIX_METHODS,"matrix_stats.py"),**dict.fromkeys(EVIDENCE,"evidence_stats.py"),
            **dict.fromkeys(EXPRESSION,"expression_stats.py")}
@@ -110,6 +110,10 @@ def execute_template(request):
             settings["packages"] = stats["summary"]["packages"]
         elif request["source_layout"]=="GroupedMatrix":
             stats = compute(method,cols,data,grouped=True)
+        elif method in MODEL_SCRIPTS:
+            import statsmodels
+            settings["statsmodels"] = statsmodels.__version__
+            stats = compute(method,cols,data)
         elif method in TABULAR:
             stats = compute(method,cols,data)
         else:

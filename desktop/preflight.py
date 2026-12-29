@@ -1,5 +1,6 @@
 """Publication heuristics. No analysis, data modification or pass certificate."""
 import json
+from methods import MODEL_SCRIPTS
 from pathlib import Path
 from proof_colors import color_risks
 from graph_style import COLORS
@@ -72,7 +73,7 @@ def inspect_render(fig,folder,style,audit):
             empty += sum("±" not in t for t in cells)
         for col in ax.collections:
             if isinstance(col,PolyCollection) and col.get_visible() and col.get_alpha()!=0:
-                if audit.get("presentation",{}).get("chart") in ("fit","dose"):
+                if audit.get("presentation",{}).get("chart") in ("fit","dose") or col.get_gid()=="confidence-band":
                     for path in col.get_paths():
                         x,y = path.vertices.T
                         if len(x)>3 and abs(x@np.roll(y,1)-y@np.roll(x,1))>0:
@@ -116,6 +117,8 @@ def inspect_render(fig,folder,style,audit):
             hints.append("解释方差有效重采样不足，区间不可用")
         elif style["view"]!="scree":
             hints.append(PCA_HINT)
+    elif method in ("ols","logistic") and style["view"] in ("residuals","influence","qq"):
+        pass  # Diagnostic plots show individual observations, not estimates.
     elif not (bars or interval):
         hints.append("未识别到有效误差线或区间，请核对重复数、误差定义与图注")
     elif empty:
@@ -139,7 +142,7 @@ def inspect_render(fig,folder,style,audit):
             hints.extend(color_risks(colors))
         except ValueError:
             hints.append("分组配色需人工复核")
-    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","joint","expr_qc","ora","gsea","volcano","forest","enrich"):
+    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger",*MODEL_SCRIPTS,"joint","expr_qc","ora","gsea","volcano","forest","enrich"):
         hints.append("未取得分组配色，请人工检查色觉与灰阶可辨性")
     (folder/"proof.json").write_text(json.dumps(hints),"utf8")
 

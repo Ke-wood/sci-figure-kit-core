@@ -59,7 +59,7 @@ class Workflow(unittest.TestCase):
                              ("Grouped",["describe","factorial","two_post"]),
                              ("Counts",["deseq2","limma","edger"]),("LogExpression",["limma_log"]),
                              ("GroupedMatrix",["cluster","pca"]),
-                             ("Matrix",["describe","pearson","spearman","cluster","pca"]),
+                             ("Matrix",["describe","partial","ols","logistic","pearson","spearman","cluster","pca"]),
                              ("ThreeWay",["three"]),("Volcano",["volcano"]),
                              ("Forest",["forest"]),("Enrichment",["enrich"]),
                              ("XY",["fit","dose"])]:

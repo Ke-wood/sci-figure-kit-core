@@ -23,6 +23,9 @@ METHODS = {
     "three": ("Three-way ANOVA + simple effects · Holm", ("ThreeWay",), "完整平衡，同方差。检验三个主效应、所有交互及固定另外两因素的简单效应。"),
     "rm": ("Repeated-measures ANOVA · GG + Holm", ("Column",), "每行一名独立受试者，2–8 个完整条件。报告 Greenhouse–Geisser 校正及配对比较。"),
     "mixed": ("Linear mixed model · REML + Holm", ("Column",), "每行一名受试者，条件固定、受试者随机截距。可留空缺测，假定 MAR。渐近 Wald 检验，小样本谨慎。"),
+    "partial": ("Partial correlation · Pearson", ("Matrix",), "指定 Y、X 和控制变量，残差相关、双侧 t 检验与 Fisher z 近似区间。"),
+    "ols": ("Multiple linear regression", ("Matrix",), "线性、同方差正态误差。逐点均值 CI 与新个体预测区间，其他变量固定于均值。"),
+    "logistic": ("Binary logistic regression", ("Matrix",), "结局编码为 0/1，1 为事件。报告 OR、Wald 区间及条件概率置信带。"),
     "pearson": ("Pearson correlation · BH", ("Matrix",), "线性相关，独立样本，近似二元正态。双侧检验、BH 校正、Fisher z 逐对区间。"),
     "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
     "cluster": ("Hierarchical clustering", ("Matrix","GroupedMatrix"), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
@@ -39,11 +42,12 @@ METHODS = {
     "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
     "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
 }
+MODEL_SCRIPTS = dict.fromkeys(("partial","ols","logistic"),"regression")
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 EXPRESSION = ("deseq2","limma","edger","limma_log")
 EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
 DOWNSTREAM = PATHWAYS + ("expr_qc","joint")
-TABULAR = MATRIX_METHODS + EVIDENCE + DOWNSTREAM
+TABULAR = tuple(MODEL_SCRIPTS) + MATRIX_METHODS + EVIDENCE + DOWNSTREAM
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
 PAIR_EFFECTS = ("pair_py","pair_r")
@@ -73,6 +77,13 @@ def validate_plan(plan):
         from expression_qc import validate_qc
         return validate_qc(plan)
     fields = {"method","unit","annotation","interval"}
+    if isinstance(plan,dict) and plan.get("method") in MODEL_SCRIPTS:
+        names = plan.get("variables")
+        if (not isinstance(names,list) or not 2<=len(names)<=13 or
+                any(not isinstance(k,str) or not k for k in names) or len(set(names))!=len(names)
+                or plan.get("interval")!="95% CI"):
+            raise ValueError("请指定不同的模型变量，最多 13 列")
+        fields.add("variables")
     if isinstance(plan,dict) and plan.get("method") in PATHWAYS:
         if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":
             raise ValueError("富集分析来源无效")
@@ -134,6 +145,18 @@ def prepare_input(table, plan, parent=None, items=None):
     if method in PATHWAYS:
         from pathways import pathway_request
         return pathway_request(table,plan,parent)
+    if method in MODEL_SCRIPTS:
+        names = headers(table)
+        if not set(plan["variables"])<=set(names[1:]):
+            raise ValueError("模型变量已被更名或删除，请重新选择")
+        cols = [names[0],*plan["variables"]]
+        indices = [names.index(k) for k in cols]
+        rows = [[r[i].strip() for i in indices] for r in table["rows"] if any(v.strip() for v in r)]
+        if not 4<=len(rows)<=2000:
+            raise ValueError("请提供 4–2000 个独立样本")
+        observations(dict(table,headers=cols,rows=rows),False)
+        return dict(columns=cols,source_columns=cols,rows=rows,plan=plan,source_layout="Matrix",
+                    source_name=table.get("name",""))
     paired = method in MATCHED
     if method=="wilcoxon" and len(headers(table))!=2:
         raise ValueError("Wilcoxon 需要两列配对观测")

@@ -1,5 +1,6 @@
 """Resolve the same artists for hit testing and PDF, SVG and raster output."""
 import json
+from methods import MODEL_SCRIPTS
 import math
 from matplotlib.collections import PathCollection
 from matplotlib.container import ErrorbarContainer
@@ -13,7 +14,7 @@ MARKERS = dict(circle="o",square="s",triangle="^",diamond="D",cross="P")
 
 
 def observations(ax,method,fine):
-    if method in ("joint","expr_qc","intervals","factorial","cluster","pearson","spearman") or (
+    if method in (*MODEL_SCRIPTS,"joint","expr_qc","intervals","factorial","cluster","pearson","spearman") or (
             method=="pca" and fine.get("_matrix_view") in ("loadings","scree")):
         return []
     names = [t.get_text().rsplit("\n(n=",1)[0] for t in ax.get_xticklabels()]
@@ -152,7 +153,7 @@ def write_map(fig,method,prepared,path):
         if ax.get_label()=="<colorbar>" or method=="factorial":
             continue
         names = [t.get_text().rsplit("\n(n=",1)[0] for t in ax.get_xticklabels()]
-        if not i and method not in ("fit","dose","intervals","two_post","three","pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","joint","expr_qc","ora","gsea","volcano","forest","enrich"):
+        if not i and method not in ("fit","dose","intervals","two_post","three","pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger",*MODEL_SCRIPTS,"joint","expr_qc","ora","gsea","volcano","forest","enrich"):
             for name,t in zip(names,ax.get_xticklabels()):
                 add("group",name,t.get_window_extent(renderer).extents)
             for patch in ax.patches:

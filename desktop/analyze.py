@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTableView,QTableWidget,QTableWidgetItem,QApplication,
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
-from methods import DOWNSTREAM
+from methods import DOWNSTREAM,MODEL_SCRIPTS
 from pathways import PATHWAYS
 from methods import MATRIX_METHODS,TABULAR,EXPRESSION,expression_groups
 from sheet_formats import layout,headers,descriptive
@@ -82,6 +82,10 @@ class Analyze(QDialog):
         form.addRow("分析方法",self.method)
         self.notes = label()
         form.addRow(self.notes)
+        self.variables = None
+        self.fields = QPushButton("Model variables…")
+        self.fields.clicked.connect(self.choose_fields)
+        form.addRow(self.fields)
         self.design = None
         self.preferred_sheet = None
         self.design_button = QPushButton("SampleInfo · Design / Contrast…")
@@ -125,6 +129,9 @@ class Analyze(QDialog):
             plan = obj["plan"]
             self.source.setEnabled(False)
             self.method.setCurrentIndex(self.method.findData(plan["method"]))
+            if "variables" in plan:
+                self.variables = plan["variables"]
+                self.show_fields()
             if "design" in plan:
                 self.design = plan["design"]
                 self.update_method()
@@ -142,6 +149,23 @@ class Analyze(QDialog):
         if self.view.currentData() in ("violin","raincloud"):
             note += "每组 n < 5 时省略密度轮廓。"
         self.figure_note.setText(note)
+
+    def show_fields(self):
+        from model_fields import ROLES
+        roles = ROLES[self.method.currentData()]
+        first,second,*other = self.variables
+        self.notes.setText(METHODS[self.method.currentData()][2]+"\n"+
+                           f"{roles[0]} = {first}    {roles[1]} = {second}\n{roles[2]} = "+(", ".join(other) or "—"))
+
+    def choose_fields(self):
+        from model_fields import Fields
+        names = headers(self.book.items[self.source.currentData()])[1:]
+        dialog = Fields(self,self.method.currentData(),names,self.variables)
+        if dialog.exec():
+            self.variables = dialog.columns
+            self.show_fields()
+            self.confirm.setChecked(False)
+        dialog.deleteLater()
 
     def configure_design(self):
         from contrast_dialog import ContrastDialog
@@ -168,6 +192,8 @@ class Analyze(QDialog):
         key = self.method.currentData()
         if not key:
             return
+        self.variables = None
+        self.layout().setRowVisible(self.fields,key in MODEL_SCRIPTS)
         basic = key=="describe"
         note = METHODS[key][2]
         self.layout().setRowVisible(self.design_button,key in EXPRESSION)
@@ -204,7 +230,7 @@ class Analyze(QDialog):
                              "确认包含全部检验项，输入为未校正 p 值" if key=="volcano" else
                              "确认研究相互独立，效应方向和 SE 尺度一致" if key=="forest" else
                              "确认背景一致，已包含全部待检验的集合" if key=="enrich" else
-                             "确认首列为唯一 ID，每行一个独立样本，变量无缺测" if key in MATRIX_METHODS else
+                             "确认首列为唯一 ID，每行一个独立样本，变量无缺测" if key in MATRIX_METHODS or key in MODEL_SCRIPTS else
                              "确认每行一个独立实验单位，空格代表缺测，已评估缺测机制" if key=="mixed" else
                              "确认每行是同一实验单位的完整配对，各行独立" if key in MATCHED
                              else "确认每个数值为独立观测，已处理技术重复")
@@ -241,6 +267,10 @@ class Analyze(QDialog):
                     plan.update(view=self.view.currentData(),theme=self.theme.currentData())
                 if key in EXPRESSION and self.design:
                     plan["design"] = self.design
+                if key in MODEL_SCRIPTS:
+                    if not self.variables:
+                        raise ValueError("先点击 Model variables 选择变量")
+                    plan["variables"] = self.variables
                 prepare_input(table,plan,items=self.book.items)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")
@@ -364,7 +394,7 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
-        if title in ("Features","Terms","Running ES","Regions","Intersection"):
+        if title in ("Features","Terms","Running ES","Regions","Intersection","Diagnostics","Residuals","Curves","Predictions"):
             grid = QTableView()
             grid.setModel(FeatureModel(rows,grid))
             grid.setColumnWidth(0,155)
@@ -493,7 +523,9 @@ class Report(QWidget):
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
                     if audit["desktop_plan"]["method"] in TABULAR:
                         method = audit["desktop_plan"]["method"]
-                        if method=="joint":
+                        if method in MODEL_SCRIPTS:
+                            directory = MODEL_SCRIPTS[method]
+                        elif method=="joint":
                             directory = "contrasts"
                         elif method=="expr_qc":
                             from expression_qc import quality_report

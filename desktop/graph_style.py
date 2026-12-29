@@ -1,5 +1,6 @@
 """Presentation only. No statistical parameters or filesystem references."""
 import re
+from methods import MODEL_SCRIPTS
 from publication_spec import validate_publication
 from canvas_spec import validate_canvas
 from graph_axes import validate_axis
@@ -9,7 +10,12 @@ LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
           "offset":(-30,30), "opacity":(5,70)}
 
 
+REGRESSION_VIEWS = {"prediction":"Prediction · 95% intervals","estimates":"Coefficients · 95% CI",
+                    "residuals":"Residuals vs fitted","influence":"Cook’s distance"}
 RESULT_VIEWS = {
+    "ols":{**REGRESSION_VIEWS,"qq":"Normal Q–Q"},
+    "logistic":{**REGRESSION_VIEWS,"prediction":"Probability · 95% CI","estimates":"Odds ratios · 95% CI"},
+    "partial":{"adjusted":"Partial correlation · 95% CI"},
     **dict.fromkeys(EXPRESSION,{"labelled":"Volcano · labels","plain":"Volcano · points","ma":"MA plot"}),
     "volcano":{"labelled":"Volcano · labels","plain":"Volcano · points"},
     "joint":{"joint_heat":"Contrast heatmap","effects":"Effect forest · 95% CI",
@@ -27,7 +33,7 @@ RESULT_VIEWS = {
 
 
 def dimensions(method):
-    if method in ("joint","expr_qc","gsea","factorial","pearson","spearman","cluster","pca"):
+    if method in (*MODEL_SCRIPTS,"joint","expr_qc","gsea","factorial","pearson","spearman","cluster","pca"):
         return {}
     if method in ("forest","enrich","ora"):
         return {"x":"X · 效应" if method=="forest" else "X · 命中比例"}

@@ -1,0 +1,140 @@
+"""Matrix integration in one actual project, with independent graph variants."""
+import csv
+import sys
+from pathlib import Path
+from random import Random
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from PySide6.QtCore import QEventLoop,QTimer,Qt
+from PySide6.QtWidgets import QApplication,QMessageBox
+from analyze import Analyze
+from check_layout import wait
+from check_styles import settle
+from layout_model import new_layout
+from projects import write_project
+from studio import Studio
+
+
+from model_fields import Fields
+from methods import MODEL_SCRIPTS
+
+CASES = {
+    "regression":[("partial",["Correlation"],[]),("ols",["Diagnostics","Coefficients","Predictions"],["residuals","qq","influence","estimates"]),
+                  ("logistic",["Diagnostics","Coefficients"],["estimates","residuals","influence"])],
+}
+
+
+def sample():
+    from math import exp
+    rng = Random(308)
+    rows = []
+    for i in range(120):
+        x,z = rng.gauss(0,1),rng.gauss(0,1)
+        y = 1.2*x-.7*z+rng.gauss(0,1)
+        event = int(rng.random()<1/(1+exp(-x+.6*z)))
+        t = rng.expovariate(.08*exp(.6*x-.4*z))
+        rows.append([f"S{i+1:03}",*[str(round(v,5)) for v in (y,x,z,event,t,i%2)]])
+    return dict(id=str(uuid4()),kind="table",layout="Matrix",name="Synthetic samples",
+                headers=["Sample","Response","Dose","Age","Event","Time","Group"],rows=rows)
+
+
+def run(dest,state,case):
+    table = sample()
+    with (dest/"samples.csv").open("w",newline="",encoding="utf-8-sig") as f:
+        csv.writer(f).writerows([table["headers"],*table["rows"]])
+    w = Studio(state)
+    w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    w.show()
+    doc = w.active
+    doc.populate(dict(objects=[table],draft="Synthetic data · 120 independent observations"))
+    graphs = []
+    for method,titles,variants in CASES[case]:
+        variables = {"logistic":["Event","Dose","Age"]}.get(method,["Response","Dose","Age"])
+        def choose(d):
+            d.one.setCurrentText(variables[0])
+            d.two.setCurrentText(variables[1])
+            for i in range(d.extra.count()):
+                item = d.extra.item(i)
+                if item.text() in variables[2:]:
+                    item.setCheckState(Qt.CheckState.Checked)
+            d.accept()
+            return d.result()
+        doc.tabs.setCurrentWidget(doc.pages[table["id"]])
+        def confirm(dlg):
+            dlg.method.setCurrentIndex(dlg.method.findData(method))
+            assert dlg.method.currentData()==method and dlg.make_graph.isChecked()
+            dlg.fields.click()
+            assert dlg.variables==variables
+            dlg.unit.setText("sample")
+            dlg.confirm.setChecked(True)
+            dlg.accept()
+            return dlg.result()
+        with patch.object(Fields,"exec",choose),patch.object(Analyze,"exec",confirm),patch.object(QMessageBox,"warning",side_effect=AssertionError):
+            doc.graph()
+        report = doc.results
+        loop = QEventLoop()
+        report.refreshed.connect(loop.quit)
+        QTimer.singleShot(90000,loop.quit)
+        if report.job:
+            loop.exec()
+        assert report.snapshot and all(t in report.tables for t in titles),report.message.text()
+        graphs.append(doc.current)
+        filename = dest/(method+".zip")
+        with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(filename),"")):
+            doc.export_graph.click()
+        with ZipFile(filename) as z:
+            assert z.testzip() is None
+            assert all(len(z.read(MODEL_SCRIPTS[method]+"/"+t+".csv"))>20 for t in titles)
+        print(method,titles,flush=True)
+        saved = report.snapshot.copy()
+        with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
+            for view in variants:
+                doc.variant.click()
+                combo = doc.graph_panel.view
+                combo.setCurrentIndex(combo.findData(view))
+                settle(doc)
+                assert report.snapshot==saved
+                assert doc.book.items[doc.current]["appearance"]["view"]==view
+                if view in ("residuals","qq") and method=="ols" or view=="estimates" and method=="logistic":
+                    graphs.append(doc.current)
+    with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
+        layout = dict(new_layout(),kind="layout",name="Model overview",id=str(uuid4()),
+                      width=290,height=110*((len(graphs)+1)//2)+4,uniform=dict(font_pt=8,stroke_pt=.8))
+        for i,g in enumerate(graphs):
+            layout["panels"].append(dict(graph=g,x=4+i%2*143,y=4+i//2*110,w=139,h=106))
+        data = doc.data()
+        data["objects"].append(layout)
+        write_project(dest/"project",data,None)
+        doc.dirty=False
+        w.close()
+        w = Studio(state)
+        w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        w.open_path(dest/"project")
+        doc = w.active
+        page = doc.pages[layout["id"]]
+        doc.tabs.setCurrentWidget(page)
+        w.show()
+        QApplication.processEvents()
+        for ext in ("png","pdf","svg"):
+            path = dest/("Models."+ext)
+            page.job.start(path)
+            wait(page.job)
+            assert path.is_file() and len(page.job.images)==len(graphs),page.job.message
+        print(page.job.checks(),flush=True)
+        assert not any("未识别到有效误差" in msg or "配套展示" in msg for msg in page.job.checks())
+        doc.tabs.setCurrentWidget(doc.pages[table["id"]])
+        doc.table.item(0,1).setText("14")
+        assert all(not doc.pages[o["id"]].snapshot for o in data["objects"] if o["kind"]=="analysis")
+        doc.dirty=False
+        w.close()
+
+
+if __name__=="__main__":
+    app = QApplication([])
+    with TemporaryDirectory() as tmp:
+        dest = Path(sys.argv[1]).resolve() if len(sys.argv)>1 else Path(tmp)/"demo"
+        dest.mkdir()
+        run(dest,Path(tmp)/"state",sys.argv[2])

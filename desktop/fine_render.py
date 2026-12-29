@@ -2,6 +2,7 @@
 from matplotlib.collections import PathCollection, PolyCollection
 from matplotlib.container import BarContainer, ErrorbarContainer
 from graph_axes import apply_axis
+from methods import MODEL_SCRIPTS
 from graph_style import dimensions
 from methods import GROUP_EFFECTS
 
@@ -104,7 +105,7 @@ def annotations(fig,f,audit):
 
 def apply_fine(fig,f,audit):
     method = audit["desktop_plan"]["method"]
-    if not f or method in ("joint","expr_qc","factorial","cluster","pearson","spearman","pca"):
+    if not f or method in (*MODEL_SCRIPTS,"joint","expr_qc","factorial","cluster","pearson","spearman","pca"):
         return ""
     ax = fig.axes[0]
     if method in ("fit","dose"):

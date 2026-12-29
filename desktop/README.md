@@ -276,3 +276,9 @@ Graph 和 Layout 右栏显示检查提示。出版绘图后检查字号、线宽
 图形属性可切换 UpSet 或 Venn。UpSet 画最大的 15 个非空互斥区域，括号内是集合总数。Venn 仅支持 2–3 项，面积为示意。图中区域计数基于全部共同有效检验，与热图 Top N 无关。结果包 contrasts/Regions.csv 列出全部非空区域，Intersection.csv 给出筛选特征和每项效应、q、检验状态，Features.csv 可追溯未检验特征。Membership 按 C1 至 Cn 顺序读取，导入电子表格时请设为文本以保留前导零。
 
 「提取交集为独立表达表」按原矩阵行序复制命中特征，生成静态副本。后续来源变动应在联合结果中重新提取。差异检验与多重校正应在原始完整检验范围内完成。
+
+### Partial correlation 与 Regression
+
+Matrix 首列为唯一观测 ID，在 Analyze 中选择方法，点击 Model variables 指定结局、主变量和可选数值协变量。按列名保存角色，选中的列须完整，最多 2000 个独立样本、12 个预测变量。分类预测变量需自行做参照编码。偏 Pearson 相关以线性残差计算，Fisher z 区间为近似区间。
+
+Multiple linear regression 的预测图同时给出均值 95% CI 和新观测 95% PI。Binary logistic regression 以 1 表示事件，给出概率逐点置信带及 OR 的 Wald 区间。两者均固定其他变量于样本均值，区间不做同时覆盖保证。图形属性可切换系数图、残差图、Cook 距离和线性模型 Q–Q 图。Diagnostics 保留样本 ID 与杠杆值，4/n 只作排查参考。完全共线、完全或准完全分离等情况应调整设计。

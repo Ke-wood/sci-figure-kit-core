@@ -14,7 +14,7 @@ import matplotlib.pyplot as plt
 from matplotlib import colors
 from matplotlib.collections import PathCollection
 from matplotlib.text import Text
-from methods import GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,DESIGNS,MATRIX_METHODS,TABULAR
+from methods import MODEL_SCRIPTS,GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,DESIGNS,MATRIX_METHODS,TABULAR
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
 from canvas_artists import prepare,write_map
@@ -40,6 +40,8 @@ def figure(folder,style):
     method = plan["method"]
     if method in TABULAR:
         name = "matrix_plot.py" if method in MATRIX_METHODS+("expr_qc",) else "evidence_plot.py"
+        if method in MODEL_SCRIPTS:
+            name = MODEL_SCRIPTS[method]+"_plot.py"
         if method=="joint":
             name = "contrast_sets_plot.py"
         options = {}

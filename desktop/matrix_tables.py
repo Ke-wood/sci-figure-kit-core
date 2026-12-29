@@ -1,5 +1,8 @@
 """Report and archive tables from a frozen matrix analysis."""
 def tables(r):
+    from methods import MODEL_SCRIPTS
+    if r["method"] in MODEL_SCRIPTS:
+        return r["tables"]
     if r["method"]=="joint":
         from joint_contrasts import joint_tables
         return joint_tables(r)

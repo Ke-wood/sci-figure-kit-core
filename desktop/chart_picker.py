@@ -1,0 +1,220 @@
+"""A real-data gallery. Work on a private copy and commit only the chosen graph."""
+import json
+from pathlib import Path
+import sys
+
+
+def previews(root):
+    from graph_worker import render
+    from shutil import copyfile
+    for index,card in enumerate(json.loads((root/"cards.json").read_text("utf8"))):
+        try:
+            if "data" in card:
+                (root/"description.json").write_text(json.dumps(card["data"]),"utf8")
+            render(root,card["style"],preview=lambda:False)
+            copyfile(root/"preview.png",root/f"card-{index}.png")
+            result = dict(index=index)
+        except Exception as exc:
+            result = dict(index=index,error=str(exc)[:230])
+        print(json.dumps(result),flush=True)
+
+
+if __name__=="__main__":
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    previews(Path.cwd())
+else:
+    import shutil
+    from tempfile import TemporaryDirectory
+    from PySide6.QtCore import Qt,QProcess,QTimer,QSize
+    from PySide6.QtGui import QPixmap,QIcon
+    from PySide6.QtWidgets import (QDialog,QLabel,QVBoxLayout,QHBoxLayout,QGridLayout,QPushButton,
+                                   QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup)
+    from analyze import python_path
+    from chart_choices import choices,variant
+    from linked import summarize
+    from sheet_formats import descriptive
+
+
+    class Picker(QDialog):
+        def __init__(self,parent,root,title,items,replace):
+            super().__init__(parent)
+            self.root = root
+            self.items = items
+            self.index = None
+            self.replace = False
+            self.setWindowTitle("Graph · 选择图型")
+            box = QVBoxLayout(self)
+            heading = QLabel(title)
+            heading.setTextFormat(Qt.TextFormat.PlainText)
+            heading.setWordWrap(True)
+            heading.setStyleSheet("font-size:16px;font-weight:600;padding:6px")
+            box.addWidget(heading)
+            self.status = QLabel("正在用当前数据绘制候选图…")
+            self.status.setTextFormat(Qt.TextFormat.PlainText)
+            self.status.setWordWrap(True)
+            box.addWidget(self.status)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            holder = QWidget()
+            grid = QGridLayout(holder)
+            grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+            self.group = QButtonGroup(self)
+            self.cards = []
+            screen = self.screen().availableGeometry()
+            cols = min(len(items),3 if screen.width()>=1050 else 2)
+            width = min(306,max(195,(screen.width()-120)//cols))
+            for i,(key,label) in enumerate(items.items()):
+                b = QToolButton()
+                b.setFixedSize(width,int(width*.75))
+                b.setIconSize(QSize(width-18,int(width*.75)-42))
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                b.setText(label.replace("&","&&"))
+                b.setCheckable(True)
+                b.setEnabled(False)
+                b.setStyleSheet("QToolButton{background:#fff;color:#233847;border:1px solid #cbd6dc;border-radius:7px}"
+                                "QToolButton:hover{border:2px solid #56a39e}QToolButton:checked{border:3px solid #137e78}"
+                                "QToolButton:disabled{color:#7e8c94;background:#f4f7f8}")
+                self.group.addButton(b,i)
+                self.cards.append(b)
+                grid.addWidget(b,i//cols,i%cols)
+            self.group.idClicked.connect(self.choose)
+            scroll.setWidget(holder)
+            box.addWidget(scroll)
+            row = QHBoxLayout()
+            box.addLayout(row)
+            cancel = QPushButton("取消")
+            cancel.clicked.connect(self.reject)
+            row.addWidget(cancel)
+            row.addStretch()
+            self.apply = QPushButton("替换当前图")
+            self.apply.setVisible(replace)
+            self.apply.setEnabled(False)
+            self.apply.clicked.connect(lambda:self.finish(True))
+            row.addWidget(self.apply)
+            self.create = QPushButton("＋ 新建关联图")
+            self.create.setEnabled(False)
+            self.create.clicked.connect(lambda:self.finish(False))
+            row.addWidget(self.create)
+            self.resize(width*cols+78,min(screen.height()-95,int(width*.75)*min(2,(len(items)+cols-1)//cols)+190))
+            self.proc = QProcess(self)
+            self.proc.setWorkingDirectory(str(root))
+            self.proc.readyReadStandardOutput.connect(self.receive)
+            self.proc.finished.connect(self.complete)
+            self.proc.errorOccurred.connect(lambda *_:self.status.setText("预览进程不可用，请检查绘图环境"))
+            self.proc.start(str(python_path()),["-I","-X","utf8","-u",str(Path(__file__).resolve())])
+            QTimer.singleShot(120000,self,self.timeout)
+
+        def timeout(self):
+            if self.proc.state()!=QProcess.ProcessState.NotRunning:
+                self.proc.kill()
+
+        def receive(self):
+            while self.proc.canReadLine():
+                line = bytes(self.proc.readLine())
+                try:
+                    state = json.loads(line)
+                    i = state["index"]
+                except (ValueError,KeyError,TypeError):
+                    continue
+                b = self.cards[i]
+                if "error" in state:
+                    b.setToolTip(state["error"])
+                    self.status.setText(state["error"])
+                    continue
+                pix = QPixmap(str(self.root/f"card-{i}.png"))
+                if not pix.isNull():
+                    b.setIcon(QIcon(pix))
+                    b.setEnabled(True)
+                    if self.index is None:
+                        b.click()
+
+        def complete(self,code,*_):
+            self.receive()
+            if code:
+                self.status.setText("候选图绘制未完成，请检查绘图环境")
+            elif all(b.isEnabled() for b in self.cards):
+                self.status.setText("选择图型后新建或替换。各图保留独立样式，数据来源保持关联。")
+
+        def choose(self,index):
+            self.index = index
+            self.apply.setEnabled(True)
+            self.create.setEnabled(True)
+
+        def finish(self,replace):
+            self.replace = replace
+            self.accept()
+
+        def done(self,code):
+            if self.proc.state()!=QProcess.ProcessState.NotRunning:
+                self.proc.kill()
+                self.proc.waitForFinished(2000)
+            super().done(code)
+
+
+    def open_picker(doc):
+        with TemporaryDirectory() as folder:
+            try:
+                select(doc,Path(folder))
+            except (OSError,ValueError,KeyError) as exc:
+                QMessageBox.warning(doc.tabs,"图型选择器",str(exc))
+
+
+    def select(doc,root):
+        book = doc.book
+        uid = doc.current
+        chain = book.lineage(uid)
+        table = book.items[chain[0]]
+        source = chain[1] if len(chain)>1 else None
+        analysis = book.items.get(source,{})
+        obj = book.items[uid] if book.items[uid]["kind"]=="graph" else None
+        plan = analysis.get("plan",{})
+        report = doc.pages.get(source)
+        version = book.versions.get(source or uid)
+        snapshot = None
+        if plan:
+            if not report.snapshot or report.job:
+                raise ValueError("请先完成来源分析")
+            snapshot = report.snapshot["sha256"]
+            for name in ("request.json","data.csv","settings.json","analysis.json","comparisons.csv","estimates.csv"):
+                shutil.copyfile(Path(report.tmp.name)/name,root/name)
+        else:
+            error = analysis.get("error","SD")
+            groups = summarize(descriptive(table),error)
+            if not 1<=len(groups)<=12:
+                raise ValueError("原始数据预览支持 1–12 组")
+        items = choices(plan,table,report.tables if plan else {})
+        cards = []
+        for key in items:
+            card = dict(style=variant(obj,plan,key))
+            if not plan:
+                card["data"] = dict(groups=groups,error=error,chart=key,points=(obj or {}).get("points",True))
+            cards.append(card)
+        (root/"cards.json").write_text(json.dumps(cards,allow_nan=False),"utf8")
+        title = table["name"]+"   /   "+(analysis.get("name") or "描述统计 · Mean ± SD")
+        dlg = Picker(doc.tabs,root,title,items,bool(obj))
+        try:
+            if not dlg.exec() or dlg.index is None:
+                return
+            if (doc.current!=uid or doc.book is not book or version!=book.versions.get(source or uid)
+                    or (plan and (report.job or not report.snapshot or report.snapshot["sha256"]!=snapshot))):
+                raise ValueError("来源数据已变化，请重新打开图型选择器")
+            key = list(items)[dlg.index]
+            fields = dict(appearance=cards[dlg.index]["style"])
+            if not plan:
+                fields.update(style=key,points=cards[dlg.index]["data"]["points"])
+            if obj and dlg.replace:
+                doc.graph_panel.apply_change(dict(obj,**fields),refresh=True)
+                return
+            if not source:
+                from contrast_manager import unique
+                name = unique({v["name"].casefold() for v in book.items.values()},table["name"][:50]+" · Summary")
+                source = book.create("analysis",name,uid,"SD")
+                doc.make_page(source)
+                doc.redraw([source])
+            graph = doc.linked_graph(source,True)
+            book.change(graph,**fields)
+            doc.update_branch(graph)
+            doc.tabs.setCurrentWidget(doc.pages[graph])
+            doc.structure.emit()
+        finally:
+            dlg.deleteLater()

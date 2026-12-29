@@ -123,6 +123,10 @@ class Pages(QWidget):
         self.manager_button = QPushButton("Contrast · 批量与联合比较…")
         self.manager_button.clicked.connect(lambda:self.manage_contrasts())
         layout.addWidget(self.manager_button)
+        from chart_picker import open_picker
+        self.picker = QPushButton("选择图型 · 当前数据预览…")
+        self.picker.clicked.connect(lambda:open_picker(self))
+        layout.addWidget(self.picker)
         self.variant = QPushButton("＋ 同一结果新建图形")
         self.variant.clicked.connect(self.new_variant)
         layout.addWidget(self.variant)
@@ -158,7 +162,7 @@ class Pages(QWidget):
         self.method_note = text(layout,"")
         self.style_label = text(layout, "当前图形")
         self.chart = QComboBox()
-        self.chart.addItems(["点区间图", "柱状图"])
+        self.chart.addItems(["点区间图", "柱状图", "箱线图", "小提琴图", "雨云图"])
         self.chart.currentIndexChanged.connect(self.appearance)
         layout.addWidget(self.chart)
         self.points = QCheckBox("显示原始观测")
@@ -310,7 +314,7 @@ class Pages(QWidget):
             self.table = next(self.pages[k] for k,v in book.items.items() if v["kind"]=="table")
             self.analysis = self.plot = self.results = None
             for widget in (self.sheet_hint,self.preview_button,self.sample_button,self.selection_info,self.new_child,
-                           self.extract_button,self.manager_button,self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
+                           self.picker,self.extract_button,self.manager_button,self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
                            self.qc_button,self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
                            self.style_label,self.chart,self.points):
                 widget.hide()
@@ -380,6 +384,8 @@ class Pages(QWidget):
         self.extract_button.setVisible(joint)
         self.extract_button.setEnabled(bool(joint and self.results.snapshot and self.results.tables.get("Intersection")))
         self.manager_button.setVisible(book.items[chain[0]].get("layout") in ("Counts","LogExpression"))
+        self.picker.setVisible(book.items[uid]["kind"] in ("analysis","graph") or
+                               (book.items[uid]["kind"]=="table" and book.items[uid].get("layout","Long") in ("Long","Column")))
         self.variant.setVisible(book.items[uid]["kind"] in ("analysis","graph"))
         self.new_child.setVisible(book.items[uid]["kind"] not in ("analysis","graph"))
         if book.items[uid]["kind"]=="graph":

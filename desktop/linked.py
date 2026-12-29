@@ -10,7 +10,7 @@ from uuid import uuid4, UUID
 
 PARENT = {"analysis": "table", "graph": "analysis","adjustment":"analysis"}
 ERRORS = ("SD", "SEM", "IQR")
-STYLES = ("dot", "bar")
+STYLES = ("dot", "bar", "box", "violin", "raincloud")
 
 
 def validate_links(data):

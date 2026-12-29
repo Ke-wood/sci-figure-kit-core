@@ -84,7 +84,7 @@ def check_layout(fig,spec):
     return ""
 
 
-def descriptive(data,style):
+def descriptive(data,style,distribution=None):
     import matplotlib.pyplot as plt
     from graph_style import COLORS
     fig,ax = plt.subplots(figsize=(6,4),layout="constrained")
@@ -97,13 +97,18 @@ def descriptive(data,style):
         low,high = e if isinstance(e,list) else (m-e,m+e)
         if data["chart"]=="bar":
             ax.bar(i,m,width=.62,color=color,alpha=.32)
-        if data["points"]:
+        center = i
+        if distribution:
+            center = distribution(ax,i,values,color,data["chart"],points=data["points"])
+        elif data["points"]:
             x = [i+(-1 if k%2 else 1)*(1+k//2)*min(.08,.25/math.ceil(len(values)/2))
                  for k in range(len(values))]
             ax.scatter(x,values,s=18,facecolors="none",edgecolors=color,linewidths=.9,zorder=2)
-        ax.errorbar(i,m,yerr=[[m-low],[high-m]],fmt="o",ms=5,color="#223548",
+        ax.errorbar(center,m,yerr=[[m-low],[high-m]],fmt="o",ms=5,color="#223548",
                     mfc=color,capsize=4,lw=1,zorder=3)
         labels.append(f"{name}\n(n = {len(values)})")
+    if data["chart"] in ("violin","raincloud") and any(len(v)<5 or min(v)==max(v) for _,v,*_ in data["groups"]):
+        fig.supxlabel("Density omitted for n < 5 or zero variance",fontsize=8)
     ax.set_xticks(range(len(labels)),labels)
     ax.set_xlim(-.5,len(labels)-.5)
     ax.set_ylabel("Response (a.u.)")

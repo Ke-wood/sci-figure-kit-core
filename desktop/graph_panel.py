@@ -150,7 +150,7 @@ class GraphPanel(QWidget):
         ready = bool(plan and doc.results.snapshot and
                      ("appearance" not in obj or page.rendered is not None))
         doc.export_graph.setEnabled(ready)
-        publication = printed(obj.get("appearance"))
+        publication = printed(obj.get("appearance")) or obj["style"] in ("box","violin","raincloud")
         spec = physical(obj.get("appearance",{}))
         doc.save_figure.setVisible(bool(plan or publication))
         doc.sections["export"].setVisible(bool(plan or publication))
@@ -284,6 +284,9 @@ class GraphPanel(QWidget):
         obj = self.doc.book.items[uid]
         style = obj.get("appearance")
         groups,problem = result
+        if obj["style"] in ("box","violin","raincloud"):
+            from chart_choices import variant
+            style = variant(obj,{},obj["style"])
         if not problem and groups and len(groups)<=12 and printed(style):
             payload = dict(groups=groups,error=error,points=obj["points"],chart=obj["style"])
             key = (obj["source"],json.dumps(payload,ensure_ascii=False,allow_nan=False),style)

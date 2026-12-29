@@ -1,0 +1,71 @@
+"""Real asynchronous picker, linked source and cancellation smoke test."""
+from check_styles import QApplication, Studio, Qt, settle, patch, Path, TemporaryDirectory, monotonic
+from chart_picker import Picker, open_picker
+from linked import linked_sample
+from projects import read_project,write_project
+import sys
+
+
+def pick(d):
+    d.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    d.show()
+    start = monotonic()
+    while d.proc.state().value:
+        QApplication.processEvents()
+        assert monotonic()-start<90
+    d.receive()
+    assert all(b.isEnabled() for b in d.cards),[b.toolTip() for b in d.cards]
+    if dest and not d.apply.isVisible():
+        d.grab().save(str(dest/"Picker.png"))
+    d.cards[list(d.items).index(key)].click()
+    (d.apply if key=="box" else d.create).click()
+    return d.result()
+
+
+if __name__=="__main__":
+    app = QApplication([])
+    dest = Path(sys.argv[1]) if len(sys.argv)>1 else None
+    if dest:
+        dest.mkdir(exist_ok=True)
+    with TemporaryDirectory() as tmp,patch("analyze.Report.start",side_effect=AssertionError),patch(
+            "chart_picker.QMessageBox.warning",side_effect=lambda *a:(_ for _ in ()).throw(AssertionError(a[-1]))):
+        w = Studio(tmp)
+        w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        doc = w.active
+        data = linked_sample()
+        rows = data["objects"][0]["rows"]
+        rows.extend([[g,str(float(v)+.45)] for g,v in rows])
+        doc.populate(data)
+        w.show()
+        table = next(iter(doc.book.items))
+        doc.tabs.setCurrentWidget(doc.pages[table])
+        doc.table.item(0,1).setText("8.4")
+        before = doc.data()
+        with patch.object(Picker,"exec",lambda d:(d.reject(),0)[1]):
+            open_picker(doc)
+        assert before==doc.data()
+        with patch.object(Picker,"exec",pick):
+            for key in ("raincloud","box"):
+                open_picker(doc)
+                settle(doc)
+                assert doc.book.items[doc.current]["style"]==key
+                assert doc.book.lineage(doc.current)[0]==table
+            doc.graph_panel.undo.click()
+            settle(doc)
+            assert doc.book.items[doc.current]["style"]=="raincloud"
+        if dest:
+            write_project(dest/"project",doc.data(),None)
+            assert read_project(dest/"project")[0]
+        if len(sys.argv)>2:
+            doc.populate(read_project(Path(sys.argv[2]))[0])
+            source = next(k for k,o in doc.book.items.items() if o["kind"]=="analysis")
+            doc.tabs.setCurrentWidget(doc.pages[source])
+            key = "model_roc"
+            dest = None
+            with patch.object(Picker,"exec",pick):
+                open_picker(doc)
+                settle(doc)
+            assert doc.book.items[doc.current]["appearance"]["view"]==key
+        doc.dirty = False
+        w.close()
+        print("OK gallery and undo")

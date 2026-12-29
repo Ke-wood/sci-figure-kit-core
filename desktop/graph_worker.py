@@ -200,7 +200,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 if kind:
                     data["groups"] = template("interval_display.py")["summarize"](data["groups"],kind)
                     data["error"] = kind
-                fig = descriptive(data,style)
+                dist = template("group_effects.py")["distribution"] if data["chart"] in ("box","violin","raincloud") else None
+                fig = descriptive(data,style,dist)
                 audit = {"desktop_plan":{"method":"describe"}}
             else:
                 fig = figure(folder,style)

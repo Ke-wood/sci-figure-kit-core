@@ -48,6 +48,7 @@ class EditorStack(QStackedWidget):
 
 
 def organize(doc,layout):
+    layout.addWidget(doc.picker)
     groups = [
         ("table","数据表与选区",(doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),

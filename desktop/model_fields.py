@@ -3,6 +3,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog,QFormLayout,QComboBox,QListWidget,QListWidgetItem,QPushButton,QMessageBox
 
 ROLES = {
+    "km":("Time","Event · 0/1","Group · optional"),
+    "cox":("Time","Event · 0/1","Predictors"),
+    "roc":("Truth · 0/1","Score","Other scores"),
     "ols":("Outcome","Main predictor","Covariates"),
     "logistic":("Outcome · 0/1","Main predictor","Covariates"),
     "partial":("Y","X","Controls"),

@@ -13,6 +13,9 @@ LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
 REGRESSION_VIEWS = {"prediction":"Prediction · 95% intervals","estimates":"Coefficients · 95% CI",
                     "residuals":"Residuals vs fitted","influence":"Cook’s distance"}
 RESULT_VIEWS = {
+    "km":{"km":"Kaplan–Meier · 95% CI + risk table"},
+    "cox":{"hr":"Hazard ratios · 95% CI"},
+    "roc":{"roc":"ROC · Youden","auc":"AUC · 95% CI"},
     "ols":{**REGRESSION_VIEWS,"qq":"Normal Q–Q"},
     "logistic":{**REGRESSION_VIEWS,"prediction":"Probability · 95% CI","estimates":"Odds ratios · 95% CI"},
     "partial":{"adjusted":"Partial correlation · 95% CI"},

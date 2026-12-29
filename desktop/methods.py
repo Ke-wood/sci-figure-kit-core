@@ -26,6 +26,9 @@ METHODS = {
     "partial": ("Partial correlation · Pearson", ("Matrix",), "指定 Y、X 和控制变量，残差相关、双侧 t 检验与 Fisher z 近似区间。"),
     "ols": ("Multiple linear regression", ("Matrix",), "线性、同方差正态误差。逐点均值 CI 与新个体预测区间，其他变量固定于均值。"),
     "logistic": ("Binary logistic regression", ("Matrix",), "结局编码为 0/1，1 为事件。报告 OR、Wald 区间及条件概率置信带。"),
+    "km": ("Kaplan–Meier · Log-rank", ("Matrix",), "右删失，时间 > 0。事件为 1，删失为 0。可选一个数值分组列。"),
+    "cox": ("Cox proportional hazards", ("Matrix",), "右删失，事件为 1，删失为 0。独立删失、比例风险，Efron 处理并列时间。"),
+    "roc": ("ROC · AUC · paired DeLong", ("Matrix",), "真值 0/1，1 为阳性，分数越高越阳性。应使用独立验证分数，样本最佳阈值需外部验证。"),
     "pearson": ("Pearson correlation · BH", ("Matrix",), "线性相关，独立样本，近似二元正态。双侧检验、BH 校正、Fisher z 逐对区间。"),
     "spearman": ("Spearman correlation · BH", ("Matrix",), "单调相关，平均秩。少于 500 行优先用置换 p_perm、q_perm。整行重采样区间。"),
     "cluster": ("Hierarchical clustering", ("Matrix","GroupedMatrix"), "按列 z 标准化，欧氏距离，平均连接，双向最优叶序。变量树报告重采样复现率。"),
@@ -42,7 +45,8 @@ METHODS = {
     "forest": ("Forest plot · Meta-analysis", ("Forest",), "2–35 项独立研究，同尺度效应与 SE。逆方差固定效应和 DL 随机效应。"),
     "enrich": ("Over-representation analysis · BH", ("Enrichment",), "单侧超几何检验和 BH。命中比例 Wilson 95% CI。按校正值展示前 15 项。"),
 }
-MODEL_SCRIPTS = dict.fromkeys(("partial","ols","logistic"),"regression")
+MODEL_SCRIPTS = {**dict.fromkeys(("partial","ols","logistic"),"regression"),
+                 "km":"survival","cox":"survival","roc":"roc"}
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 EXPRESSION = ("deseq2","limma","edger","limma_log")
 EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
@@ -83,6 +87,12 @@ def validate_plan(plan):
                 any(not isinstance(k,str) or not k for k in names) or len(set(names))!=len(names)
                 or plan.get("interval")!="95% CI"):
             raise ValueError("请指定不同的模型变量，最多 13 列")
+        if plan["method"]=="km" and len(names)>3:
+            raise ValueError("KM 最多一个分组变量")
+        if plan["method"]=="cox" and len(names)<3:
+            raise ValueError("Cox 至少选择一个预测变量")
+        if plan["method"]=="roc" and len(names)>9:
+            raise ValueError("ROC 最多比较 8 个分数")
         fields.add("variables")
     if isinstance(plan,dict) and plan.get("method") in PATHWAYS:
         if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":

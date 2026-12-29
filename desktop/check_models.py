@@ -22,6 +22,8 @@ from model_fields import Fields
 from methods import MODEL_SCRIPTS
 
 CASES = {
+    "survival":[("km",["Groups","At risk","Log-rank","Survival"],[]),("cox",["Hazard ratios"],[]),
+                ("roc",["Curves","AUC","Youden","DeLong"],["auc"])],
     "regression":[("partial",["Correlation"],[]),("ols",["Diagnostics","Coefficients","Predictions"],["residuals","qq","influence","estimates"]),
                   ("logistic",["Diagnostics","Coefficients"],["estimates","residuals","influence"])],
 }
@@ -35,10 +37,13 @@ def sample():
         x,z = rng.gauss(0,1),rng.gauss(0,1)
         y = 1.2*x-.7*z+rng.gauss(0,1)
         event = int(rng.random()<1/(1+exp(-x+.6*z)))
-        t = rng.expovariate(.08*exp(.6*x-.4*z))
-        rows.append([f"S{i+1:03}",*[str(round(v,5)) for v in (y,x,z,event,t,i%2)]])
+        survival_rng = Random(812+i)
+        t = survival_rng.expovariate(.04*exp(.6*x-.4*z+.6*(i%2)))
+        censor = min(30,survival_rng.expovariate(.015))
+        values = (y,x,z,event,min(t,censor),int(t<=censor),i%2)
+        rows.append([f"S{i+1:03}",*[str(round(v,5)) for v in values]])
     return dict(id=str(uuid4()),kind="table",layout="Matrix",name="Synthetic samples",
-                headers=["Sample","Response","Dose","Age","Event","Time","Group"],rows=rows)
+                headers=["Sample","Response","Dose","Age","Truth","Time","Event","Group"],rows=rows)
 
 
 def run(dest,state,case):
@@ -52,7 +57,8 @@ def run(dest,state,case):
     doc.populate(dict(objects=[table],draft="Synthetic data · 120 independent observations"))
     graphs = []
     for method,titles,variants in CASES[case]:
-        variables = {"logistic":["Event","Dose","Age"]}.get(method,["Response","Dose","Age"])
+        variables = {"km":["Time","Event","Group"],"cox":["Time","Event","Dose","Age"],
+                     "roc":["Truth","Dose","Age"],"logistic":["Truth","Dose","Age"]}.get(method,["Response","Dose","Age"])
         def choose(d):
             d.one.setCurrentText(variables[0])
             d.two.setCurrentText(variables[1])
@@ -81,6 +87,9 @@ def run(dest,state,case):
         if report.job:
             loop.exec()
         assert report.snapshot and all(t in report.tables for t in titles),report.message.text()
+        edit = Analyze(doc,doc.analysis)
+        assert edit.variables==variables
+        edit.deleteLater()
         graphs.append(doc.current)
         filename = dest/(method+".zip")
         with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(filename),"")):
@@ -98,7 +107,7 @@ def run(dest,state,case):
                 settle(doc)
                 assert report.snapshot==saved
                 assert doc.book.items[doc.current]["appearance"]["view"]==view
-                if view in ("residuals","qq") and method=="ols" or view=="estimates" and method=="logistic":
+                if view=="auc" or (view in ("residuals","qq") and method=="ols") or (view=="estimates" and method=="logistic"):
                     graphs.append(doc.current)
     with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
         layout = dict(new_layout(),kind="layout",name="Model overview",id=str(uuid4()),

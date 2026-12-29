@@ -8,7 +8,7 @@ FORMATS = {
     "ThreeWay": (["Factor A","Factor B","Factor C","Response"], "前三列是因素水平，末列是数值。每行一次独立观测，每格重复数相同。"),
     "XY": (["X","Y"], "每行一对 X、Y 数值。相同 X 可有多次观测。"),
     "GroupedMatrix": (["Sample","Group","Variable A","Variable B"], "首列唯一 ID，第二列组名（最多 8 组），后续为数值。组别仅用于 PCA 和聚类图展示。"),
-    "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持相关、回归、聚类热图和 PCA。"),
+    "Matrix": (["Row","Variable A","Variable B"], "首列为唯一样本 ID，后续列为数值变量。支持相关、回归、生存、ROC、聚类热图和 PCA。"),
     "Pairs": (["id","Before","After"], "每行一个实验单位。首列为唯一 ID，差值为第三列减第二列。"),
     "Intervals": (["label","estimate","low","high","interval"], "直接粘贴 Mod 导出的区间表。依次为标签、估计、下限、上限和区间定义。"),
     "SampleInfo": (["Sample","Group","Subject","Batch"], "前两列为 Sample 和 Group，每样本一行。Subject、Batch 可选。右侧可追加数值协变量列。点击 Analyze 关联表达矩阵。"),

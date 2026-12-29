@@ -117,6 +117,9 @@ def inspect_render(fig,folder,style,audit):
             hints.append("解释方差有效重采样不足，区间不可用")
         elif style["view"]!="scree":
             hints.append(PCA_HINT)
+    elif method=="roc":
+        if any(row[2] is None for row in result["tables"]["AUC"][1:]):
+            hints.append("部分 AUC 区间无法估计，请核对各类样本数及退化分数")
     elif method in ("ols","logistic") and style["view"] in ("residuals","influence","qq"):
         pass  # Diagnostic plots show individual observations, not estimates.
     elif not (bars or interval):

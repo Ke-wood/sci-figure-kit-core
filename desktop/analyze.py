@@ -394,7 +394,7 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
-        if title in ("Features","Terms","Running ES","Regions","Intersection","Diagnostics","Residuals","Curves","Predictions"):
+        if title in ("Features","Terms","Running ES","Regions","Intersection","Diagnostics","Residuals","Curves","Predictions","Survival"):
             grid = QTableView()
             grid.setModel(FeatureModel(rows,grid))
             grid.setColumnWidth(0,155)

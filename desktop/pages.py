@@ -648,8 +648,19 @@ class Pages(QWidget):
     def appearance(self):
         uid = self.current
         if self.book.items[uid]["kind"] == "graph":
-            self.graph_panel.apply_change(dict(self.book.items[uid],style=STYLES[self.chart.currentIndex()],
-                                               points=self.points.isChecked()),refresh=True)
+            from copy import deepcopy
+            obj = deepcopy(self.book.items[uid])
+            fine = obj.get("appearance",{}).get("fine",{})
+            if self.sender() is self.chart:
+                fine.pop("layers",None)
+            else:
+                for group in fine.get("layers",{}).values():
+                    if "points" in group:
+                        group.remove("points")
+                    if self.points.isChecked():
+                        group.append("points")
+            obj.update(style=STYLES[self.chart.currentIndex()],points=self.points.isChecked())
+            self.graph_panel.apply_change(obj,refresh=True)
 
     def rename_tab(self, index):
         if index >= 0:

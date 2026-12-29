@@ -164,6 +164,47 @@ class LayoutPage(QWidget):
         return next((i for i,p in reversed(list(enumerate(self.item["panels"])))
                      if self.rect_for(p).contains(pos)),None)
 
+    @staticmethod
+    def overlaps(first,second):
+        return (
+            min(first["x"]+first["w"],second["x"]+second["w"])-max(first["x"],second["x"])>1e-9
+            and min(first["y"]+first["h"],second["y"]+second["h"])-max(first["y"],second["y"])>1e-9
+        )
+
+    def drag_preview(self,i):
+        if not self.drag:
+            return None
+        anchor,_,_,panel = self.drag
+        if isinstance(panel,list):
+            return next((preview for index,_,preview in panel if index==i),None)
+        return panel if i==anchor else None
+
+    def move_group(self,event):
+        _,start,_,panels = self.drag
+        item = self.item
+        delta = (event.position()-start)/self.frame()[1]
+        left = min(panel["x"] for _,panel,_ in panels)
+        right = max(panel["x"]+panel["w"] for _,panel,_ in panels)
+        top = min(panel["y"] for _,panel,_ in panels)
+        bottom = max(panel["y"]+panel["h"] for _,panel,_ in panels)
+        dx = max(-left,min(item["width"]-right,delta.x()))
+        dy = max(-top,min(item["height"]-bottom,delta.y()))
+        indices = {index for index,_,_ in panels}
+        candidates = {}
+        for index,panel,_ in panels:
+            candidate = dict(panel,x=panel["x"]+dx,y=panel["y"]+dy)
+            if any(
+                not self.overlaps(panel,other)
+                and self.overlaps(candidate,other)
+                for n,other in enumerate(item["panels"]) if n not in indices
+            ):
+                self.update()
+                return
+            candidates[index] = candidate
+        for index,_,preview in panels:
+            preview.update(x=candidates[index]["x"],y=candidates[index]["y"])
+        self.update()
+
     def mouseDoubleClickEvent(self,event):
         if self.notes.index is not None or self.notes.pending:
             return
@@ -181,14 +222,23 @@ class LayoutPage(QWidget):
         i = self.hit(event.position())
         if i is None:
             self.selected.clear()
+            self.drag = None
+            self.guides = (None,None)
         elif event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.drag = None
+            self.guides = (None,None)
             self.selected.symmetric_difference_update({i})
         else:
-            self.selected = {i}
+            group = i in self.selected and len(self.selected)>1
+            if not group:
+                self.selected = {i}
             p = self.item["panels"][i]
-            resize = (self.rect_for(p).bottomRight()-event.position()).manhattanLength()<18
+            resize = not group and (self.rect_for(p).bottomRight()-event.position()).manhattanLength()<18
             self.guides = (None,None)
-            self.drag = i,event.position(),resize,p.copy()
+            preview = ([(n,self.item["panels"][n].copy(),self.item["panels"][n].copy())
+                        for n in sorted(self.selected)]
+                       if group else p.copy())
+            self.drag = i,event.position(),resize,preview
         self.sync()
 
     def mouseMoveEvent(self,event):
@@ -196,6 +246,8 @@ class LayoutPage(QWidget):
             return self.notes.move(event)
         if not self.drag:
             return
+        if isinstance(self.drag[3],list):
+            return self.move_group(event)
         i,start,resize,p = self.drag
         item = self.item
         original = item["panels"][i]
@@ -219,10 +271,14 @@ class LayoutPage(QWidget):
             return self.doc.layout_tools.safe(lambda:self.notes.release(event))
         if self.drag:
             self.mouseMoveEvent(event)
-            i,_,_,p = self.drag
+            i,_,_,preview = self.drag
             self.drag = None
             panels = self.item["panels"].copy()
-            panels[i] = p
+            if isinstance(preview,list):
+                for index,_,candidate in preview:
+                    panels[index] = candidate
+            else:
+                panels[i] = preview
             self.doc.layout_tools.safe(lambda:self.change(panels=panels))
             self.update()
 
@@ -264,8 +320,9 @@ class LayoutPage(QWidget):
         if not self.item["panels"]:
             painter.drawText(frame,CENTER,"从项目侧栏 Graphs 拖入图形\n或在右侧选择已有图形")
         for i,panel in enumerate(self.item["panels"]):
-            if self.drag and i==self.drag[0]:
-                panel = self.drag[3]
+            preview = self.drag_preview(i)
+            if preview is not None:
+                panel = preview
             box = self.rect_for(panel)
             uid = panel["graph"]
             if self.item["labels"]:

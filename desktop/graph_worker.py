@@ -60,6 +60,9 @@ def figure(folder,style):
             raise ValueError("原始数据和估计结果的组别不匹配")
         args = (data,stats,None,stats["ylabel"],style["view"],style["theme"])
         overrides = style.get("fine",{}).get("colors")
+        layers = style.get("fine",{}).get("layers")
+        if layers:
+            return group["plot"](*args,group_colors=overrides,layers=layers)
         return group["plot"](*args,group_colors=overrides) if overrides else group["plot"](*args)
     if method=="intervals":
         intervals = template("interval_plot.py")
@@ -200,7 +203,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 if kind:
                     data["groups"] = template("interval_display.py")["summarize"](data["groups"],kind)
                     data["error"] = kind
-                dist = template("group_effects.py")["distribution"] if data["chart"] in ("box","violin","raincloud") else None
+                dist = template("group_effects.py")["distribution"] if style.get("fine",{}).get("layers") or data["chart"] in ("box","violin","raincloud") else None
                 fig = descriptive(data,style,dist)
                 audit = {"desktop_plan":{"method":"describe"}}
             else:

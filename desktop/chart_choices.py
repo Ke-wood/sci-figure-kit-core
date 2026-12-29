@@ -27,6 +27,7 @@ def choices(plan,table,tables):
 def variant(obj,plan,key):
     style = deepcopy(resolve(obj,plan) if obj else defaults(plan))
     fine = style.setdefault("fine",{})
+    fine.pop("layers",None)
     current = style["view"] if plan else (obj or {}).get("style","dot")
     if current!=key:
         for field in ("moves","labels"):

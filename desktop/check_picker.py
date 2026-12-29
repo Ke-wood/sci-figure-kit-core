@@ -53,7 +53,17 @@ if __name__=="__main__":
             doc.graph_panel.undo.click()
             settle(doc)
             assert doc.book.items[doc.current]["style"]=="raincloud"
+        controls = doc.graph_panel.layers
+        controls.boxes[None,"box"].click()
+        controls.boxes[None,"density"].click()
+        controls.boxes["Control","bar"].click()
+        controls.boxes["Low","box"].click()
+        controls.boxes["High","density"].click()
+        controls.boxes["Low","points"].click()
+        settle(doc)
+        assert {hit[1] for hit in doc.plot.hits if hit[0]=="point"}=={"Control","High"}
         if dest:
+            doc.plot.external.save(str(dest/"Layers.png"))
             write_project(dest/"project",doc.data(),None)
             assert read_project(dest/"project")[0]
         if len(sys.argv)>2:

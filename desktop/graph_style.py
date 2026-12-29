@@ -62,6 +62,12 @@ def validate_fine(fine):
         raise ValueError("精修参数无效")
     validate_canvas(fine)
     for key,value in fine.items():
+        if key=="layers":
+            if not isinstance(value,dict) or any(not isinstance(n,str) or not n or
+                    not isinstance(v,list) or len(v)>5 or any(k not in ("bar","points","box","density","half") for k in v)
+                    or len(v)!=len(set(v)) or ("half" in v and "density" not in v) for n,v in value.items()):
+                raise ValueError("无效的分组图层")
+            continue
         if key=="press":
             from press import validate_press
             validate_press(value)

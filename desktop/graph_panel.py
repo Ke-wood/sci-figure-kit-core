@@ -46,6 +46,9 @@ class GraphPanel(QWidget):
         history.addWidget(self.undo)
         history.addWidget(self.redo)
         form.addRow(history)
+        from group_layers import Layers
+        self.layers = Layers(self)
+        form.addRow(self.layers)
         self.styles = StyleBar(self)
         form.addRow(self.styles)
         outer = form
@@ -135,6 +138,9 @@ class GraphPanel(QWidget):
             plot.has_shortcuts = True
         plot.panel = self
         self.fine.bind(style,plan,report,plot)
+        groups = self.fine.group
+        names = [groups.itemText(i) for i in range(groups.count())]
+        self.layers.bind(dict(obj,appearance=style),names if method in (None,"games","tukey") else [])
         self.loading = False
         self.show()
         self.setEnabled(not plan or bool(report.snapshot))
@@ -193,6 +199,10 @@ class GraphPanel(QWidget):
                      grid=self.grid.isChecked(),**{k:v.value() for k,v in self.sizes.items()})
         if self.fine.data:
             style["fine"] = deepcopy(self.fine.data)
+            if self.sender() is self.view:
+                for field in ("moves","labels","layers"):
+                    self.fine.data.pop(field,None)
+                    style["fine"].pop(field,None)
             if self.sender() is self.view and ("ma" in (style["view"],obj.get("appearance",{}).get("view"))):
                 style["fine"].pop("axes",None)
         if self.sender() is self.title:
@@ -285,8 +295,8 @@ class GraphPanel(QWidget):
         style = obj.get("appearance")
         groups,problem = result
         if obj["style"] in ("box","violin","raincloud"):
-            from chart_choices import variant
-            style = variant(obj,{},obj["style"])
+            style = deepcopy(resolve(obj,{}))
+            style.setdefault("fine",{}).setdefault("publication",{"dpi":300})
         if not problem and groups and len(groups)<=12 and printed(style):
             payload = dict(groups=groups,error=error,points=obj["points"],chart=obj["style"])
             key = (obj["source"],json.dumps(payload,ensure_ascii=False,allow_nan=False),style)

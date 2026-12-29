@@ -16,6 +16,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QWidget,QComboBox,QCheckBox,QFormLayout,QLabel,
                                QLineEdit,QSpinBox,QPushButton)
 from analyze import python_path
+from press import printed,physical
 from graph_style import THEMES,views,resolve
 
 
@@ -149,12 +150,13 @@ class GraphPanel(QWidget):
         ready = bool(plan and doc.results.snapshot and
                      ("appearance" not in obj or page.rendered is not None))
         doc.export_graph.setEnabled(ready)
-        publication = obj.get("appearance",{}).get("fine",{}).get("publication",{})
+        publication = printed(obj.get("appearance"))
+        spec = physical(obj.get("appearance",{}))
         doc.save_figure.setVisible(bool(plan or publication))
         doc.sections["export"].setVisible(bool(plan or publication))
         doc.save_figure.setEnabled(ready if plan else page.rendered is not None)
         for name in ("font","stroke"):
-            locked = name+"_pt" in publication
+            locked = name+"_pt" in spec
             self.sizes[name].setEnabled(not locked)
             self.sizes[name].setToolTip("出版设置中的绝对值优先" if locked else "")
         self.undo.setEnabled(page.history.can_undo)
@@ -282,7 +284,7 @@ class GraphPanel(QWidget):
         obj = self.doc.book.items[uid]
         style = obj.get("appearance")
         groups,problem = result
-        if not problem and groups and len(groups)<=12 and (style or {}).get("fine",{}).get("publication"):
+        if not problem and groups and len(groups)<=12 and printed(style):
             payload = dict(groups=groups,error=error,points=obj["points"],chart=obj["style"])
             key = (obj["source"],json.dumps(payload,ensure_ascii=False,allow_nan=False),style)
             if page.render_key==key:

@@ -17,7 +17,7 @@ ALLOWED_FINE_KEYS = frozenset((
     "line",
     "ink",
     "opacity",
-    "publication",
+    "publication","press",
 ))
 _MISSING = object()
 
@@ -53,7 +53,7 @@ def _validate_style(style):
         forbidden = set(fine) - ALLOWED_FINE_KEYS
         if forbidden:
             raise ValueError(
-                "fine 仅允许 colors、symbols、width、cap、line、ink、opacity、publication"
+                "fine 仅允许 colors、symbols、width、cap、line、ink、opacity、publication、press"
             )
     if style.get("title") != "":
         raise ValueError("样式标题必须为空")

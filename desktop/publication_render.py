@@ -107,5 +107,7 @@ def descriptive(data,style):
     ax.set_xticks(range(len(labels)),labels)
     ax.set_xlim(-.5,len(labels)-.5)
     ax.set_ylabel("Response (a.u.)")
-    ax.set_title("Median [Q1, Q3]" if data["error"]=="IQR" else "Mean ± "+data["error"],loc="left")
+    desc = {"IQR":"Median [Q1, Q3]","95% CI":"Mean and 95% t CI",
+            "Bootstrap":"Mean and 95% bootstrap CI (2,000)"}
+    ax.set_title(desc.get(data["error"],"Mean ± "+data["error"]),loc="left")
     return fig

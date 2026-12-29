@@ -18,6 +18,7 @@ from methods import MODEL_SCRIPTS,GROUP_EFFECTS,PAIR_EFFECTS,RANK,validate_plan,
 from graph_style import COLORS,validate_style
 from fine_render import apply_fine
 from canvas_artists import prepare,write_map
+from press import PROFILES,physical,INDEPENDENT
 from publication_render import configure,check_layout,descriptive,typography
 
 
@@ -71,7 +72,10 @@ def figure(folder,style):
         from graph_special import rank
         return rank(request,audit,folder)
     from studio_chart import from_snapshot
-    return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None)
+    kind = style.get("fine",{}).get("spread") if method in INDEPENDENT else None
+    summary = template("interval_display.py")["summarize"] if kind else None
+    return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None,
+                         display=kind,summarize=summary)
 
 
 def decorate(fig,style,group=False,matrix=False):
@@ -153,18 +157,45 @@ def fit_cluster_labels(fig):
         fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in result tables")
 
 
+def named_style(folder,style):
+    """Apply the profile by group identity before constructing the data artists."""
+    from copy import deepcopy
+    key = style.get("fine",{}).get("press",{}).get("profile")
+    if not key or style["theme"]=="mono":
+        return style
+    if (folder/"description.json").exists():
+        names = [r[0] for r in json.loads((folder/"description.json").read_text("utf8"))["groups"]]
+    else:
+        request = json.loads((folder/"request.json").read_text("utf8"))
+        if request["plan"]["method"] not in GROUP_EFFECTS+INDEPENDENT:
+            return style
+        names = list(dict.fromkeys(str(r[0]) for r in request["rows"]))
+    style = deepcopy(style)
+    palette = PROFILES[key]["palette"]
+    colors = style["fine"].setdefault("colors",{})
+    for i,name in enumerate(names):
+        colors.setdefault(name,palette[i%len(palette)])
+    return style
+
+
 def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):
     validate_style(style)
+    style = named_style(folder,style)
     try:
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
                              "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
             if (folder/"description.json").exists():
-                fig = descriptive(json.loads((folder/"description.json").read_text("utf8")),style)
+                data = json.loads((folder/"description.json").read_text("utf8"))
+                kind = style.get("fine",{}).get("spread")
+                if kind:
+                    data["groups"] = template("interval_display.py")["summarize"](data["groups"],kind)
+                    data["error"] = kind
+                fig = descriptive(data,style)
                 audit = {"desktop_plan":{"method":"describe"}}
             else:
                 fig = figure(folder,style)
                 audit = json.loads((folder/"analysis.json").read_text("utf8"))
-            publication = style.get("fine",{}).get("publication",{})
+            publication = physical(style)
             method = audit["desktop_plan"]["method"]
             decorate(fig,style,method in GROUP_EFFECTS+DESIGNS+("describe",),method in TABULAR)
             if panel_mm:
@@ -186,6 +217,11 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             fig.set_dpi(144)
             if hasattr(fig,"matrix_rows"):
                 fit_cluster_labels(fig)
+            fine = style.get("fine",{})
+            if "press" in fine:
+                cfg = fine["press"]
+                palette = PROFILES.get(cfg["profile"]) if style["theme"]!="mono" else None
+                template("journal_render.py")["arrange"](fig,cfg,palette,fine)
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})

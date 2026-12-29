@@ -62,6 +62,15 @@ def validate_fine(fine):
         raise ValueError("精修参数无效")
     validate_canvas(fine)
     for key,value in fine.items():
+        if key=="press":
+            from press import validate_press
+            validate_press(value)
+            continue
+        if key=="spread":
+            from press import SPREAD
+            if value not in SPREAD:
+                raise ValueError("无效的图示误差定义")
+            continue
         if key=="publication":
             validate_publication(value)
             continue

@@ -105,6 +105,15 @@ def annotations(fig,f,audit):
 
 def apply_fine(fig,f,audit):
     method = audit["desktop_plan"]["method"]
+    if f and method in (*MODEL_SCRIPTS,"joint"):
+        for axis in fig.axes:
+            intervals(axis,f,[])
+            for band in axis.collections:
+                if isinstance(band,PolyCollection) and band.get_gid()=="confidence-band":
+                    if "opacity" in f:
+                        band.set_alpha(f["opacity"]/100)
+                    if "ink" in f:
+                        band.set_facecolor(f["ink"])
     if not f or method in (*MODEL_SCRIPTS,"joint","expr_qc","factorial","cluster","pearson","spearman","pca"):
         return ""
     ax = fig.axes[0]
@@ -115,7 +124,7 @@ def apply_fine(fig,f,audit):
                     band.set_alpha(f["opacity"]/100)
                 if "ink" in f:
                     band.set_facecolor(f["ink"])
-    elif method not in GROUP_EFFECTS+("intervals","rm","mixed","two_post","three") and f.get("colors"):
+    elif method not in GROUP_EFFECTS+("describe","intervals","rm","mixed","two_post","three") and f.get("colors"):
         group_colors(ax,f["colors"])
     names = [t.get_text() for t in ax.get_yticklabels()] if method=="intervals" else []
     for axis in fig.axes:

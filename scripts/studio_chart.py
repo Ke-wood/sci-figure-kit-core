@@ -184,6 +184,8 @@ def _render_figure(df, stats, opt, audit, comparisons=None, record=False):
     desc = "均值逐点 95% CI (OLS)" if kind in ("fit","dose") else "均值 ± "+opt["error"]
     if kind!="fit" and opt["error"]=="95% CI":
         desc = "均值及 95% t CI"
+    if opt["error"]=="Bootstrap":
+        desc = "Mean and 95% bootstrap CI (2,000)"
     if kind=="dose":
         ax.set_xscale("log")
         # Math parsing stays off for arbitrary user labels, including currency.
@@ -231,7 +233,7 @@ def _render_figure(df, stats, opt, audit, comparisons=None, record=False):
                     vals = raw.loc[raw[x]==key,y]
                     ax.scatter(j+np.linspace(-.18,.18,len(vals)+2)[1:-1], vals,
                                color=c, alpha=.42, s=10, linewidths=0)
-            ax.errorbar(pos, s["mean"], yerr=(s.upper-s.lower)/2, fmt="o", ms=4,
+            ax.errorbar(pos, s["mean"], yerr=[s["mean"]-s.lower,s.upper-s["mean"]], fmt="o", ms=4,
                         capsize=3, color=dark, linewidth=1, zorder=4)
             labels = [str(a) + (f"\n(n={int(n)})" if pd.notna(n) else "") for a,n in zip(s.x,s.n)]
             ax.set_xticks(pos, labels, rotation=30 if len(pos)>width/20 else 0)
@@ -280,7 +282,7 @@ def draw(df, stats, opt, audit):
     export(fig)
 
 
-def from_snapshot(request, audit, folder, view=None):
+def from_snapshot(request, audit, folder, view=None, *,display=None,summarize=None):
     if view not in (None,"dot","bar"):
         raise ValueError("view 仅支持 dot 或 bar")
     if not isinstance(request,dict) or not isinstance(audit,dict):
@@ -346,6 +348,12 @@ def from_snapshot(request, audit, folder, view=None):
         stats["x"] = pd.to_numeric(stats["x"], errors="raise")
     for column in ("n","mean","lower","upper"):
         stats[column] = pd.to_numeric(stats[column], errors="coerce")
+    if display and method in ("welch","oneway","welch_anova"):
+        groups = [[name,frame.loc[frame[x]==name,y].tolist(),0,0] for name in stats.x]
+        for j,(_,_,mean,err) in enumerate(summarize(groups,display)):
+            low,high = err if isinstance(err,(tuple,list)) else (mean-err,mean+err)
+            stats.loc[j,["mean","lower","upper"]] = mean,low,high
+        opt["error"] = display
     return _render_figure(frame, stats, opt, audit, comparisons=folder/"comparisons.csv")
 
 

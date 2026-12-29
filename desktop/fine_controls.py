@@ -44,6 +44,9 @@ class FineControls(QWidget):
         self.stack.addWidget(self.positions)
         self.publication = Publication(self)
         self.stack.addWidget(self.publication)
+        from press_controls import Press
+        self.press = Press(self)
+        self.stack.addWidget(self.press)
         self.axis = QComboBox()
         self.axis.currentIndexChanged.connect(self.load_axis)
         axes.addRow("坐标轴",self.axis)
@@ -104,7 +107,10 @@ class FineControls(QWidget):
             self.axis.addItem(label,key)
         self.axis.setCurrentIndex(max(0,self.axis.findData(old)))
         names = []
-        band = method in ("fit","dose")
+        band = (method in ("fit","dose","km") or
+                method in ("ols","logistic","partial") and style["view"] in ("prediction","adjusted") and
+                not (report and "Encoding" in report.tables and any(
+                    r[0]==plan["variables"][1] for r in report.tables["Encoding"][1:])))
         if not method:
             names = [row[0] for row in plot.groups]
         elif method=="expr_qc" and report.snapshot:
@@ -126,15 +132,16 @@ class FineControls(QWidget):
         self.group.addItems(names)
         self.group.setCurrentText(group)
         self.publication.bind()
+        self.press.bind()
         self.symbols.bind(names)
         self.positions.bind(plot)
         old = self.section.currentData()
         self.section.clear()
         post = method in GROUP_EFFECTS
         for i,(name,show) in enumerate((("坐标轴",axes),("分组配色",names),
-                ("置信带" if band else "误差线",axes),("显著性标注",post or plan.get("annotation","none")!="none"),
+                ("置信带" if band else "误差线",axes or band or style["view"] in ("estimates","hr","calibration","auc","effects")),("显著性标注",post or plan.get("annotation","none")!="none"),
                 ("数据点",method not in (*MODEL_SCRIPTS,"joint","expr_qc","intervals","factorial","cluster","pearson","spearman") and
-                 (method!="pca" or style["view"] not in ("loadings","scree"))),("文字位置",True),("出版设置",True))):
+                 (method!="pca" or style["view"] not in ("loadings","scree"))),("文字位置",True),("出版设置",True),("出版主题与误差",True))):
             if show:
                 self.section.addItem(name,i)
         self.section.setCurrentIndex(max(0,self.section.findData(old)))

@@ -18,7 +18,7 @@ def observations(ax,method,fine):
             method=="pca" and fine.get("_matrix_view") in ("loadings","scree")):
         return []
     names = [t.get_text().rsplit("\n(n=",1)[0] for t in ax.get_xticklabels()]
-    dots = [c for c in ax.collections if isinstance(c,PathCollection)]
+    dots = [c for c in ax.collections if isinstance(c,PathCollection) and not getattr(c,"custom_overlay",False)]
     if method in MATCHED and method not in PAIR_EFFECTS:
         linked = [l for l in ax.lines if l.get_marker()=="." and len(l.get_xdata())==len(names)]
         if linked:

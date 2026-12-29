@@ -13,7 +13,7 @@ sys.path.insert(0,str(HERE))
 from methods import validate_plan, COMPARE, MATCHED, RANK, METHODS, TEMPLATES
 
 
-def execute(request):
+def execute(request, *, render=True):
     plan = request["plan"]
     validate_plan(plan)
     method = plan["method"]
@@ -32,7 +32,7 @@ def execute(request):
             writer.writerows(request["rows"])
     if method in TEMPLATES:
         from mod_analysis import execute_template
-        execute_template(request)
+        execute_template(request,render=render)
         return
     from studio_analysis import analyse
     from studio_chart import draw
@@ -84,9 +84,12 @@ def execute(request):
         Path("settings.json").write_text(json.dumps(opt,ensure_ascii=False),encoding="utf8")
         from studio_analysis import digest
         audit["settings_sha256"]=digest(Path("settings.json").read_bytes())
-        rank_output(frame,request,audit)
-    else:
+        rank_output(frame,request,audit,render=render)
+    elif render:
         draw(frame,stats,opt,audit)
+    if not render:
+        Path("analysis.json").write_text(json.dumps(audit,allow_nan=False),encoding="utf8")
+        return
     for filename in ("analysis.json","estimates.csv","comparisons.csv","out.png","out.pdf","out.svg"):
         if not Path(filename).stat().st_size:
             raise ValueError("缺少分析输出 " + filename)
@@ -94,7 +97,7 @@ def execute(request):
 
 if __name__=="__main__":
     try:
-        execute(json.loads(Path("request.json").read_text("utf8")))
+        execute(json.loads(Path("request.json").read_text("utf8")),render="--analysis-only" not in sys.argv)
     except Exception as exc:
         print(str(exc),file=sys.stderr)
         sys.exit(1)

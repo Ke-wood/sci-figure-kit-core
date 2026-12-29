@@ -30,7 +30,7 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def execute_template(request):
+def execute_template(request,*,render=True):
     plan = request["plan"]
     method = plan["method"]
     mid = "ggpubfigs" if method=="pair_r" else "sci-figure"
@@ -131,22 +131,20 @@ def execute_template(request):
         if method in ("two_post","three"):
             stats["factors"] = cols[:3] if method=="three" else [cols[0],"Group",""]
         out.mkdir()
-        with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
-                             "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
-            fig = runpy.run_path(str(plot))["plot"](stats)
-            for ext in ("png","pdf","svg"):
-                fig.savefig(out/("design."+ext),dpi=300)
-            plt.close(fig)
+        if render:
+            draw_template(plot,stats,out,plt)
     elif method=="pair_r":
         from run_r import child_env
         env = child_env()
-        env.update(R_LIBS=cfg["r_lib"],FIGKIT_SVG="1")
+        env.update(R_LIBS=cfg["r_lib"],FIGKIT_SVG="1",FIGKIT_STATS_ONLY="0" if render else "1")
         if not Path(cfg["rscript"]).is_file():
             raise ValueError("未找到 Rscript，请检查 R 配置或选择 Python 配对分析")
         run = subprocess.run([cfg["rscript"],"--vanilla",str(script),*args,*labels],
                              env=env,capture_output=True,timeout=120)
         if run.returncode:
             raise ValueError(run.stderr.decode("utf8","replace")[-600:])
+    elif not render:
+        stats_only(script,method,cols,labels,request,out)
     else:
         if method=="pair_py":
             args.extend(["--labels",*labels])
@@ -208,8 +206,45 @@ def execute_template(request):
         table("comparisons.csv",["No comparisons"],[])
         audit["interval"] = data[0][4]
         audit["template_result"] = json.loads((out/"plot.json").read_text("utf8"))
-    for ext in ("png","pdf","svg"):
+    for ext in (("png","pdf","svg") if render else ()):
         shutil.copyfile(out/(prefix+"."+ext),"out."+ext)
     Path("settings.json").write_text(json.dumps(settings,ensure_ascii=False),encoding="utf8")
     audit["settings_sha256"] = digest("settings.json")
     Path("analysis.json").write_text(json.dumps(audit,ensure_ascii=False,allow_nan=False),encoding="utf8")
+
+
+def draw_template(plot,stats,out,plt):
+    with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
+                         "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
+        fig = runpy.run_path(str(plot))["plot"](stats)
+        for ext in ("png","pdf","svg"):
+            fig.savefig(out/("design."+ext),dpi=300)
+        plt.close(fig)
+
+
+def stats_only(script,method,cols,labels,request,out):
+    """Use the same validated computations without invoking template plot functions."""
+    api = runpy.run_path(str(script))
+    path = Path("data.csv")
+    raw = path.read_bytes()
+    out.mkdir()
+    if method=="pair_py":
+        pairs = api["read_pairs"](path)
+        result = api["analyze_pairs"](pairs)
+        payload = api["build_stats_json"](path,pairs,result,api["resolve_labels"](labels))
+        (out/"stats.json").write_bytes(payload)
+    elif method in GROUP_EFFECTS:
+        plan = request["plan"]
+        groups = api["read"](raw)
+        result = api["analyze"](groups,method=="tukey")
+        result.update(input_sha256=digest(path),view=plan.get("view","points"),theme=plan.get("theme","color"),
+                      ylabel=cols[1] if request["source_layout"]=="Long" else "Response")
+        (out/"stats.json").write_text(json.dumps(result,allow_nan=False),"utf8")
+    elif method=="intervals":
+        rows = api["load"](raw)
+        interval = rows[0][4]
+        result = dict(input_sha256=digest(path),rows=len(rows),interval=interval,
+                      reference=1 if interval.startswith("Conditional OR,") else None)
+        (out/"plot.json").write_text(json.dumps(result),"utf8")
+    else:
+        raise ValueError("未注册独立分析方法")

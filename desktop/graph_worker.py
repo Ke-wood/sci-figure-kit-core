@@ -191,9 +191,11 @@ def named_style(folder,style):
     return style
 
 
-def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None,linked=None):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None,linked=None,renderer=None):
     validate_style(style)
+    base_style = style
     style = named_style(folder,style)
+    prior_figures = set(plt.get_fignums())
     try:
         with plt.rc_context({"text.parse_math":False,"pdf.fonttype":42,"svg.fonttype":"none",
                              "font.sans-serif":["Microsoft YaHei","DejaVu Sans"]}):
@@ -238,7 +240,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             fig.set_dpi(144)
             if hasattr(fig,"matrix_rows"):
                 fit_cluster_labels(fig)
-            fine = style.get("fine",{})
+            fine = style.setdefault("fine",{})
             if shared is not None:
                 from matplotlib.ticker import FixedLocator
                 low,high,ticks = shared
@@ -261,6 +263,15 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 return fig.axes[0].get_ylim()
             if shared is not None and fig.axes[0].get_ylim()[1]>high:
                 raise ValueError("共享 Y 轴无法容纳显著性标注，请增大分图高度或取消共享")
+            if renderer is not None:
+                from hybrid import capture
+                source = data if method=="describe" else json.loads((folder/"request.json").read_text("utf8"))
+                extra = capture(renderer,fig,source,audit)
+                fine["hybrid"] = [*fine.get("hybrid",[]),*extra]
+                base_style.setdefault("fine",{})["hybrid"] = fine["hybrid"]
+            if fine.get("hybrid"):
+                from hybrid import paint
+                paint(fig,fine["hybrid"])
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
@@ -285,7 +296,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 fig.savefig(folder/("out."+ext),dpi=publication.get("dpi",300))
             return warning
     finally:
-        plt.close("all")
+        for number in set(plt.get_fignums())-prior_figures:
+            plt.close(number)
 
 
 def preview_ready():

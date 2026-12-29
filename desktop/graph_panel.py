@@ -49,6 +49,10 @@ class GraphPanel(QWidget):
         from group_layers import Layers
         self.layers = Layers(self)
         form.addRow(self.layers)
+        from hybrid_ui import edit
+        self.hybrid = QPushButton("自定义图层 · Hybrid Graph…")
+        self.hybrid.clicked.connect(lambda:edit(self))
+        form.addRow(self.hybrid)
         self.styles = StyleBar(self)
         form.addRow(self.styles)
         outer = form
@@ -134,6 +138,7 @@ class GraphPanel(QWidget):
         self.fine.bind(style,plan,report,plot)
         groups = self.fine.group
         names = [groups.itemText(i) for i in range(groups.count())]
+        self.hybrid.setVisible(bool(style.get("fine",{}).get("hybrid")))
         self.layers.bind(dict(obj,appearance=style),names if method in (None,"games","tukey") else [])
         self.loading = False
         self.show()

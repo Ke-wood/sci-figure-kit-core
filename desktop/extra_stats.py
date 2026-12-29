@@ -26,7 +26,7 @@ def welch_anova(groups):
                 F=float(test.statistic),p=float(test.pvalue))
 
 
-def rank_output(frame,request,audit):
+def rank_output(frame,request,audit,*,render=True):
     from studio_analysis import digest
     import matplotlib.pyplot as plt
     from studio_chart import export
@@ -76,6 +76,8 @@ def rank_output(frame,request,audit):
     table = pd.DataFrame(dict(Group=labels,n=list(map(len,values)),median=center,Q1=low,Q3=high))
     table.to_csv("estimates.csv",index=False,encoding="utf-8-sig")
     audit["estimates_sha256"] = digest(Path("estimates.csv").read_bytes())
+    if not render:
+        return
     plt.rcParams.update({"font.sans-serif":["Microsoft YaHei","DejaVu Sans"],"text.parse_math":False,
                          "pdf.fonttype":42,"svg.fonttype":"none","font.size":9})
     fig,ax = plt.subplots(figsize=(max(6.5,len(labels)*.76),3.4),dpi=240,layout="constrained")

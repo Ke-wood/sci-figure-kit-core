@@ -279,7 +279,7 @@ Graph 和 Layout 右栏显示检查提示。出版绘图后检查字号、线宽
 
 ### Partial correlation 与 Regression
 
-Matrix 首列为唯一观测 ID，在 Analyze 中选择方法，点击 Model variables 指定结局、主变量和可选数值协变量。按列名保存角色，选中的列须完整，最多 2000 个独立样本、12 个预测变量。分类预测变量需自行做参照编码。偏 Pearson 相关以线性残差计算，Fisher z 区间为近似区间。
+Matrix 首列为唯一观测 ID，在 Analyze 中选择方法，点击 Model variables 指定结局、主变量和可选数值协变量。按列名保存角色，选中的列须完整，最多 2000 个独立样本、12 个预测变量。回归的分类预测变量可在 Model options 指定参照组。偏 Pearson 相关以线性残差计算，Fisher z 区间为近似区间。
 
 Multiple linear regression 的预测图同时给出均值 95% CI 和新观测 95% PI。Binary logistic regression 以 1 表示事件，给出概率逐点置信带及 OR 的 Wald 区间。两者均固定其他变量于样本均值，区间不做同时覆盖保证。图形属性可切换系数图、残差图、Cook 距离和线性模型 Q–Q 图。Diagnostics 保留样本 ID 与杠杆值，4/n 只作排查参考。完全共线、完全或准完全分离等情况应调整设计。
 
@@ -288,5 +288,11 @@ Multiple linear regression 的预测图同时给出均值 95% CI 和新观测 95
 沿用 Matrix → Analyze → Model variables。每行一位独立受试者，首列为 ID。Kaplan–Meier 和 Cox proportional hazards 均要求正随访时间、事件编码 1、右删失编码 0，假定独立删失。时间起点应一致，不含延迟入组、竞争风险或时间变化协变量。
 
 - Kaplan–Meier 支持不分组或一个数值列分组（最多 6 组）。显示删失标记、时刻之前的风险人数、Greenwood log–log 逐点 95% CI 和整体 Log-rank。生存率为 0 或 1 时区间不可用，中位时间取首次达到或低于 0.5 的时刻，未达到则留空。
-- Cox PH 选择一个或多个数值预测变量。森林图给出每单位变化 HR 与 Wald 95% CI。Efron 处理并列事件，比例风险假设须另行评估。
+- Cox PH 选择一个或多个预测变量。森林图给出每单位变化 HR 与 Wald 95% CI。Efron 处理并列事件，比例风险检验见 PH test，并需结合数据评估。
 - ROC 的 Truth 选择 0/1 标签，1 为阳性。选择 1–8 个同一批样本上的预测分数，分数越大越阳性。建议使用独立验证集。AUC 计并列 0.5，区间采用 DeLong 正态近似。多分数成对 DeLong 检验使用 Holm 校正。零方差、样本不足时相应区间或检验留空。Youden 在观测阈值中取最大值，分数大于或等于阈值判阳性。该阈值只供探索，需要外部验证。
+
+### Model options 与诊断
+
+Matrix → Analyze → Model variables 后，OLS、Logistic 和 Cox 可用 Model options 配置预测变量。文本类别自动取排序首项为参照，数字类别可手动选取参照。2–12 个水平，使用 k−1 个指示变量。二阶交互保留对应主效应，展开后最多 32 项。预测固定其他连续变量于样本均值、分类变量于参照水平，交互按这些条件重算。Encoding 记录编码，VIF 为逐展开列的方差膨胀因子。
+
+OLS 报告 Koenker–Breusch–Pagan 检验，可开启 HC3 稳健标准误。开启后只报告均值区间。Logistic 可选 HC0。Cox PH test 在 Efron 并列事件的部分似然下，对系数与 log(time) 的交互做全局和逐项得分检验，逐项 p 未做多重校正。该检验对其他类型的时间趋势可能不敏感。

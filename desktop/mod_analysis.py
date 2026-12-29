@@ -113,7 +113,12 @@ def execute_template(request):
         elif method in MODEL_SCRIPTS:
             import statsmodels
             settings["statsmodels"] = statsmodels.__version__
-            stats = compute(method,cols,data)
+            if method in ("ols","logistic","cox"):
+                helper = script.with_name("model_design.py")
+                settings["design_sha256"] = digest(helper)
+                stats = compute(method,cols,data,plan.get("options"),runpy.run_path(str(helper)))
+            else:
+                stats = compute(method,cols,data)
         elif method in TABULAR:
             stats = compute(method,cols,data)
         else:

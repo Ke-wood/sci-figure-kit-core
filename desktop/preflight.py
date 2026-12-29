@@ -117,6 +117,8 @@ def inspect_render(fig,folder,style,audit):
             hints.append("解释方差有效重采样不足，区间不可用")
         elif style["view"]!="scree":
             hints.append(PCA_HINT)
+    elif method=="cox" and "PH test" in result["tables"] and result["tables"]["PH test"][1][-1] is None:
+        hints.append("全局比例风险检验不可估计，请检查事件时间")
     elif method=="roc":
         if any(row[2] is None for row in result["tables"]["AUC"][1:]):
             hints.append("部分 AUC 区间无法估计，请核对各类样本数及退化分数")

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 from methods import METHODS,COMPARE,prepare_input,MATCHED,RANK,TEMPLATES,PAIR_EFFECTS,GROUP_EFFECTS,VIEWS,THEMES
 from methods import DOWNSTREAM,MODEL_SCRIPTS
+from model_options import ADVANCED,defaults as default_options
 from pathways import PATHWAYS
 from methods import MATRIX_METHODS,TABULAR,EXPRESSION,expression_groups
 from sheet_formats import layout,headers,descriptive
@@ -86,6 +87,9 @@ class Analyze(QDialog):
         self.fields = QPushButton("Model variables…")
         self.fields.clicked.connect(self.choose_fields)
         form.addRow(self.fields)
+        self.model_button = QPushButton("Model options · 分类、交互和推断…")
+        self.model_button.clicked.connect(self.choose_options)
+        form.addRow(self.model_button)
         self.design = None
         self.preferred_sheet = None
         self.design_button = QPushButton("SampleInfo · Design / Contrast…")
@@ -131,6 +135,7 @@ class Analyze(QDialog):
             self.method.setCurrentIndex(self.method.findData(plan["method"]))
             if "variables" in plan:
                 self.variables = plan["variables"]
+                self.model_options = plan.get("options")
                 self.show_fields()
             if "design" in plan:
                 self.design = plan["design"]
@@ -157,11 +162,36 @@ class Analyze(QDialog):
         self.notes.setText(METHODS[self.method.currentData()][2]+"\n"+
                            f"{roles[0]} = {first}    {roles[1]} = {second}\n{roles[2]} = "+(", ".join(other) or "—"))
 
+        key = self.method.currentData()
+        if key in ADVANCED:
+            self.model_button.setEnabled(True)
+            if self.model_options is None:
+                self.model_options = default_options(self.book.items[self.source.currentData()],key,self.variables)
+            cfg = self.model_options
+            info = [f"{k} → {v}" for k,v in cfg["references"].items()]
+            info.extend(" × ".join(pair) for pair in cfg["interactions"])
+            if cfg["robust"]:
+                info.append("Robust SE")
+            if info:
+                self.notes.setText(self.notes.text()+"\n参照与选项 · "+" / ".join(info))
+
+    def choose_options(self):
+        from options_dialog import Options
+        dialog = Options(self,self.book.items[self.source.currentData()],self.method.currentData(),
+                         self.variables,self.model_options)
+        if dialog.exec():
+            self.model_options = dialog.config()
+            self.show_fields()
+            self.confirm.setChecked(False)
+        dialog.deleteLater()
+
     def choose_fields(self):
         from model_fields import Fields
         names = headers(self.book.items[self.source.currentData()])[1:]
         dialog = Fields(self,self.method.currentData(),names,self.variables)
         if dialog.exec():
+            if self.variables!=dialog.columns:
+                self.model_options = None
             self.variables = dialog.columns
             self.show_fields()
             self.confirm.setChecked(False)
@@ -193,6 +223,9 @@ class Analyze(QDialog):
         if not key:
             return
         self.variables = None
+        self.model_options = None
+        self.layout().setRowVisible(self.model_button,key in ADVANCED)
+        self.model_button.setEnabled(False)
         self.layout().setRowVisible(self.fields,key in MODEL_SCRIPTS)
         basic = key=="describe"
         note = METHODS[key][2]
@@ -271,6 +304,8 @@ class Analyze(QDialog):
                     if not self.variables:
                         raise ValueError("先点击 Model variables 选择变量")
                     plan["variables"] = self.variables
+                    if self.model_options is not None:
+                        plan["options"] = self.model_options
                 prepare_input(table,plan,items=self.book.items)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")

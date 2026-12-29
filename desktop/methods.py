@@ -94,6 +94,10 @@ def validate_plan(plan):
         if plan["method"]=="roc" and len(names)>9:
             raise ValueError("ROC 最多比较 8 个分数")
         fields.add("variables")
+        if "options" in plan:
+            from model_options import validate
+            validate(plan["method"],names,plan["options"])
+            fields.add("options")
     if isinstance(plan,dict) and plan.get("method") in PATHWAYS:
         if set(plan)!=fields|{"pathway"} or plan["unit"]!="feature":
             raise ValueError("富集分析来源无效")
@@ -164,7 +168,11 @@ def prepare_input(table, plan, parent=None, items=None):
         rows = [[r[i].strip() for i in indices] for r in table["rows"] if any(v.strip() for v in r)]
         if not 4<=len(rows)<=2000:
             raise ValueError("请提供 4–2000 个独立样本")
-        observations(dict(table,headers=cols,rows=rows),False)
+        selected = dict(table,headers=cols,rows=rows)
+        if "options" in plan:
+            from model_options import check_rows
+            selected["rows"] = check_rows(selected,method,plan["variables"],plan["options"])
+        observations(selected,False)
         return dict(columns=cols,source_columns=cols,rows=rows,plan=plan,source_layout="Matrix",
                     source_name=table.get("name",""))
     paired = method in MATCHED

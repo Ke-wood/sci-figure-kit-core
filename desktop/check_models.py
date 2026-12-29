@@ -19,9 +19,13 @@ from studio import Studio
 
 
 from model_fields import Fields
+from options_dialog import Options
 from methods import MODEL_SCRIPTS
 
 CASES = {
+    "advanced":[("ols",["Encoding","VIF","Heteroscedasticity"],["residuals"]),
+                ("logistic",["Encoding","VIF","Coefficients"],["estimates"]),
+                ("cox",["Encoding","VIF","PH test"],[])],
     "survival":[("km",["Groups","At risk","Log-rank","Survival"],[]),("cox",["Hazard ratios"],[]),
                 ("roc",["Curves","AUC","Youden","DeLong"],["auc"])],
     "regression":[("partial",["Correlation"],[]),("ols",["Diagnostics","Coefficients","Predictions"],["residuals","qq","influence","estimates"]),
@@ -48,6 +52,9 @@ def sample():
 
 def run(dest,state,case):
     table = sample()
+    if case=="advanced":
+        for i,r in enumerate(table["rows"]):
+            r[-1] = ("North","East","West")[i%3]
     with (dest/"samples.csv").open("w",newline="",encoding="utf-8-sig") as f:
         csv.writer(f).writerows([table["headers"],*table["rows"]])
     w = Studio(state)
@@ -59,6 +66,20 @@ def run(dest,state,case):
     for method,titles,variants in CASES[case]:
         variables = {"km":["Time","Event","Group"],"cox":["Time","Event","Dose","Age"],
                      "roc":["Truth","Dose","Age"],"logistic":["Truth","Dose","Age"]}.get(method,["Response","Dose","Age"])
+        if case=="advanced":
+            variables.append("Group")
+            if method=="ols":
+                variables = ["Response","Group","Dose","Age"]
+        def configure(o):
+            assert o.refs["Group"].currentData()=="East"
+            o.refs["Group"].setCurrentText("Reference · North")
+            for i in range(o.interactions.count()):
+                item = o.interactions.item(i)
+                if set(item.data(Qt.ItemDataRole.UserRole))=={"Dose","Group"}:
+                    item.setCheckState(Qt.CheckState.Checked)
+            if method!="cox":
+                o.robust.setChecked(True)
+            return 1
         def choose(d):
             d.one.setCurrentText(variables[0])
             d.two.setCurrentText(variables[1])
@@ -74,11 +95,13 @@ def run(dest,state,case):
             assert dlg.method.currentData()==method and dlg.make_graph.isChecked()
             dlg.fields.click()
             assert dlg.variables==variables
+            if case=="advanced":
+                dlg.model_button.click()
             dlg.unit.setText("sample")
             dlg.confirm.setChecked(True)
             dlg.accept()
             return dlg.result()
-        with patch.object(Fields,"exec",choose),patch.object(Analyze,"exec",confirm),patch.object(QMessageBox,"warning",side_effect=AssertionError):
+        with patch.object(Options,"exec",configure),patch.object(Fields,"exec",choose),patch.object(Analyze,"exec",confirm),patch.object(QMessageBox,"warning",side_effect=AssertionError):
             doc.graph()
         report = doc.results
         loop = QEventLoop()
@@ -89,6 +112,9 @@ def run(dest,state,case):
         assert report.snapshot and all(t in report.tables for t in titles),report.message.text()
         edit = Analyze(doc,doc.analysis)
         assert edit.variables==variables
+        if case=="advanced":
+            assert edit.model_options["references"]=={"Group":"North"}
+            assert len(report.tables["VIF"])==7
         edit.deleteLater()
         graphs.append(doc.current)
         filename = dest/(method+".zip")

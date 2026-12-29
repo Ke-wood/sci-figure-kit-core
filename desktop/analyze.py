@@ -559,6 +559,9 @@ class Report(QWidget):
                         archive.write(Path(root.name)/name,name)
                     if rendered:
                         archive.write(Path(rendered.name)/"appearance.json","appearance.json")
+                        shown = Path(rendered.name)/"display_intervals.csv"
+                        if shown.is_file():
+                            archive.write(shown,shown.name)
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
                     if audit["desktop_plan"]["method"] in TABULAR:
                         method = audit["desktop_plan"]["method"]

@@ -52,6 +52,12 @@ class PageSettings:
             self.dpi.addItem(f"{dpi} dpi",dpi)
         size.addRow("PNG",self.dpi)
         self.buttons(size,[("按比例调整页面与分图",self.resize_page)])
+        from press import PROFILES
+        self.profile = QComboBox()
+        self.profile.addItem("沿用分图",None)
+        for key,entry in PROFILES.items():
+            self.profile.addItem(entry["name"],key)
+        style.addRow("出版主题",self.profile)
         self.theme = QComboBox()
         for key,title in ((None,"沿用分图"),("color","色觉友好"),("muted","柔和"),("mono","灰阶")):
             self.theme.addItem(title,key)
@@ -72,12 +78,31 @@ class PageSettings:
             spin.setSpecialValueText("沿用分图")
             spin.setSingleStep(.1)
             style.addRow(title,spin)
+        self.linked = {}
+        for key,label in (("lock","按组名锁定颜色"),("legend","共享组色图例 · 底部 12 mm"),
+                          ("share_y","同量纲 · 共用 Y 范围和刻度")):
+            box = self.linked[key] = QCheckBox(label)
+            box.setToolTip("适用于描述图、Welch 和独立组方差分析。仅覆盖本页。")
+            style.addRow(box)
+        self.live = QCheckBox("实时应用到本页")
+        style.addRow(self.live)
+        for combo in (self.profile,self.family,self.theme):
+            combo.currentIndexChanged.connect(self.live_update)
+        for spin in self.uniform.values():
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(self.live_update)
+        for box in self.linked.values():
+            box.toggled.connect(self.live_update)
+        self.live.toggled.connect(self.live_update)
         self.buttons(style,[("仅应用到本页",self.unify),("还原",lambda:self.page.change(uniform={}))])
         return position
 
     def load_settings(self):
         item = self.page.item
         self.busy = True
+        self.profile.setCurrentIndex(max(0,self.profile.findData(item["uniform"].get("profile"))))
+        for key,box in self.linked.items():
+            box.setChecked(item["uniform"].get(key,False))
         self.labels.setChecked(item["labels"])
         self.dpi.setCurrentIndex(self.dpi.findData(item["dpi"]))
         for k,w in self.dims.items():
@@ -93,12 +118,37 @@ class PageSettings:
         if not self.busy:
             self.safe(lambda:self.page.change(labels=on))
 
+    def live_update(self,*_):
+        if self.busy or not self.page:
+            return
+        from PySide6.QtCore import QSignalBlocker
+        if self.sender() is self.linked["legend"] and self.linked["legend"].isChecked():
+            with QSignalBlocker(self.linked["lock"]):
+                self.linked["lock"].setChecked(True)
+        if self.sender() is self.linked["lock"] and not self.linked["lock"].isChecked():
+            with QSignalBlocker(self.linked["legend"]):
+                self.linked["legend"].setChecked(False)
+        if self.live.isChecked():
+            self.safe(self.unify)
+
     def unify(self):
         style = {k:w.value() for k,w in self.uniform.items() if w.value()>w.minimum()}
         if self.family.currentData():
             style["family"] = self.family.currentData()
         if self.theme.currentData():
             style["theme"] = self.theme.currentData()
+        if self.profile.currentData():
+            style["profile"] = self.profile.currentData()
+        style.update({k:True for k,v in self.linked.items() if v.isChecked()})
+        if style.get("share_y") or style.get("lock"):
+            from press import INDEPENDENT
+            items = self.doc.book.items
+            methods = [items[items[p["graph"]]["source"]].get("plan",{}).get("method","describe")
+                       for p in self.page.item["panels"]]
+            if style.get("share_y") and any(k not in INDEPENDENT for k in methods):
+                raise ValueError("共享 Y 轴仅适用于同量纲描述图和独立组均值图")
+            if style.get("lock") and not any(k in INDEPENDENT for k in methods):
+                raise ValueError("请先加入描述图或独立组均值图")
         self.page.change(uniform=style)
 
     def resize_page(self):

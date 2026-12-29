@@ -277,7 +277,11 @@ class LayoutPage(QWidget):
                 painter.setPen(QColor("#101419"))
                 painter.drawText(box,Qt.AlignmentFlag.AlignLeft|Qt.AlignmentFlag.AlignTop,chr(65+i))
                 box = box.adjusted(0,6*scale,0,0)
-            pix = self.job.images[i] if i<len(self.job.images) else self.image(uid)
+            from page_style import panel_height
+            box.setHeight(box.height()-(panel["h"]-panel_height(self.item,panel))*scale)
+            pix = self.job.images[i] if i<len(self.job.images) else self.job.partial.get(i)
+            if pix is None:
+                pix = self.image(uid)
             painter.fillRect(box,QColor("white"))
             if pix is not None and not pix.isNull():
                 factor = min(box.width()/pix.width(),box.height()/pix.height())
@@ -294,6 +298,8 @@ class LayoutPage(QWidget):
             painter.drawRect(box)
             if active:
                 painter.fillRect(QRectF(box.right()-7,box.bottom()-7,8,8),QColor("#087f76"))
+        if self.job.legend is not None:
+            painter.drawPixmap(frame,self.job.legend,QRectF(self.job.legend.rect()))
         self.notes.draw(painter)
         if self.drag:
             x,y = self.guides

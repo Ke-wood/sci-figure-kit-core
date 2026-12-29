@@ -169,6 +169,8 @@ def layout_checks(item):
     for i,n in enumerate(item.get("annotations",[]),1):
         r = bounds(item,n)
         label = f"标注 {i} · "
+        if item.get("uniform",{}).get("legend") and r.intersects(QRectF(0,item["height"]-12,item["width"],12)):
+            notes.append(label+"可能遮挡共享图例")
         notes.extend(label+hint for hint in print_checks(300,n["font"] if "text" in n else None,
                                                           n["stroke"] if n["kind"]!="text" else None))
         if n["kind"]=="scale":

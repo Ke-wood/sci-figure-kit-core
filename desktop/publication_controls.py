@@ -1,5 +1,5 @@
 """Physical output settings. Commit the entire form as one undo step."""
-from PySide6.QtWidgets import (QComboBox,QDoubleSpinBox,QFormLayout,QLabel,
+from PySide6.QtWidgets import (QCheckBox,QComboBox,QDoubleSpinBox,QFormLayout,QLabel,
                                QPushButton,QWidget)
 from publication_spec import ALLOWED_DPI,ALLOWED_FAMILIES,pixel_size,validate_publication
 
@@ -45,6 +45,8 @@ class Publication(QWidget):
         self.info = QLabel()
         self.info.setWordWrap(True)
         form.addRow(self.info)
+        self.live = QCheckBox("实时应用尺寸与字体")
+        form.addRow(self.live)
         self.reset = QPushButton("还原")
         self.submit = QPushButton("应用出版设置")
         form.addRow(self.reset,self.submit)
@@ -53,6 +55,10 @@ class Publication(QWidget):
         for key,w in self.fields.items():
             if key.endswith("mm"):
                 w.valueChanged.connect(self.custom)
+        self.family.currentIndexChanged.connect(self.update_info)
+        self.live.toggled.connect(self.update_info)
+        for key in ("font_pt","stroke_pt"):
+            self.fields[key].valueChanged.connect(self.update_info)
         self.reset.clicked.connect(self.restore)
         self.submit.clicked.connect(self.commit)
         self.busy = False
@@ -67,7 +73,9 @@ class Publication(QWidget):
         dims = (spec["width_mm"],spec["height_mm"]) if "width_mm" in spec else None
         self.size.setCurrentIndex(next((i for i in range(4) if self.size.itemData(i)==dims),4))
         self.busy = False
+        self.binding = True
         self.preset()
+        self.binding = False
 
     def preset(self,*_):
         if self.busy:
@@ -109,6 +117,8 @@ class Publication(QWidget):
                 text = f"PNG  {w} × {h} px · "+text
             self.info.setText(text)
             self.submit.setEnabled(True)
+            if self.live.isChecked() and not getattr(self,"binding",False):
+                self.fine.set_value("publication",spec,"live-print")
         except ValueError as exc:
             self.info.setText(str(exc))
             self.submit.setEnabled(False)

@@ -21,7 +21,8 @@ def crop_rect(item,n):
         raise ValueError("放大框需关联唯一分图，请先移除相关放大框")
     i,p = panels[0]
     margin = 6 if item["labels"] else 0
-    h = p["h"]-margin
+    from page_style import panel_height
+    h = panel_height(item,p)-margin
     a,b,c,d = n["crop"]
     return i,(p["x"]+a*p["w"],p["y"]+margin+b*h,c*p["w"],d*h)
 

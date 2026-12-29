@@ -426,7 +426,7 @@ class GraphPanel(QWidget):
                     page.pending = None
             elif not error:
                 # Keep the 144 dpi preview for large publication files; export uses the original.
-                name = "preview.png" if key[2].get("fine",{}).get("publication") else "out.png"
+                name = "preview.png" if printed(key[2]) else "out.png"
                 img = QPixmap(str(Path(tmp.name)/name))
                 if img.isNull():
                     error = "无法读取预览"

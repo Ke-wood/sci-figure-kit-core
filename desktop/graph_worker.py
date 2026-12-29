@@ -73,7 +73,17 @@ def figure(folder,style):
         return rank(request,audit,folder)
     from studio_chart import from_snapshot
     kind = style.get("fine",{}).get("spread") if method in INDEPENDENT else None
-    summary = template("interval_display.py")["summarize"] if kind else None
+    def summary(groups,kind):
+        import csv
+        result = template("interval_display.py")["summarize"](groups,kind)
+        with (folder/"display_intervals.csv").open("w",encoding="utf-8-sig",newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(["Group","N","Mean","Lower","Upper","Display","Resamples","Base seed"])
+            for name,values,mean,err in result:
+                lo,hi = err if isinstance(err,list) else (mean-err,mean+err)
+                writer.writerow([name,len(values),mean,lo,hi,kind,2000 if kind=="Bootstrap" else "",
+                                 42 if kind=="Bootstrap" else ""])
+        return result
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None,
                          display=kind,summarize=summary)
 
@@ -178,7 +188,7 @@ def named_style(folder,style):
     return style
 
 
-def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None):
     validate_style(style)
     style = named_style(folder,style)
     try:
@@ -218,10 +228,19 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             if hasattr(fig,"matrix_rows"):
                 fit_cluster_labels(fig)
             fine = style.get("fine",{})
+            if shared is not None:
+                from matplotlib.ticker import FixedLocator
+                low,high,ticks = shared
+                fig.axes[0].set_ylim(low,high)
+                fig.axes[0].yaxis.set_major_locator(FixedLocator(ticks))
             if "press" in fine:
                 cfg = fine["press"]
                 palette = PROFILES.get(cfg["profile"]) if style["theme"]!="mono" else None
                 template("journal_render.py")["arrange"](fig,cfg,palette,fine)
+            if probe:
+                return fig.axes[0].get_ylim()
+            if shared is not None and fig.axes[0].get_ylim()[1]>high:
+                raise ValueError("共享 Y 轴无法容纳显著性标注，请增大分图高度或取消共享")
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})

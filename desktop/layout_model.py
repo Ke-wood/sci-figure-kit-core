@@ -2,6 +2,7 @@
 
 import math
 
+from page_style import EXTRAS,panel_height,validate as validate_page
 from publication_spec import _validate_dimensions, pixel_size, validate_publication
 
 
@@ -50,11 +51,12 @@ def _validate_layout_base(item):
     uniform = item["uniform"]
     if not isinstance(uniform, dict):
         raise ValueError("uniform 必须是字典")
-    if any(key not in UNIFORM_KEYS for key in uniform):
+    if any(key not in UNIFORM_KEYS|EXTRAS for key in uniform):
         raise ValueError("统一样式字段无效")
     if uniform.get("theme","color") not in ("color","muted","mono"):
         raise ValueError("版面主题无效")
-    validate_publication({k:v for k,v in uniform.items() if k!="theme"})
+    validate_page(uniform)
+    validate_publication({k:v for k,v in uniform.items() if k in UNIFORM_KEYS-{"theme"}})
 
     panels = item["panels"]
     if not isinstance(panels, list):
@@ -122,6 +124,9 @@ def validate_layout(item, ids):
     _validate_existing_panels(panels, width, height)
 
     for panel in panels:
+        if item["uniform"].get("legend"):
+            if panel_height(item,panel)<MIN_PANEL_HEIGHT:
+                raise ValueError("共享图例需要底部预留 12 mm，请调整分图高度或位置")
         graph = panel["graph"]
         try:
             kind = ids.get(graph)

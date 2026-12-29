@@ -56,13 +56,40 @@ def run(dest,state):
             fine = panel.fine
             fine.section.setCurrentIndex(fine.section.findData(7))
             controls = fine.press
-            controls.profile.setCurrentIndex(controls.profile.findData(preset))
+            if uid==dot and "--unify" in sys.argv:
+                from profile_gallery import Gallery
+                def compare(d):
+                    d.show()
+                    while d.proc.state().value:
+                        QApplication.processEvents()
+                    QApplication.processEvents()
+                    assert all(button.isEnabled() for _,button in d.cards.values()),d.message.text()
+                    assert d.grab().save(str(dest/"Gallery.png"))
+                    d.cards[preset][1].click()
+                    return d.result()
+                with patch.object(Gallery,"exec",compare):
+                    controls.compare.click()
+                assert controls.profile.currentData()==preset
+            else:
+                controls.profile.setCurrentIndex(controls.profile.findData(preset))
+            if uid==bar:
+                pub = fine.publication
+                pub.live.setChecked(True)
+                pub.size.setCurrentIndex(2)
+                pub.fields["height_mm"].setValue(90)
+                assert doc.book.items[uid]["appearance"]["fine"]["publication"]["height_mm"]==90
+                pub.live.setChecked(False)
             controls.spread.setCurrentIndex(controls.spread.findData(spread))
             settle(doc)
             svg = (Path(doc.plot.rendered.name)/"out.svg").read_text("utf8")
             assert {"95% CI":"95% t CI","Bootstrap":"95% bootstrap CI"}.get(spread,spread) in svg
             assert doc.book.items[uid]["appearance"]["fine"]["press"]["profile"]==preset
             print(preset,spread,doc.plot.graph_message,flush=True)
+        from zipfile import ZipFile
+        with patch("analyze.QFileDialog.getSaveFileName",return_value=(str(dest/"Welch.zip"),"")):
+            doc.export_graph.click()
+        with ZipFile(dest/"Welch.zip") as archive:
+            assert archive.read("display_intervals.csv").count(b"Bootstrap,2000,42")==3
         panel.undo.click()
         panel.redo.click()
         settle(doc)
@@ -72,6 +99,23 @@ def run(dest,state):
             page["panels"].append(dict(graph=g,x=4+i%2*105,y=4+i//2*87,w=101,h=83))
         data = doc.data()
         data["objects"].append(page)
+        if "--unify" in sys.argv:
+            doc.populate(data)
+            canvas = doc.pages[page["id"]]
+            doc.tabs.setCurrentWidget(canvas)
+            tools = doc.layout_tools
+            tools.profile.setCurrentIndex(tools.profile.findData("nature"))
+            tools.linked["legend"].setChecked(True)
+            tools.linked["share_y"].setChecked(True)
+            tools.live.setChecked(True)
+            assert canvas.item["uniform"]==dict(profile="nature",lock=True,legend=True,share_y=True)
+            canvas.travel(False)
+            assert not canvas.item["uniform"]
+            canvas.travel(True)
+            wait(canvas.job)
+            assert canvas.job.images and canvas.job.legend and not canvas.job.legend.isNull(),canvas.job.message
+            data = doc.data()
+            assert data["objects"][1]["appearance"]["fine"]["spread"]=="SD"
         write_project(dest/"project",data,None)
         doc.dirty = False
         w.close()

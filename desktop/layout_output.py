@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 from defusedxml.ElementTree import parse
 from PySide6.QtGui import QImage,QPainter,QColor
 from PySide6.QtCore import QRectF
+from page_style import panel_height
 from publication_spec import pixel_size
 
 from note_paint import overlay as draw_notes
@@ -16,7 +17,7 @@ SVG = "http://www.w3.org/2000/svg"
 def bounds(item):
     for i,p in enumerate(item["panels"]):
         margin = 6 if item["labels"] else 0
-        yield i,p["x"],p["y"]+margin,p["w"],p["h"]-margin
+        yield i,p["x"],p["y"]+margin,p["w"],panel_height(item,p)-margin
 
 
 def png(folder,item,dest):

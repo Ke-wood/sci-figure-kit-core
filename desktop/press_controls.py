@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QComboBox,QFormLayout,QLabel,QWidget,QCheckBox
+from PySide6.QtWidgets import QComboBox,QFormLayout,QLabel,QWidget,QCheckBox,QPushButton
 from PySide6.QtCore import Qt
 from press import PROFILES,INDEPENDENT,SPREAD
 
@@ -15,6 +15,9 @@ class Press(QWidget):
         for key,entry in PROFILES.items():
             self.profile.addItem(entry["name"],key)
         form.addRow("出版主题",self.profile)
+        self.compare = QPushButton("并排预览当前图的三套主题…")
+        self.compare.clicked.connect(self.gallery)
+        form.addRow(self.compare)
         self.swatch = QLabel()
         form.addRow(self.swatch)
         self.smart = QCheckBox("刻度与显著性标注自动避让")
@@ -36,6 +39,10 @@ class Press(QWidget):
         self.legend.currentIndexChanged.connect(self.change)
         self.smart.toggled.connect(self.change)
         self.spread.currentIndexChanged.connect(self.change)
+
+    def gallery(self):
+        from profile_gallery import compare
+        compare(self)
 
     def bind(self):
         self.busy = True

@@ -49,6 +49,8 @@ class LayoutJob(QObject):
         self.proc = None
         self.tmp = None
         self.images = []
+        self.partial = {}
+        self.legend = None
         self.exporting = False
         self.message = ""
         self.issues = []
@@ -89,6 +91,8 @@ class LayoutJob(QObject):
         interrupted = self.exporting
         self.stop()
         self.images = []
+        self.partial.clear()
+        self.legend = None
         if interrupted:
             self.notify("页面或数据有变动，本次导出已取消，请重新导出")
             return
@@ -127,6 +131,7 @@ class LayoutJob(QObject):
             self.notify("正在导出整页…" if path else "正在按版面尺寸绘制…")
             proc = self.proc = QProcess(self)
             proc.setWorkingDirectory(str(root))
+            proc.readyReadStandardOutput.connect(lambda:self.progress(proc,root))
             proc.finished.connect(lambda code,*_:self.done(proc,code,path))
             proc.errorOccurred.connect(lambda error:self.done(proc,-1,path)
                                        if error==QProcess.ProcessError.FailedToStart else None)
@@ -135,6 +140,20 @@ class LayoutJob(QObject):
         except (ValueError,OSError) as exc:
             self.stop()
             self.notify(str(exc))
+
+    def progress(self,proc,root):
+        if self.proc is not proc or self.exporting:
+            return
+        while proc.canReadLine():
+            parts = bytes(proc.readLine()).split()
+            if len(parts)!=2 or parts[0]!=b"panel" or not parts[1].isdigit():
+                continue
+            index = int(parts[1])
+            image = QPixmap(str(root/str(index)/"preview.png"))
+            if not image.isNull():
+                self.partial[index] = image
+                self.page.update()
+                self.notify(f"正在更新分图 {index+1} / {len(self.page.item['panels'])}")
 
     def done(self,proc,code,path):
         if proc is not self.proc:
@@ -152,6 +171,8 @@ class LayoutJob(QObject):
             images = [QPixmap(str(root/str(i)/"preview.png")) for i in range(len(item["panels"]))]
             if any(img.isNull() for img in images):
                 raise ValueError("分图预览读取失败")
+            self.partial.clear()
+            self.legend = QPixmap(str(root/"key.png")) if item["uniform"].get("legend") else None
             self.images = images
             self.page.update()
             from preflight import layout_proof

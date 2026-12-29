@@ -1,9 +1,10 @@
 """Per-series overlays. Statistical intervals are independent of decorative layers."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout,QLabel,QCheckBox,QPushButton
+from PySide6.QtWidgets import QGridLayout,QLabel,QCheckBox,QPushButton,QComboBox,QHBoxLayout
 from inspector import Section
 
-FIELDS = {"points":"点","bar":"柱","box":"箱","density":"密度","half":"半幅"}
+FIELDS = {"points":"点","bar":"柱","box":"箱","density":"密度","half":"半幅","no_center":"中心","no_error":"误差"}
+HIDDEN = {"no_center","no_error"}
 PRESETS = {"dot":[],"bar":["bar"],"box":["box"],"violin":["density"],"raincloud":["box","density","half"]}
 
 
@@ -18,7 +19,21 @@ class Layers(Section):
     def __init__(self,panel):
         super().__init__("分组图层 · 自由叠加")
         self.panel = panel
-        tip = QLabel("勾选整列或单组，始终保留中心值与区间。半幅仅作用于密度。")
+        tip = QLabel("点为原始观测，中心为统计量标记。默认保留误差，快捷组合可关闭。")
+        row = QHBoxLayout()
+        self.scope = QComboBox()
+        self.scope.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.scope.setMinimumContentsLength(4)
+        row.addWidget(self.scope,1)
+        self.quick = QComboBox()
+        self.quick.addItem("快速组合…",None)
+        for label,keys in [("仅散点",["points"]),("仅柱",["bar"]),("仅箱线",["box"]),
+                           ("柱＋箱线",["bar","box"]),("散点＋柱",["points","bar"]),
+                           ("散点＋箱线",["points","box"]),("仅中心＋误差",[])]:
+            self.quick.addItem(label,keys)
+        self.quick.activated.connect(self.preset)
+        row.addWidget(self.quick,1)
+        self.content.addLayout(row)
         tip.setWordWrap(True)
         self.content.addWidget(tip)
         self.cells = QGridLayout()
@@ -27,10 +42,19 @@ class Layers(Section):
         reset = QPushButton("还原为当前图型")
         reset.clicked.connect(lambda:self.commit({}))
         self.content.addWidget(reset)
+        self.legend = QCheckBox("显示可拖动组色图例")
+        self.legend.clicked.connect(lambda checked:self.panel.fine.set_value("group_legend",checked or None))
+        self.content.addWidget(self.legend)
 
     def bind(self,obj,names):
         self.setVisible(bool(names))
         self.obj,self.names = obj,names
+        self.scope.clear()
+        self.scope.addItem("全部组",None)
+        for name in names:
+            self.scope.addItem(name,name)
+        self.legend.setVisible(obj.get("appearance",{}).get("view")=="original")
+        self.legend.setChecked(self.panel.fine.data.get("group_legend",False))
         while self.cells.count():
             w = self.cells.takeAt(0).widget()
             w.hide()
@@ -55,7 +79,7 @@ class Layers(Section):
 
     def sync(self):
         for key in FIELDS:
-            flags = [key in layers(self.obj,n) for n in self.names]
+            flags = [(key in layers(self.obj,n)) != (key in HIDDEN) for n in self.names]
             for n,on in zip(self.names,flags):
                 self.boxes[n,key].setChecked(on)
             master = self.boxes[None,key]
@@ -63,7 +87,20 @@ class Layers(Section):
             master.setCheckState(Qt.CheckState.PartiallyChecked if master.isTristate() else
                                  Qt.CheckState.Checked if all(flags) else Qt.CheckState.Unchecked)
 
+    def preset(self,index):
+        keys = self.quick.itemData(index)
+        self.quick.setCurrentIndex(0)
+        if keys is None:
+            return
+        mapping = self.panel.fine.data.get("layers",{}).copy()
+        name = self.scope.currentData()
+        for n in ([name] if name else self.names):
+            mapping[n] = sorted(set(keys)|HIDDEN) if keys else []
+        self.commit(mapping)
+
     def toggle(self,name,key,on):
+        if key in HIDDEN:
+            on = not on
         mapping = self.panel.fine.data.get("layers",{}).copy()
         for n in ([name] if name else self.names):
             group = set(layers(self.obj,n))
@@ -79,6 +116,10 @@ class Layers(Section):
         self.commit(mapping)
 
     def commit(self,mapping):
+        if any(set(v)==HIDDEN for v in mapping.values()):
+            self.panel.note.setText("请先添加其他图层，或直接选择快速组合")
+            self.sync()
+            return
         self.panel.fine.set_value("layers",mapping)
         self.obj = self.panel.doc.book.items[self.panel.doc.current]
         self.sync()

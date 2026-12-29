@@ -659,6 +659,8 @@ class Pages(QWidget):
                         group.remove("points")
                     if self.points.isChecked():
                         group.append("points")
+                    elif set(group)=={"no_error","no_center"}:
+                        group.clear()
             obj.update(style=STYLES[self.chart.currentIndex()],points=self.points.isChecked())
             self.graph_panel.apply_change(obj,refresh=True)
 

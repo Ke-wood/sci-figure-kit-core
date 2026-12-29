@@ -92,7 +92,10 @@ def descriptive(data,style,distribution=None):
     fine = style.get("fine",{})
     palette = COLORS[style["theme"]]
     labels = []
+    handles = []
     omitted = False
+    errors = []
+    centers = []
     for i,(name,values,m,e) in enumerate(data["groups"]):
         color = fine.get("colors",{}).get(name,palette[i%len(palette)])
         low,high = e if isinstance(e,list) else (m-e,m+e)
@@ -113,9 +116,19 @@ def descriptive(data,style,distribution=None):
             ax.scatter(x,values,s=18,facecolors="none",edgecolors=color,linewidths=.9,zorder=2)
         for artist in list(ax.collections)[previous:]:
             artist.group_name = name
-        ax.errorbar(center,m,yerr=[[m-low],[high-m]],fmt="o",ms=5,color="#223548",
-                    mfc=color,capsize=4,lw=1,zorder=3)
+        errors.append("no_error" not in (layers or []))
+        centers.append("no_center" not in (layers or []))
+        if errors[-1]:
+            ax.errorbar(center,m,yerr=[[m-low],[high-m]],fmt="o" if centers[-1] else "none",
+                        ms=5,color="#223548",mfc=color,capsize=4,lw=1,zorder=3)
+        elif centers[-1]:
+            ax.plot(center,m,"o",ms=5,color="#223548",mfc=color,zorder=3)
+        if fine.get("group_legend"):
+            from matplotlib.lines import Line2D
+            handles.append(Line2D([],[],marker="o",ls="",color=color,label=name))
         labels.append(f"{name}\n(n = {len(values)})")
+    if handles:
+        ax.legend(handles=handles,frameon=False)
     if omitted:
         fig.supxlabel("Density omitted for n < 5 or zero variance",fontsize=8)
     ax.set_xticks(range(len(labels)),labels)
@@ -123,5 +136,10 @@ def descriptive(data,style,distribution=None):
     ax.set_ylabel("Response (a.u.)")
     desc = {"IQR":"Median [Q1, Q3]","95% CI":"Mean and 95% t CI",
             "Bootstrap":"Mean and 95% bootstrap CI (2,000)"}
-    ax.set_title(desc.get(data["error"],"Mean ± "+data["error"]),loc="left")
+    title = desc.get(data["error"],"Mean ± "+data["error"])
+    if not any(errors):
+        title = ("Median" if data["error"]=="IQR" else "Mean") if any(centers) else ""
+    elif not all(errors):
+        title = "Error bars where shown · "+title
+    ax.set_title(title,loc="left")
     return fig

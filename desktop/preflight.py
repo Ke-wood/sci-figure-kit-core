@@ -130,6 +130,8 @@ def inspect_render(fig,folder,style,audit):
             hints.append("部分 AUC 区间无法估计，请核对各类样本数及退化分数")
     elif method in ("ols","logistic") and style["view"] in ("residuals","influence","qq"):
         pass  # Diagnostic plots show individual observations, not estimates.
+    elif any("no_error" in stack for stack in fine.get("layers",{}).values()):
+        hints.append("已主动隐藏部分或全部误差线，请核对图注与区间说明")
     elif not (bars or interval):
         hints.append("未识别到有效误差线或区间，请核对重复数、误差定义与图注")
     elif empty:

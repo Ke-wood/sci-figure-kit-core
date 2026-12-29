@@ -164,6 +164,14 @@ class Viewport(QObject):
         else:
             panel = p.panel
             menu.addAction("编辑此处属性",lambda:p.select_at(pos))
+            from canvas_edit import formatting,apply_labels
+            keys = {h[1] for h in p.selected_hits()}
+            hit = p.hit(pos)
+            if hit and hit[0] in ("text","title","legend","sig") and hit[1] not in keys:
+                keys = {hit[1]}
+            if keys:
+                menu.addAction(f"文字外观 · {len(keys)} 项…",lambda:formatting(p,keys))
+                menu.addAction("还原所选文字",lambda:apply_labels(p,keys,{}))
             menu.addAction("复制样式    Ctrl+Shift+C",panel.styles.copy_button.click)
             action = menu.addAction("粘贴样式    Ctrl+Shift+V",panel.styles.paste_button.click)
             action.setEnabled(panel.styles.paste_button.isEnabled())

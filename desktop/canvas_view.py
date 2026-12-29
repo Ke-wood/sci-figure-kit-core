@@ -5,17 +5,20 @@ from PySide6.QtWidgets import QWidget,QApplication
 from canvas_spec import symbol_style
 from canvas_navigation import Viewport
 
-MOVABLE = ("text","title","sig")
+MOVABLE = ("text","title","sig","legend")
 
 
 class Canvas(QWidget):
     def __init__(self):
         super().__init__()
         self.panel = None
+        self.chosen = set()
+        self.editor = None
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.clear_map()
         self.viewport_state = Viewport(self)
         self.setMouseTracking(True)
-        self.setToolTip("双击元素调整属性 · 拖动文字或显著性标注 · Esc 取消")
+        self.setToolTip("双击轴或文字编辑 · Ctrl / Shift 多选后右键批改 · 拖动文字、图例或显著性标注 · Esc 取消")
 
     def clear_map(self):
         self.hits = []
@@ -72,7 +75,10 @@ class Canvas(QWidget):
             self.pending = (QPointF(pos),None)
             return
         item = self.hit(pos)
-        self.panel.inspect(item if item else ("title","title",[],"图标题"))
+        from canvas_edit import edit
+        item = item or ("title","title",[.25,.02,.5,.04],"图标题")
+        self.panel.inspect(item)
+        edit(self,item)
 
     def mousePressEvent(self,event):
         if not self.active() or event.button()!=Qt.MouseButton.LeftButton:
@@ -82,6 +88,13 @@ class Canvas(QWidget):
             self.early_press = event.position()
             return
         item = self.hit(event.position())
+        if item and item[0] in MOVABLE and event.modifiers() & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier):
+            self.chosen.symmetric_difference_update({item[1]})
+            self.update()
+            return
+        if not item or item[1] not in self.chosen:
+            self.chosen.clear()
+            self.update()
         if item and item[0] in MOVABLE:
             self.drag = (item,event.position(),QPointF())
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -124,12 +137,15 @@ class Canvas(QWidget):
         if self.active() and d.manhattanLength()>=QApplication.startDragDistance():
             f = self.frame()
             b = self.union_box(item)
+            for h in self.selected_hits():
+                b = b.united(self.union_box(h))
             dx = max(f.left()-b.left(),min(d.x(),f.right()-b.right()))
             dy = max(f.top()-b.top(),min(d.y(),f.bottom()-b.bottom()))
             self.panel.move_label(item,dx/f.width(),dy/f.height())
 
     def keyPressEvent(self,event):
         if event.key()==Qt.Key.Key_Escape:
+            self.chosen.clear()
             self.drag = self.hover = self.pending = self.early_press = None
             self.unsetCursor()
             self.update()
@@ -149,7 +165,18 @@ class Canvas(QWidget):
                     box = box.united(self.box(other))
         return box
 
+    def selected_hits(self):
+        return [h for h in self.hits if h[0] in MOVABLE and h[1] in self.chosen]
+
     def overlay(self,p):
+        p.save()
+        p.setPen(QPen(QColor("#127b76"),2))
+        for h in self.selected_hits():
+            rect = self.union_box(h).adjusted(-3,-3,3,3)
+            if self.drag:
+                rect.translate(self.drag[2])
+            p.drawRoundedRect(rect,3,3)
+        p.restore()
         item = self.drag[0] if self.drag else self.hover
         if not item:
             return

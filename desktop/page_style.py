@@ -62,6 +62,8 @@ def prepare_page(folder,item):
             style["theme"] = "color"
         if "theme" in cfg:
             style["theme"] = cfg["theme"]
+        if cfg.get("legend"):
+            fine.pop("group_legend",None)
         if colors and groups:
             fine["colors"] = {name:colors[name] for name in groups}
             # A per-point override must not contradict the page legend.

@@ -110,6 +110,22 @@ def prepare(fig,method,fine):
                 add(t,"sig",gid,None)
             elif method!="factorial":
                 add(t,"text",f"{i}:note:{j}",None)
+    legends = [ax.get_legend() for ax in fig.axes]+list(fig.legends)
+    for i,legend in enumerate(legends):
+        if legend is not None and legend.get_visible():
+            targets.append((legend,"legend",f"legend:{i}","图例"))
+    for i,(t,kind,key,label) in enumerate(targets):
+        spec = fine.get("labels",{}).get(key,{})
+        if "text" in spec and kind=="text":
+            t.set_parse_math(False)
+            t.set_text(spec["text"])
+            targets[i] = t,kind,key,t.get_text()
+        for artist in (t.get_texts() if kind=="legend" else [t]):
+            for field,prop in (("size","fontsize"),("rotation","rotation"),("color","color")):
+                if field in spec:
+                    getattr(artist,"set_"+prop)(spec[field])
+            if "bold" in spec:
+                artist.set_fontweight("bold" if spec["bold"] else "normal")
     moves = fine.get("moves",{})
     if moves:
         fig.canvas.draw()
@@ -118,6 +134,13 @@ def prepare(fig,method,fine):
             if key not in moves:
                 continue
             dx,dy = moves[key]
+            if kind=="legend":
+                bounds = t.get_window_extent().transformed(fig.transFigure.inverted())
+                t.set_in_layout(False)
+                t.borderaxespad = 0
+                t.set_loc("lower left")
+                t.set_bbox_to_anchor((bounds.x0+dx,bounds.y0-dy),transform=fig.transFigure)
+                continue
             shift = ScaledTranslation(dx*fig.get_figwidth(),-dy*fig.get_figheight(),fig.dpi_scale_trans)
             if key.startswith("sig-pair-"):
                 # Annotation recomputes its own transform on every draw.

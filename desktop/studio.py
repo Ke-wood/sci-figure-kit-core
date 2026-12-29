@@ -201,6 +201,7 @@ class Studio(QMainWindow):
         self.source_action = bar.addAction("外部数据", self.open_source)
         bar.addAction("Analyze",lambda:self.active.analyze())
         bar.addAction("Graph",self.open_graph)
+        bar.addAction("图型图库",self.gallery)
         bar.addAction("＋ Layout",lambda:self.active.manage("layout"))
         bar.addAction("项目对象", self.object_menu)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -611,6 +612,14 @@ class Studio(QMainWindow):
             self.persist(self.active)
         else:
             self.save_as()
+
+    def gallery(self):
+        doc = self.active
+        if doc.picker.isHidden():
+            return self.open_graph()
+        self.visibility[-1].setChecked(True)
+        doc.side.setCurrentIndex(0)
+        doc.picker.click()
 
     def open_graph(self):
         self.visibility[-1].setChecked(True)

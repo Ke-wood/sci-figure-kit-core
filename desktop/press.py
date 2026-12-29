@@ -32,4 +32,4 @@ def physical(style):
 
 def printed(style):
     fine = (style or {}).get("fine",{})
-    return bool(fine.get("layers") or fine.get("publication") or fine.get("press") or fine.get("spread"))
+    return bool(fine.get("labels") or fine.get("group_legend") or fine.get("layers") or fine.get("publication") or fine.get("press") or fine.get("spread"))

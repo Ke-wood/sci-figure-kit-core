@@ -62,6 +62,12 @@ if __name__=="__main__":
         controls.boxes["Low","points"].click()
         settle(doc)
         assert {hit[1] for hit in doc.plot.hits if hit[0]=="point"}=={"Control","High"}
+        key = "custom"
+        saved = doc.book.items[doc.current]["appearance"]["fine"]["layers"]
+        with patch.object(Picker,"exec",pick):
+            open_picker(doc)
+            settle(doc)
+        assert doc.book.items[doc.current]["appearance"]["fine"]["layers"]==saved
         if dest:
             doc.plot.external.save(str(dest/"Layers.png"))
             write_project(dest/"project",doc.data(),None)

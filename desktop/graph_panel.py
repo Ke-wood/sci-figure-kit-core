@@ -111,17 +111,11 @@ class GraphPanel(QWidget):
         self.loading = True
         self.title.setText(style["title"])
         self.view.clear()
-        grouped = method=="pca" and self.doc.book.items.get(analysis.get("source"),{}).get("layout")=="GroupedMatrix"
-        for key,name in views(method).items():
-            if key in ("model_roc","calibration") and "Validation" not in report.tables:
-                continue
-            if key=="venn" and len(analysis["plan"]["joint"]["sources"])>3:
-                continue
-            if key=="score_points" and not grouped:
-                continue
-            if key=="scores" and grouped:
-                name = "Scores · 95% mean ellipses"
-            self.view.addItem(name,key)
+        if views(method):
+            from chart_choices import choices
+            table = self.doc.book.items.get(analysis.get("source"),{})
+            for key,name in choices(plan,table,report.tables).items():
+                self.view.addItem(name,key)
         self.base.content.setRowVisible(self.view, bool(self.view.count()))
         self.view.setCurrentIndex(self.view.findData(style["view"]))
         self.theme.setCurrentIndex(self.theme.findData(style["theme"]))
@@ -267,8 +261,10 @@ class GraphPanel(QWidget):
     def move_label(self,item,dx,dy):
         key = item[1]
         moves = self.fine.data.get("moves",{}).copy()
-        x,y = moves.get(key,[0,0])
-        moves[key] = [round(max(-1,min(1,v)),7) for v in (x+dx,y+dy)]
+        keys = {h[1] for h in self.doc.plot.selected_hits()}
+        for marker in (keys if key in keys else {key}):
+            x,y = moves.get(marker,[0,0])
+            moves[marker] = [round(max(-1,min(1,v)),7) for v in (x+dx,y+dy)]
         self.fine.set_value("moves",moves)
         self.fine.positions.bind(self.doc.plot,key)
 

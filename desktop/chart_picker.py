@@ -40,6 +40,7 @@ else:
             super().__init__(parent)
             self.root = root
             self.items = items
+            self.layered = any(key in items for key in ("raincloud","custom"))
             self.index = None
             self.replace = False
             self.setWindowTitle("Graph · 选择图型")
@@ -85,6 +86,10 @@ else:
             cancel = QPushButton("取消")
             cancel.clicked.connect(self.reject)
             row.addWidget(cancel)
+            if self.layered:
+                note = QLabel("选定后，可在「分组图层」逐组添加点、柱、箱线和密度。")
+                note.setWordWrap(True)
+                row.addWidget(note)
             row.addStretch()
             self.apply = QPushButton("替换当前图")
             self.apply.setVisible(replace)
@@ -183,11 +188,29 @@ else:
             if not 1<=len(groups)<=12:
                 raise ValueError("原始数据预览支持 1–12 组")
         items = choices(plan,table,report.tables if plan else {})
+        combinations = {"raw":("dot",["points"]),"bars_only":("bar",["bar"]),
+                        "bar_box":("box",["bar","box"]),"box_only":("box",["box"])}
+        if not plan:
+            items.update(raw="仅散点",bars_only="仅柱",bar_box="柱＋箱线",box_only="仅箱线")
+        custom = (obj or {}).get("appearance",{}).get("fine",{}).get("layers")
+        if custom:
+            items = {"custom":"当前组合 · 自定义图层",**items}
         cards = []
-        for key in items:
+        for choice in items:
+            key = combinations[choice][0] if not plan and choice in combinations else choice
+            if choice=="custom":
+                key = obj["appearance"]["view"] if plan else obj["style"]
             card = dict(style=variant(obj,plan,key))
+            if choice=="custom":
+                card["style"]["fine"]["layers"] = custom
             if not plan:
-                card["data"] = dict(groups=groups,error=error,chart=key,points=(obj or {}).get("points",True))
+                points = obj["points"] if choice=="custom" else True
+                if choice in combinations:
+                    active = combinations[choice][1]
+                    points = "points" in active
+                    card["style"]["fine"]["layers"] = {
+                        name:active+["no_center","no_error"] for name,*_ in groups}
+                card["data"] = dict(groups=groups,error=error,chart=key,points=points)
             cards.append(card)
         (root/"cards.json").write_text(json.dumps(cards,allow_nan=False),"utf8")
         title = table["name"]+"   /   "+(analysis.get("name") or "描述统计 · Mean ± SD")
@@ -201,9 +224,12 @@ else:
             key = list(items)[dlg.index]
             fields = dict(appearance=cards[dlg.index]["style"])
             if not plan:
-                fields.update(style=key,points=cards[dlg.index]["data"]["points"])
+                payload = cards[dlg.index]["data"]
+                fields.update(style=payload["chart"],points=payload["points"])
             if obj and dlg.replace:
                 doc.graph_panel.apply_change(dict(obj,**fields),refresh=True)
+                if dlg.layered:
+                    doc.graph_panel.layers.expand()
                 return
             if not source:
                 from contrast_manager import unique
@@ -216,5 +242,8 @@ else:
             doc.update_branch(graph)
             doc.tabs.setCurrentWidget(doc.pages[graph])
             doc.structure.emit()
+            if dlg.layered:
+                doc.graph_panel.layers.expand()
+                doc.side.widget(0).ensureWidgetVisible(doc.graph_panel.layers.header)
         finally:
             dlg.deleteLater()

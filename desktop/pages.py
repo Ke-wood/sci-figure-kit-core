@@ -116,6 +116,10 @@ class Pages(QWidget):
         self.new_child = QPushButton()
         self.new_child.clicked.connect(self.next_object)
         layout.addWidget(self.new_child)
+        from contrast_manager import extract
+        self.extract_button = QPushButton("提取交集为独立表达表")
+        self.extract_button.clicked.connect(lambda:extract(self))
+        layout.addWidget(self.extract_button)
         self.manager_button = QPushButton("Contrast · 批量与联合比较…")
         self.manager_button.clicked.connect(lambda:self.manage_contrasts())
         layout.addWidget(self.manager_button)
@@ -306,7 +310,7 @@ class Pages(QWidget):
             self.table = next(self.pages[k] for k,v in book.items.items() if v["kind"]=="table")
             self.analysis = self.plot = self.results = None
             for widget in (self.sheet_hint,self.preview_button,self.sample_button,self.selection_info,self.new_child,
-                           self.manager_button,self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
+                           self.extract_button,self.manager_button,self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
                            self.qc_button,self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
                            self.style_label,self.chart,self.points):
                 widget.hide()
@@ -372,6 +376,9 @@ class Pages(QWidget):
         self.export_graph.setEnabled(bool(advanced and self.results.snapshot))
         self.save_figure.setVisible(bool(advanced and book.items[uid]["kind"]=="graph"))
         self.save_figure.setEnabled(self.export_graph.isEnabled())
+        joint = bool(advanced and book.items[self.analysis]["plan"]["method"]=="joint")
+        self.extract_button.setVisible(joint)
+        self.extract_button.setEnabled(bool(joint and self.results.snapshot and self.results.tables.get("Intersection")))
         self.manager_button.setVisible(book.items[chain[0]].get("layout") in ("Counts","LogExpression"))
         self.variant.setVisible(book.items[uid]["kind"] in ("analysis","graph"))
         self.new_child.setVisible(book.items[uid]["kind"] not in ("analysis","graph"))

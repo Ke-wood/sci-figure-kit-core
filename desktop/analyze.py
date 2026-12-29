@@ -364,7 +364,7 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
-        if title in ("Features","Terms","Running ES"):
+        if title in ("Features","Terms","Running ES","Regions","Intersection"):
             grid = QTableView()
             grid.setModel(FeatureModel(rows,grid))
             grid.setColumnWidth(0,155)
@@ -386,7 +386,7 @@ class Report(QWidget):
         for i,row in enumerate(rows[1:]):
             for j,value in enumerate(row):
                 shown = "—" if value is None else str(value)
-                if rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","Batch","Subject","status","Feature","Coefficient","Field","Reference"):
+                if not (j==1 and row[0] in ("mask","focus")) and rows[0][j] not in ("first","second","series","x","term","Metric","id","left","right","label","group","Sample","Variable","Variables","Group","Batch","Subject","status","Feature","Coefficient","Field","Reference"):
                     try:
                         shown = f"{float(value):.5g}"
                     except (TypeError,ValueError):

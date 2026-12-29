@@ -138,8 +138,8 @@ class Manager(QDialog):
         box.addWidget(QLabel("勾选同一模型的 2–8 项。共同有效检验范围内，各自 BH q < 0.05 且 |log2FC| ≥ 1。"))
         self.keys = [k for k in doc.book.children(table["id"])
                      if doc.book.items[k].get("plan",{}).get("method") in EXPRESSION]
-        self.grid = QTableWidget(len(self.keys),4)
-        self.grid.setHorizontalHeaderLabels(["比较 · 项目名称","Model","状态","Contrast"])
+        self.grid = QTableWidget(len(self.keys),5)
+        self.grid.setHorizontalHeaderLabels(["比较 · 项目名称","Model","状态","Contrast","交集必含"])
         box.addWidget(self.grid)
         sources = previous.get("sources",[])
         self.keys.sort(key=lambda k:sources.index(k) if k in sources else len(sources))
@@ -148,14 +148,20 @@ class Manager(QDialog):
             spec = obj["plan"]
             design = spec.get("design")
             state = "就绪" if doc.pages[k].snapshot else "待运行"
-            for j,value in enumerate([obj["name"],spec["method"],state,formula(design["weights"]) if design else "双组 · 无 SampleInfo"]):
+            for j,value in enumerate([obj["name"],spec["method"],state,formula(design["weights"]) if design else "双组 · 无 SampleInfo",""]):
                 item = QTableWidgetItem(value)
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable)
                 if not j and design:
                     item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
                     item.setCheckState(Qt.CheckState.Checked if k in sources else Qt.CheckState.Unchecked)
+                if j==4 and design:
+                    item.setFlags(item.flags()|Qt.ItemFlag.ItemIsUserCheckable)
+                    included = k not in sources or previous["mask"][sources.index(k)]=="1"
+                    item.setCheckState(Qt.CheckState.Checked if included else Qt.CheckState.Unchecked)
                 self.grid.setItem(i,j,item)
         self.grid.resizeColumnsToContents()
+        self.grid.setColumnWidth(0,min(250,self.grid.columnWidth(0)))
+        self.grid.setColumnWidth(3,min(270,self.grid.columnWidth(3)))
         bar = QHBoxLayout()
         box.addLayout(bar)
         action(bar,"＋ 批量创建",lambda:self.done(2))
@@ -174,6 +180,10 @@ class Manager(QDialog):
         self.focus = QLineEdit(previous.get("focus",""))
         self.focus.setPlaceholderText("留空按命中数和 q 自动选择")
         form.addRow("Forest · Feature ID",self.focus)
+        self.exact = QCheckBox("仅限必含项命中，排除其他已选对比的命中")
+        self.exact.setChecked(previous.get("exact",False))
+        form.addRow("Intersection",self.exact)
+        box.addWidget(QLabel("第一列选择比较范围，最后一列在该范围内指定交集。Both 允许命中方向相反。"))
         action(box,"联合比较 · 复用已有结果",self.accept)
 
     def selected(self):
@@ -181,9 +191,37 @@ class Manager(QDialog):
 
     def plan(self):
         keys = self.selected()
+        mask = "".join("1" if self.grid.item(self.keys.index(k),4).checkState()==Qt.CheckState.Checked else "0" for k in keys)
         cfg = dict(sources=keys,direction=self.direction.currentText(),top=self.top.value(),
-                   focus=self.focus.text().strip(),mask="1"*len(keys),exact=False)
+                   focus=self.focus.text().strip(),mask=mask,exact=self.exact.isChecked())
         return dict(method="joint",joint=cfg,unit="feature",annotation="none",interval="Model intervals")
+
+
+def extract(doc):
+    """Materialize the selected IDs in source order, leaving normalization untouched."""
+    from uuid import uuid4
+    from copy import deepcopy
+    report = doc.results
+    if not report or not report.snapshot:
+        return
+    selected = {row[0] for row in report.tables.get("Intersection",[])[1:]}
+    if not selected:
+        return
+    items = doc.book.items
+    joint = items[doc.analysis]
+    source = items[joint["source"]]
+    rows = [list(r) for r in source["rows"] if r[0].strip() in selected]
+    try:
+        if len(rows)!=len(selected):
+            raise ValueError("来源与交集不匹配，请重新运行")
+        name = unique({v["name"].casefold() for v in items.values()},"Intersection · "+joint["name"])
+        uid = doc.book.put(dict(deepcopy(source),id=str(uuid4()),name=name,rows=rows))
+        doc.make_page(uid)
+        doc.update_branch(uid)
+        doc.tabs.setCurrentWidget(doc.pages[uid])
+        doc.structure.emit()
+    except ValueError as exc:
+        QMessageBox.warning(doc.tabs,"提取交集",str(exc))
 
 
 def manage(doc,uid=None):
@@ -224,6 +262,9 @@ def manage(doc,uid=None):
             plan = dialog.plan()
             try:
                 request = prepare_input(table,plan,doc.pages,items)
+                if uid and len(plan["joint"]["sources"])>3 and any(
+                        items[g].get("appearance",{}).get("view")=="venn" for g in doc.book.children(uid)):
+                    raise ValueError("已有关联 Venn 图，扩展到 4 组以上请先改为 UpSet 或新建比较")
             except ValueError as exc:
                 QMessageBox.warning(doc.tabs,"检查所选对比",str(exc))
                 continue

@@ -12,7 +12,8 @@ LIMITS = {"width":(50,300), "cap":(0,12), "rise":(-10,50), "spacing":(0,25),
 RESULT_VIEWS = {
     **dict.fromkeys(EXPRESSION,{"labelled":"Volcano · labels","plain":"Volcano · points","ma":"MA plot"}),
     "volcano":{"labelled":"Volcano · labels","plain":"Volcano · points"},
-    "joint":{"joint_heat":"Contrast heatmap","effects":"Effect forest · 95% CI"},
+    "joint":{"joint_heat":"Contrast heatmap","effects":"Effect forest · 95% CI",
+             "upset":"UpSet · exact intersections","venn":"Venn · 2–3 contrasts"},
     "expr_qc":{"de_heat":"Differential heatmap","sample_corr":"Sample correlation",
                "distribution":"Expression distribution","sample_pca":"Sample PCA"},
     "forest":{"random":"Random effects · DL","fixed":"Fixed effect"},
@@ -111,6 +112,8 @@ def validate_style(style):
 
 def resolve(obj,plan):
     style = obj.get("appearance") or defaults(plan)
+    if style["view"]=="venn" and len(plan.get("joint",{}).get("sources",[]))>3:
+        return dict(style,view="upset")
     if style["view"] not in views(plan.get("method")):
         style = dict(style,view=defaults(plan)["view"])
     return style

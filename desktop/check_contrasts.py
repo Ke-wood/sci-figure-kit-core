@@ -1,4 +1,4 @@
-"""Exercise reference and custom contrasts from an independently ordered SampleInfo."""
+"""Exercise batch fitting, linked joint plots and intersection extraction."""
 import csv
 import runpy
 from pathlib import Path
@@ -11,18 +11,16 @@ from zipfile import ZipFile
 from PySide6.QtCore import QEventLoop,QTimer,Qt
 from PySide6.QtWidgets import QApplication,QMessageBox
 from analyze import Analyze
-from contrast_dialog import ContrastDialog
 from check_layout import wait
 from layout_model import new_layout
 from projects import write_project
 from studio import Studio
 
 
-def run(dest,state,adjust=False):
+def run(dest,state):
     dest.mkdir()
     h,rows,metadata = runpy.run_path(str(Path(__file__).resolve().parents[2]/"mods/scripts/fixture_multigroup.py"))["sample"]()
-    if not adjust:
-        metadata = [r[:2] for r in metadata]
+    metadata = [r[:2] for r in metadata]
     tables = []
     for kind,values in (("Counts",[h,*rows]),("SampleInfo",metadata)):
         with (dest/(kind+".csv")).open("w",encoding="utf-8-sig",newline="") as f:
@@ -74,7 +72,7 @@ def run(dest,state,adjust=False):
     print(report.tables["Summary"],flush=True)
     graphs = [doc.current]
     with patch("analyze.Report.start",side_effect=AssertionError("refit")):
-        for view in ["effects"]:
+        for view in ["effects","upset","venn"]:
             doc.variant.click()
             combo = doc.graph_panel.view
             combo.setCurrentIndex(combo.findData(view))
@@ -86,8 +84,15 @@ def run(dest,state,adjust=False):
             doc.export_graph.click()
         with ZipFile(filename) as z:
             assert len(z.read("contrasts/Features.csv").splitlines())==401
+            assert len(z.read("contrasts/Intersection.csv").splitlines())==12
+            assert "contrasts/Regions.csv" in z.namelist()
+        assert doc.extract_button.isEnabled()
+        doc.extract_button.click()
+        copied = doc.book.items[doc.current]
+        assert copied["layout"]=="Counts" and len(copied["rows"])==11
+        assert {row[0] for row in copied["rows"]}=={row[0] for row in report.tables["Intersection"][1:]}
     page = dict(new_layout(),name="Joint",kind="layout",id=str(uuid4()),
-                width=300,height=120,uniform=dict(font_pt=8,stroke_pt=.8))
+                width=300,height=236,uniform=dict(font_pt=8,stroke_pt=.8))
     for i,g in enumerate(graphs):
         page["panels"].append(dict(graph=g,x=4+148*(i%2),y=4+116*(i//2),w=144,h=112))
     data = doc.data()
@@ -111,11 +116,18 @@ def run(dest,state,adjust=False):
             assert out.is_file() and len(p.job.images)==len(graphs),p.job.message
         print(p.job.checks())
         assert doc.pages[joint].snapshot,doc.pages[joint].message.text()
+        previous = doc.book.items[joint]["plan"]["joint"]
+        dialog = Manager(doc,doc.book.items[counts],previous)
+        assert dialog.plan()["joint"]==previous
+        dialog.grid.item(2,4).setCheckState(Qt.CheckState.Unchecked)
+        dialog.exact.setChecked(True)
+        assert dialog.plan()["joint"]==dict(previous,mask="110",exact=True)
+        dialog.deleteLater()
         obj = doc.book.items[keys[0]]
         doc.book.analysis(counts,obj["name"],obj["plan"],keys[0])
         doc.update_branch(keys[0])
         assert not doc.pages[joint].snapshot and doc.pages[keys[1]].snapshot
-        doc.pages[info].item(0,4 if adjust else 1).setText("Changed")
+        doc.pages[info].item(0,1).setText("Changed")
         assert len(doc.book.models_for(info))==3
         assert all(not doc.pages[k].snapshot for k in doc.book.models_for(info))
         doc.dirty = False
@@ -125,4 +137,4 @@ def run(dest,state,adjust=False):
 if __name__=="__main__":
     app = QApplication([])
     with TemporaryDirectory() as tmp:
-        run(Path(sys.argv[1]).resolve(),Path(tmp),"--adjust" in sys.argv)
+        run(Path(sys.argv[1]).resolve(),Path(tmp))

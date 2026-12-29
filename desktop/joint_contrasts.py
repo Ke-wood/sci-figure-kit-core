@@ -71,4 +71,9 @@ def joint_tables(result):
            "Heatmap":[["Feature",*names],*result["heat"]],
            "Effects":[["Contrast","log2FC","q","lower95","upper95","status"]]+[
                [name,*cell] for name,cell in zip(names,result["forest"])]}
+    selected = set(result["selected"])
+    out["Intersection"] = [cols,*[row for row in result["table"] if row[0] in selected]]
+    out["Regions"] = [["Membership","Contrasts","Exact count"]]+[
+        [code," + ".join(k for k,bit in zip(codes,code) if bit=="1"),count]
+        for code,count in sorted(result["regions"].items(),key=lambda item:(-item[1],item[0]))]
     return out

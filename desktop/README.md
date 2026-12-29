@@ -296,3 +296,12 @@ Multiple linear regression 的预测图同时给出均值 95% CI 和新观测 95
 Matrix → Analyze → Model variables 后，OLS、Logistic 和 Cox 可用 Model options 配置预测变量。文本类别自动取排序首项为参照，数字类别可手动选取参照。2–12 个水平，使用 k−1 个指示变量。二阶交互保留对应主效应，展开后最多 32 项。预测固定其他连续变量于样本均值、分类变量于参照水平，交互按这些条件重算。Encoding 记录编码，VIF 为逐展开列的方差膨胀因子。
 
 OLS 报告 Koenker–Breusch–Pagan 检验，可开启 HC3 稳健标准误。开启后只报告均值区间。Logistic 可选 HC0。Cox PH test 在 Efron 并列事件的部分似然下，对系数与 log(time) 的交互做全局和逐项得分检验，逐项 p 未做多重校正。该检验对其他类型的时间趋势可能不敏感。
+
+### Logistic → ROC 与 Calibration
+
+Binary logistic regression 在 Model options 中配置 ROC / Calibration。默认 In-sample 标记为拟合样本，可能高估效果。可选 2–10 折分层交叉验证，设置随机种子与 200–5000 次 Bootstrap。每一类样本数至少等于折数。每折独立估计系数，训练集缺水平、共线或分离时终止并提示。编码、参照水平和交互结构由分析计划指定。变量筛选需独立于验证数据。
+
+- 同一结果可在图形属性切换 ROC 和 Calibration，不必重跑模型。旧版 Logistic 快照需重跑一次才有验证数据。
+- Scores 保留 ID、真值、评价用概率、折号及完整拟合概率。折外模式下 ROC 和校准均使用每个样本所在验证折的预测。各折训练集有重叠，仍需外部验证。
+- Validation 报告 AUC、Brier 和 Log loss。95% 百分位区间按真值分层，对固定的真值与预测分数对重采样。Bootstrap 种子为分折种子加一。区间不包含重新训练、变量选择和重新分折的不确定性。AUC 表另列条件 DeLong 近似。Youden 阈值仅用于探索。
+- Calibration 显示 10 个等宽概率箱中的非空箱，横轴为平均预测概率，纵轴为实际事件比例，误差线为 Wilson 95% 区间。

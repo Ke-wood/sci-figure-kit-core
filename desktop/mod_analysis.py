@@ -114,6 +114,9 @@ def execute_template(request):
             import statsmodels
             settings["statsmodels"] = statsmodels.__version__
             if method in ("ols","logistic","cox"):
+                if method=="logistic":
+                    for name in ("logistic_validation","validation_metrics","roc_stats"):
+                        settings[name+"_sha256"] = digest(script.with_name(name+".py"))
                 helper = script.with_name("model_design.py")
                 settings["design_sha256"] = digest(helper)
                 stats = compute(method,cols,data,plan.get("options"),runpy.run_path(str(helper)))

@@ -109,6 +109,8 @@ class GraphPanel(QWidget):
         self.view.clear()
         grouped = method=="pca" and self.doc.book.items.get(analysis.get("source"),{}).get("layout")=="GroupedMatrix"
         for key,name in views(method).items():
+            if key in ("model_roc","calibration") and "Validation" not in report.tables:
+                continue
             if key=="venn" and len(analysis["plan"]["joint"]["sources"])>3:
                 continue
             if key=="score_points" and not grouped:

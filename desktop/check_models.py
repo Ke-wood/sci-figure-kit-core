@@ -23,6 +23,7 @@ from options_dialog import Options
 from methods import MODEL_SCRIPTS
 
 CASES = {
+    "validation":[("logistic",["Scores","AUC","Curves","Validation","Calibration","Youden"],["estimates","model_roc","calibration"])],
     "advanced":[("ols",["Encoding","VIF","Heteroscedasticity"],["residuals"]),
                 ("logistic",["Encoding","VIF","Coefficients"],["estimates"]),
                 ("cox",["Encoding","VIF","PH test"],[])],
@@ -52,7 +53,7 @@ def sample():
 
 def run(dest,state,case):
     table = sample()
-    if case=="advanced":
+    if case in ("advanced","validation"):
         for i,r in enumerate(table["rows"]):
             r[-1] = ("North","East","West")[i%3]
     with (dest/"samples.csv").open("w",newline="",encoding="utf-8-sig") as f:
@@ -66,7 +67,7 @@ def run(dest,state,case):
     for method,titles,variants in CASES[case]:
         variables = {"km":["Time","Event","Group"],"cox":["Time","Event","Dose","Age"],
                      "roc":["Truth","Dose","Age"],"logistic":["Truth","Dose","Age"]}.get(method,["Response","Dose","Age"])
-        if case=="advanced":
+        if case in ("advanced","validation"):
             variables.append("Group")
             if method=="ols":
                 variables = ["Response","Group","Dose","Age"]
@@ -77,6 +78,10 @@ def run(dest,state,case):
                 item = o.interactions.item(i)
                 if set(item.data(Qt.ItemDataRole.UserRole))=={"Dose","Group"}:
                     item.setCheckState(Qt.CheckState.Checked)
+            if case=="validation":
+                o.folds.setCurrentIndex(o.folds.findData(5))
+                o.reps.setValue(1000)
+                o.seed.setValue(8)
             if method!="cox":
                 o.robust.setChecked(True)
             return 1
@@ -95,7 +100,7 @@ def run(dest,state,case):
             assert dlg.method.currentData()==method and dlg.make_graph.isChecked()
             dlg.fields.click()
             assert dlg.variables==variables
-            if case=="advanced":
+            if case in ("advanced","validation"):
                 dlg.model_button.click()
             dlg.unit.setText("sample")
             dlg.confirm.setChecked(True)
@@ -115,6 +120,12 @@ def run(dest,state,case):
         if case=="advanced":
             assert edit.model_options["references"]=={"Group":"North"}
             assert len(report.tables["VIF"])==7
+        if case=="validation":
+            assert edit.model_options["folds"]==5
+            assert edit.model_options["reps"]==1000 and edit.model_options["seed"]==8
+            assert {row[3] for row in report.tables["Scores"][1:]}==set(range(1,6))
+            assert len(report.tables["Scores"])==121
+            print(report.tables["Validation"],flush=True)
         edit.deleteLater()
         graphs.append(doc.current)
         filename = dest/(method+".zip")
@@ -133,7 +144,7 @@ def run(dest,state,case):
                 settle(doc)
                 assert report.snapshot==saved
                 assert doc.book.items[doc.current]["appearance"]["view"]==view
-                if view=="auc" or (view in ("residuals","qq") and method=="ols") or (view=="estimates" and method=="logistic"):
+                if view in ("auc","model_roc","calibration") or (view in ("residuals","qq") and method=="ols") or (view=="estimates" and method=="logistic"):
                     graphs.append(doc.current)
     with patch("analyze.Report.start",side_effect=AssertionError("recomputed")):
         layout = dict(new_layout(),kind="layout",name="Model overview",id=str(uuid4()),

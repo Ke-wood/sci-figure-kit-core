@@ -119,6 +119,12 @@ def inspect_render(fig,folder,style,audit):
             hints.append(PCA_HINT)
     elif method=="cox" and "PH test" in result["tables"] and result["tables"]["PH test"][1][-1] is None:
         hints.append("全局比例风险检验不可估计，请检查事件时间")
+    elif method=="logistic" and style["view"] in ("model_roc","calibration"):
+        tables = result["tables"]
+        if dict(tables["Summary"][1:])["Validation"]=="In-sample":
+            hints.append("使用训练样本评价，请注明并考虑折外预测")
+        if style["view"]=="model_roc" and tables["Validation"][1][2]==tables["Validation"][1][3]:
+            hints.append("AUC 重采样区间退化，请谨慎解释")
     elif method=="roc":
         if any(row[2] is None for row in result["tables"]["AUC"][1:]):
             hints.append("部分 AUC 区间无法估计，请核对各类样本数及退化分数")

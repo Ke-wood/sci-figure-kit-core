@@ -171,7 +171,7 @@ def prepare_input(table, plan, parent=None, items=None):
         selected = dict(table,headers=cols,rows=rows)
         if "options" in plan:
             from model_options import check_rows
-            selected["rows"] = check_rows(selected,method,plan["variables"],plan["options"])
+            selected["rows"] = check_rows(selected,plan["options"])
         observations(selected,False)
         return dict(columns=cols,source_columns=cols,rows=rows,plan=plan,source_layout="Matrix",
                     source_name=table.get("name",""))

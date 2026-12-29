@@ -87,7 +87,7 @@ class Analyze(QDialog):
         self.fields = QPushButton("Model variables…")
         self.fields.clicked.connect(self.choose_fields)
         form.addRow(self.fields)
-        self.model_button = QPushButton("Model options · 分类、交互和推断…")
+        self.model_button = QPushButton("Model options · 分类、交互与验证…")
         self.model_button.clicked.connect(self.choose_options)
         form.addRow(self.model_button)
         self.design = None
@@ -164,7 +164,8 @@ class Analyze(QDialog):
 
         key = self.method.currentData()
         if key in ADVANCED:
-            self.model_button.setEnabled(True)
+            source = self.book.items[self.source.currentData()]
+            self.model_button.setEnabled(set(self.variables)<=set(headers(source)[1:]))
             if self.model_options is None:
                 self.model_options = default_options(self.book.items[self.source.currentData()],key,self.variables)
             cfg = self.model_options
@@ -172,6 +173,9 @@ class Analyze(QDialog):
             info.extend(" × ".join(pair) for pair in cfg["interactions"])
             if cfg["robust"]:
                 info.append("Robust SE")
+            if key=="logistic":
+                folds = cfg.get("folds",0)
+                info.append((f"{folds}-fold" if folds else "In-sample")+" · Bootstrap "+str(cfg.get("reps",500)))
             if info:
                 self.notes.setText(self.notes.text()+"\n参照与选项 · "+" / ".join(info))
 
@@ -429,7 +433,7 @@ class Report(QWidget):
             rows = [[r[j] for j in order] for r in rows]
         page = QWidget()
         box = QVBoxLayout(page)
-        if title in ("Features","Terms","Running ES","Regions","Intersection","Diagnostics","Residuals","Curves","Predictions","Survival"):
+        if title in ("Features","Terms","Running ES","Regions","Intersection","Diagnostics","Residuals","Curves","Predictions","Survival","Scores"):
             grid = QTableView()
             grid.setModel(FeatureModel(rows,grid))
             grid.setColumnWidth(0,155)
@@ -515,7 +519,7 @@ class Report(QWidget):
             audit = dict(audit,desktop_plan={k:v for k,v in plan.items() if k!="pathway"},
                          template_result=audit["template_result"]["summary"])
         details.setPlainText(json.dumps(audit,indent=2,ensure_ascii=False))
-        self.tabs.addTab(details,"Diagnostics")
+        self.tabs.addTab(details,"Audit" if "Diagnostics" in self.tables else "Diagnostics")
         self.message.setText(METHODS[plan["method"]][0]+"   ·   "+plan["unit"]+"   ·   "+audit["interval"]+
             ("\n双侧比较 · p_holm 已校正，差值 95% CI 未校正。" if audit["comparison"] else
              "\n"+METHODS[plan["method"]][2])+("\n"+audit["caution"] if audit.get("caution") else ""))

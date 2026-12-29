@@ -173,6 +173,7 @@ class LayoutJob(QObject):
                 raise ValueError("分图预览读取失败")
             self.partial.clear()
             self.legend = QPixmap(str(root/"key.png")) if item["uniform"].get("legend") else None
+            self.axes = [json.loads((root/str(i)/"axes.json").read_text("utf8")) for i in range(len(images))]
             self.images = images
             self.page.update()
             from preflight import layout_proof

@@ -134,6 +134,8 @@ def validate_layout(item, ids):
             raise ValueError("分图的 graph 必须指向有效的图形对象") from None
         if kind != "graph":
             raise ValueError("分图的 graph 必须指向图形对象")
+    from page_axes import validate
+    validate(item)
 
 
 def _overlaps(panel, left, top, width, height):

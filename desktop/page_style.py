@@ -6,7 +6,7 @@ from press import INDEPENDENT,PROFILES
 from graph_style import COLORS
 
 STYLE_KEYS = {"family","font_pt","stroke_pt"}
-EXTRAS = {"profile","lock","legend","share_y"}
+EXTRAS = {"profile","lock","legend","share_y","axis_groups","panel_styles"}
 
 
 def validate(uniform):
@@ -75,5 +75,9 @@ def prepare_page(folder,item):
                     del fine["symbols"]
         if cfg.get("share_y") and "axes" in fine:
             fine["axes"].pop("y",None)
+        uid = item["panels"][len(styles)].get("graph")
+        for g in cfg.get("axis_groups",[]):
+            if uid in g["graphs"]:
+                fine.get("axes",{}).pop(g["axis"],None)
         styles.append(style)
     return styles,colors

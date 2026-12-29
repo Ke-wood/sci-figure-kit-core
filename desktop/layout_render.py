@@ -29,11 +29,16 @@ def build(folder,ext):
         if cfg.get("profile"):
             spec = {}
         spec.update({k:v for k,v in cfg.items() if k in STYLE_KEYS})
+        local = cfg.get("panel_styles",{}).get(p["graph"],{})
+        spec.update({k:v for k,v in local.items() if k in STYLE_KEYS})
+        style["theme"] = local.get("theme",style["theme"])
         spec["dpi"] = item["dpi"] if ext else 150
         fine["publication"] = spec
         crop = any(n.get("graph")==p["graph"] for n in item.get("annotations",[]))
         jobs.append(dict(folder=root,style=style,panel_mm=(p["w"],panel_height(item,p)-margin),
                          output=ext,numbered=item["labels"],crop=crop))
+    from page_axes import resolve
+    resolve(item,jobs,render)
     shared = None
     if cfg.get("share_y"):
         from matplotlib.ticker import MaxNLocator

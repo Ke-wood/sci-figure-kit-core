@@ -100,6 +100,11 @@ class LayoutPage(QWidget):
 
     def change(self,**fields):
         old = self.item
+        if "panels" in fields and "uniform" not in fields:
+            from page_axes import prune
+            updated = prune(old["uniform"],{p["graph"] for p in fields["panels"]})
+            if updated!=old["uniform"]:
+                fields["uniform"] = updated
         if all(old.get(k,[])==v for k,v in fields.items()):
             return
         self.doc.book.change(self.uid,**fields)
@@ -211,6 +216,13 @@ class LayoutPage(QWidget):
         i = self.hit(event.position())
         self.drag = None
         if i is not None:
+            for (idx,axis),rect in getattr(self,"axis_boxes",{}).items():
+                if idx==i and rect.contains(event.position()):
+                    if i not in self.selected:
+                        self.selected = {i}
+                    tools = self.doc.layout_tools
+                    tools.safe(lambda:tools.edit_axis(axis))
+                    return
             self.doc.tabs.setCurrentWidget(self.doc.pages[self.item["panels"][i]["graph"]])
 
     def mousePressEvent(self,event):
@@ -319,6 +331,7 @@ class LayoutPage(QWidget):
         painter.setPen(QColor("#4f6979"))
         if not self.item["panels"]:
             painter.drawText(frame,CENTER,"从项目侧栏 Graphs 拖入图形\n或在右侧选择已有图形")
+        self.axis_boxes = {}
         for i,panel in enumerate(self.item["panels"]):
             preview = self.drag_preview(i)
             if preview is not None:
@@ -345,6 +358,14 @@ class LayoutPage(QWidget):
                 target = QRectF(0,0,pix.width()*factor,pix.height()*factor)
                 target.moveCenter(box.center())
                 painter.drawPixmap(target,pix,QRectF(pix.rect()))
+                if self.job.images and i<len(getattr(self.job,"axes",[])):
+                    data = self.job.axes[i]
+                    x,y,w,h = data["bounds"]
+                    left,bottom = target.left()+x*target.width(),target.bottom()-y*target.height()
+                    if "y" in data["limits"]:
+                        self.axis_boxes[i,"y"] = QRectF(left-26,bottom-h*target.height(),32,h*target.height())
+                    if "x" in data["limits"]:
+                        self.axis_boxes[i,"x"] = QRectF(left,bottom-5,w*target.width(),26)
             else:
                 painter.setPen(QColor("#a34928"))
                 painter.drawText(box,CENTER|Qt.TextFlag.TextWordWrap,

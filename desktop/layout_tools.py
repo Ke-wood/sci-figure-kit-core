@@ -39,6 +39,7 @@ class PageSettings:
             self.mode.addItem(label,key)
         arrange.addRow("多选对齐",self.mode)
         self.buttons(arrange,[("应用对齐",self.align)])
+        self.buttons(arrange,[("联动 X 轴…",lambda:self.edit_axis("x")),("联动 Y 轴…",lambda:self.edit_axis("y"))])
         self.buttons(arrange,[("编号提前",lambda:self.order(-1)),("编号推后",lambda:self.order(1))])
         arrange.addRow("Ctrl 多选 · Alt 暂停吸附",QWidget())
         self.dims = {}
@@ -94,7 +95,9 @@ class PageSettings:
         for box in self.linked.values():
             box.toggled.connect(self.live_update)
         self.live.toggled.connect(self.live_update)
-        self.buttons(style,[("仅应用到本页",self.unify),("还原",lambda:self.page.change(uniform={}))])
+        self.buttons(style,[("应用到所选",lambda:self.local_style(False)),("还原所选",lambda:self.local_style(True))])
+        self.buttons(style,[("仅应用到本页",self.unify),("还原样式",lambda:self.page.change(
+            uniform={k:v for k,v in self.page.item["uniform"].items() if k=="axis_groups"}))])
         return position
 
     def load_settings(self):
@@ -131,12 +134,37 @@ class PageSettings:
         if self.live.isChecked():
             self.safe(self.unify)
 
-    def unify(self):
+    def edit_axis(self,axis):
+        from axis_dialog import edit
+        edit(self.page,axis)
+
+    def local_style(self,reset):
+        if not self.page.selected:
+            raise ValueError("请先选中分图")
+        cfg = self.page.item["uniform"].copy()
+        styles = cfg.get("panel_styles",{}).copy()
+        style = self.style_values()
+        for i in self.page.selected:
+            uid = self.page.item["panels"][i]["graph"]
+            if reset:
+                styles.pop(uid,None)
+            else:
+                styles[uid] = style
+        self.page.change(uniform=dict(cfg,panel_styles=styles))
+
+    def style_values(self):
         style = {k:w.value() for k,w in self.uniform.items() if w.value()>w.minimum()}
         if self.family.currentData():
             style["family"] = self.family.currentData()
         if self.theme.currentData():
             style["theme"] = self.theme.currentData()
+        return style
+
+    def unify(self):
+        style = self.style_values()
+        for key in ("axis_groups","panel_styles"):
+            if key in self.page.item["uniform"]:
+                style[key] = self.page.item["uniform"][key]
         if self.profile.currentData():
             style["profile"] = self.profile.currentData()
         style.update({k:True for k,v in self.linked.items() if v.isChecked()})
@@ -149,6 +177,8 @@ class PageSettings:
                 raise ValueError("共享 Y 轴仅适用于同量纲描述图和独立组均值图")
             if style.get("lock") and not any(k in INDEPENDENT for k in methods):
                 raise ValueError("请先加入描述图或独立组均值图")
+        if style.get("share_y") and any(g["axis"]=="y" for g in style.get("axis_groups",[])):
+            raise ValueError("请先解除分组 Y 轴联动")
         self.page.change(uniform=style)
 
     def resize_page(self):

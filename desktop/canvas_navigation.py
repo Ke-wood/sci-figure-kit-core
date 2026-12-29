@@ -150,6 +150,8 @@ class Viewport(QObject):
             tools = p.doc.layout_tools
             if i is not None:
                 uid = p.item["panels"][i]["graph"]
+                for axis in ("x","y"):
+                    menu.addAction("所选分图 · "+axis.upper()+" 轴…",lambda _,a=axis:tools.safe(lambda:tools.edit_axis(a)))
                 menu.addAction("打开源图",lambda:p.doc.tabs.setCurrentWidget(p.doc.pages[uid]))
                 menu.addAction("移除选中分图    Delete",lambda:tools.safe(p.remove))
             menu.addAction("全选分图    Ctrl+A",tools.select_all)

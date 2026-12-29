@@ -191,7 +191,7 @@ def named_style(folder,style):
     return style
 
 
-def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None,linked=None):
     validate_style(style)
     style = named_style(folder,style)
     try:
@@ -237,10 +237,19 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 low,high,ticks = shared
                 fig.axes[0].set_ylim(low,high)
                 fig.axes[0].yaxis.set_major_locator(FixedLocator(ticks))
+            from page_axes import numeric,apply
+            if linked:
+                warning = " · ".join(filter(None,[warning,apply(fig.axes[0],linked)]))
             if "press" in fine:
                 cfg = fine["press"]
                 palette = PROFILES.get(cfg["profile"]) if style["theme"]!="mono" else None
                 template("journal_render.py")["arrange"](fig,cfg,palette,fine)
+            if probe=="xy":
+                return numeric(fig.axes[0])
+            if linked:
+                for axis,(lo,hi,_,_) in linked.items():
+                    if tuple(getattr(fig.axes[0],"get_"+axis+"lim")())!=(lo,hi):
+                        raise ValueError("智能排版需要更多空间，请放宽轴范围")
             if probe:
                 return fig.axes[0].get_ylim()
             if shared is not None and fig.axes[0].get_ylim()[1]>high:
@@ -253,6 +262,10 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 layout = check_layout(fig,publication)
                 warning = " · ".join(filter(None,[warning,layout]))
                 if panel_mm:
+                    ax = fig.axes[0]
+                    info = dict(bounds=list(ax.get_position().bounds),limits=numeric(ax),
+                                ticks={k:list(map(float,getattr(ax,"get_"+k+"ticks")())) for k in numeric(ax)})
+                    (folder/"axes.json").write_text(json.dumps(info),"utf8")
                     if not output:
                         return warning
                 else:

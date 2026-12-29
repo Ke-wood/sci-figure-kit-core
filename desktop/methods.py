@@ -31,6 +31,7 @@ METHODS = {
     "limma": ("limma-voom", ("Counts",), "原始 counts，filterByExpr、TMM、voom 和经验贝叶斯。moderated t 95% CI。"),
     "edger": ("edgeR · QL F-test", ("Counts",), "原始 counts，filterByExpr、TMM 和负二项准似然 F 检验。未提供直接 SE。"),
     "limma_log": ("limma · eBayes", ("LogExpression",), "输入已标准化的 log2 表达量。线性模型与经验贝叶斯，moderated t 95% CI。"),
+    "joint": ("Compare contrasts", ("Counts","LogExpression"), "同表、同模型的效应量比较，不合并共享样本。"),
     "expr_qc": ("Differential heatmap · Sample QC", ("Counts","LogExpression"), "差异表达热图、样本相关性、分布和 PCA。"),
     "ora": ("Over-representation · GMT", ("Counts","LogExpression"), "以已检验特征为背景，超几何检验与 BH 校正。"),
     "gsea": ("Preranked GSEA", ("Counts","LogExpression"), "带符号的统计量排序，1000 次基因集置换。"),
@@ -41,7 +42,7 @@ METHODS = {
 MATRIX_METHODS = ("pearson","spearman","cluster","pca")
 EXPRESSION = ("deseq2","limma","edger","limma_log")
 EVIDENCE = EXPRESSION + ("volcano","forest","enrich")
-DOWNSTREAM = PATHWAYS + ("expr_qc",)
+DOWNSTREAM = PATHWAYS + ("expr_qc","joint")
 TABULAR = MATRIX_METHODS + EVIDENCE + DOWNSTREAM
 DESIGNS = ("rm","mixed","two_post","three")
 GROUP_EFFECTS = ("games","tukey")
@@ -56,10 +57,18 @@ ADJUST = ("Holm","Bonferroni","Benjamini–Hochberg")
 
 
 def binding(plan):
-    return plan.get("qc") or plan.get("pathway",{})
+    return plan.get("joint") or plan.get("qc") or plan.get("pathway",{})
+
+
+def upstream_ids(plan):
+    link = binding(plan)
+    return link["sources"] if "joint" in plan else ([link["upstream"]] if link else [])
 
 
 def validate_plan(plan):
+    if isinstance(plan,dict) and plan.get("method")=="joint":
+        from joint_contrasts import validate_joint
+        return validate_joint(plan)
     if isinstance(plan,dict) and plan.get("method")=="expr_qc":
         from expression_qc import validate_qc
         return validate_qc(plan)
@@ -116,6 +125,9 @@ def prepare_input(table, plan, parent=None, items=None):
     method = plan["method"]
     if layout(table) not in METHODS[method][1]:
         raise ValueError("当前表格结构与分析方法不匹配，请更改来源")
+    if method=="joint":
+        from joint_contrasts import joint_request
+        return joint_request(table,plan,parent,items)
     if method=="expr_qc":
         from expression_qc import qc_request
         return qc_request(table,plan,parent)

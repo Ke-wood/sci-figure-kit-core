@@ -1,5 +1,8 @@
 """Report and archive tables from a frozen matrix analysis."""
 def tables(r):
+    if r["method"]=="joint":
+        from joint_contrasts import joint_tables
+        return joint_tables(r)
     if r["method"]=="expr_qc":
         from expression_qc import qc_tables
         return qc_tables(r)

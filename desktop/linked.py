@@ -1,7 +1,7 @@
 """Project-local data -> analysis -> graph links. No desktop state or global cache."""
 from copy import deepcopy
 from sheet_formats import check_grid, descriptive, FORMATS
-from methods import binding,EXPRESSION,validate_plan, METHODS, ADJUST, COMPARE
+from methods import upstream_ids,binding,EXPRESSION,validate_plan, METHODS, ADJUST, COMPARE
 from graph_style import validate_style
 from layout_model import new_layout,validate_layout
 import math
@@ -69,8 +69,8 @@ def validate_links(data):
                 info = by_id.get(obj["plan"]["design"]["sheet"],{})
                 if info.get("layout")!="SampleInfo":
                     raise ValueError("差异分析缺少关联的 SampleInfo")
-            if binding(obj.get("plan",{})):
-                upstream = by_id.get(binding(obj["plan"])["upstream"],{})
+            for key in upstream_ids(obj.get("plan",{})):
+                upstream = by_id.get(key,{})
                 if upstream.get("source")!=source or upstream.get("plan",{}).get("method") not in EXPRESSION:
                     raise ValueError("下游分析依赖同表的差异结果，请先处理下游引用")
             if "plan" in obj and by_id[source].get("layout","Long") not in METHODS[obj["plan"]["method"]][1]:
@@ -173,16 +173,21 @@ class Book:
 
     def pathways_for(self,uid):
         return [k for k,obj in self.items.items()
-                if binding(obj.get("plan",{})).get("upstream")==uid]
+                if uid in upstream_ids(obj.get("plan",{}))]
 
-    def affected(self, uid):
+    def affected(self, uid, seen=None):
+        if seen is None:
+            seen = set()
+        if uid in seen:
+            return
+        seen.add(uid)
         yield uid
         for child in self.children(uid):
             if self.items[uid]["kind"]=="table" and binding(self.items[child].get("plan",{})):
                 continue
-            yield from self.affected(child)
+            yield from self.affected(child,seen)
         for child in self.pathways_for(uid)+self.models_for(uid):
-            yield from self.affected(child)
+            yield from self.affected(child,seen)
 
     def result(self, uid):
         analysis = self.items[uid]
@@ -258,7 +263,10 @@ class Book:
                     spec["sheet"] = new_ids.get(spec["sheet"],spec["sheet"])
                 if binding(item.get("plan",{})):
                     info = binding(item["plan"])
-                    info["upstream"] = new_ids[info["upstream"]]
+                    if "sources" in info:
+                        info["sources"] = [new_ids.get(u,u) for u in info["sources"]]
+                    else:
+                        info["upstream"] = new_ids[info["upstream"]]
                 base = item["name"][:65]
                 index = 1
                 while f"{base} 副本 {index}".casefold() in used:

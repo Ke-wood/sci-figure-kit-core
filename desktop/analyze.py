@@ -244,7 +244,12 @@ class Analyze(QDialog):
                 prepare_input(table,plan,items=self.book.items)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")
-                self.target = self.book.analysis(src,self.name.text(),plan,self.uid)
+                if getattr(self,"batch_mode",False):
+                    if "design" not in plan:
+                        raise ValueError("请先配置 SampleInfo 和模型")
+                    self.batch_plan = plan
+                else:
+                    self.target = self.book.analysis(src,self.name.text(),plan,self.uid)
         except ValueError as exc:
             QMessageBox.warning(self,"不能运行",str(exc))
             return
@@ -488,7 +493,9 @@ class Report(QWidget):
                     audit = json.loads((Path(self.tmp.name)/"analysis.json").read_text("utf8"))
                     if audit["desktop_plan"]["method"] in TABULAR:
                         method = audit["desktop_plan"]["method"]
-                        if method=="expr_qc":
+                        if method=="joint":
+                            directory = "contrasts"
+                        elif method=="expr_qc":
                             from expression_qc import quality_report
                             directory = "quality"
                             archive.writestr("quality/Report.txt",quality_report(audit["template_result"]).encode("utf-8-sig"))

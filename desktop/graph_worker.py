@@ -40,6 +40,8 @@ def figure(folder,style):
     method = plan["method"]
     if method in TABULAR:
         name = "matrix_plot.py" if method in MATRIX_METHODS+("expr_qc",) else "evidence_plot.py"
+        if method=="joint":
+            name = "contrast_sets_plot.py"
         options = {}
         if "sample_groups" in audit["template_result"]:
             options["colors"] = style.get("fine",{}).get("colors")
@@ -146,7 +148,7 @@ def fit_cluster_labels(fig):
     step = max(1,math.ceil(len(rows)/32),math.ceil(len(rows)*(height+1)/max(1,ax.bbox.height)))
     if step>1:
         ax.set_yticks(range(0,len(rows),step),rows[::step])
-        fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in Ordered Z")
+        fig._supxlabel.set_text(f"n = {len(rows)}  /  label step {step}  /  full order in result tables")
 
 
 def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False):

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 from linked import Book, ERRORS, PARENT, STYLES
 from preview import Preview
 from analyze import Analyze, Report
-from methods import binding,EXPRESSION,prepare_input, COMPARE, ADJUST
+from methods import upstream_ids,binding,EXPRESSION,prepare_input, COMPARE, ADJUST
 from followup import Followup
 from graph_panel import GraphPanel
 from layout_view import LayoutPage,LayoutTools
@@ -116,6 +116,9 @@ class Pages(QWidget):
         self.new_child = QPushButton()
         self.new_child.clicked.connect(self.next_object)
         layout.addWidget(self.new_child)
+        self.manager_button = QPushButton("Contrast · 批量与联合比较…")
+        self.manager_button.clicked.connect(lambda:self.manage_contrasts())
+        layout.addWidget(self.manager_button)
         self.variant = QPushButton("＋ 同一结果新建图形")
         self.variant.clicked.connect(self.new_variant)
         layout.addWidget(self.variant)
@@ -198,7 +201,7 @@ class Pages(QWidget):
         for obj in sorted(data.get("objects",[]),key=lambda o:bool(binding(o.get("plan",{})))):
             if "snapshot" in obj:
                 uid = obj["id"]
-                parent = self.pages.get(binding(obj["plan"]).get("upstream"))
+                parent = self.pages if "joint" in obj["plan"] else self.pages.get(binding(obj["plan"]).get("upstream"))
                 self.pages[uid].reopen(obj["snapshot"],self.book.items[obj["source"]],obj["plan"],parent,self.book.items)
                 self.redraw(self.book.affected(uid))
         self.refresh()
@@ -261,8 +264,8 @@ class Pages(QWidget):
             page = self.pages[uid]
             chain = self.book.lineage(uid)
             if len(chain)>1 and binding(self.book.items[chain[1]].get("plan",{})):
-                upstream = binding(self.book.items[chain[1]]["plan"])["upstream"]
-                shown = [chain[0],upstream,*chain[1:]]
+                upstream = upstream_ids(self.book.items[chain[1]]["plan"])
+                shown = [chain[0],*upstream,*chain[1:]]
             else:
                 shown = chain
             path = "  →  ".join(self.book.items[k]["name"] for k in shown)
@@ -303,7 +306,7 @@ class Pages(QWidget):
             self.table = next(self.pages[k] for k,v in book.items.items() if v["kind"]=="table")
             self.analysis = self.plot = self.results = None
             for widget in (self.sheet_hint,self.preview_button,self.sample_button,self.selection_info,self.new_child,
-                           self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
+                           self.manager_button,self.variant,self.graph_panel,self.rerun,self.export_graph,self.save_figure,
                            self.qc_button,self.pathway_button,self.adjust_button,self.correct,self.method_label,self.error,self.method_note,
                            self.style_label,self.chart,self.points):
                 widget.hide()
@@ -337,6 +340,8 @@ class Pages(QWidget):
             if info:
                 sheet = info["sheet"]
                 self.related.addItem("↑ SampleInfo · "+book.items[sheet]["name"],sheet)
+            for key in upstream_ids(book.items[chain[1]].get("plan",{})):
+                self.related.addItem("↑  "+book.items[key]["name"],key)
         for key in chain[:-1]:
             self.related.addItem("↑  " + book.items[key]["name"],key)
         for key in list(book.affected(uid))[1:]:
@@ -367,6 +372,7 @@ class Pages(QWidget):
         self.export_graph.setEnabled(bool(advanced and self.results.snapshot))
         self.save_figure.setVisible(bool(advanced and book.items[uid]["kind"]=="graph"))
         self.save_figure.setEnabled(self.export_graph.isEnabled())
+        self.manager_button.setVisible(book.items[chain[0]].get("layout") in ("Counts","LogExpression"))
         self.variant.setVisible(book.items[uid]["kind"] in ("analysis","graph"))
         self.new_child.setVisible(book.items[uid]["kind"] not in ("analysis","graph"))
         if book.items[uid]["kind"]=="graph":
@@ -549,7 +555,13 @@ class Pages(QWidget):
         finally:
             dialog.deleteLater()
 
+    def manage_contrasts(self,uid=None):
+        from contrast_manager import manage
+        manage(self,uid)
+
     def analyze(self,uid=None,preset=None,graph=False):
+        if uid and "joint" in self.book.items[uid].get("plan",{}):
+            return self.manage_contrasts(uid)
         if uid and binding(self.book.items[uid].get("plan",{})):
             return self.pathway(uid)
         preferred = None

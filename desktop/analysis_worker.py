@@ -22,8 +22,14 @@ def execute(request):
     xy = method in ("fit","dose")
     with open("data.csv","w",encoding="utf-8-sig",newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(request["columns"])
-        writer.writerows(request["rows"])
+        if method=="joint":
+            writer.writerow(["Feature",*[f"{n} {k}" for n in request["columns"][1:]
+                                           for k in ("log2FC","q","lower95","upper95","status")]])
+            for feature,*cells in request["rows"]:
+                writer.writerow([feature,*[v for cell in cells for v in cell]])
+        else:
+            writer.writerow(request["columns"])
+            writer.writerows(request["rows"])
     if method in TEMPLATES:
         from mod_analysis import execute_template
         execute_template(request)

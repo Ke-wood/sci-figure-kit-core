@@ -82,7 +82,12 @@ def inspect_render(fig,folder,style,audit):
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
     result = audit.get("template_result",{})
     method = audit["desktop_plan"]["method"]
-    if method=="expr_qc":
+    if method=="joint":
+        if style["view"]=="effects" and result["summary"]["missing_CI"]:
+            hints.append("原模型没有提供全部效应区间，请在图注注明")
+        if style["view"]=="joint_heat" and not result["heat"]:
+            hints.append("当前筛选没有入选特征")
+    elif method=="expr_qc":
         if style["view"]=="de_heat" and not result["genes"]:
             hints.append("当前筛选无可显示的差异特征")
         if style["view"]=="sample_pca" and result["summary"]["PC2"]<1e-12:
@@ -134,7 +139,7 @@ def inspect_render(fig,folder,style,audit):
             hints.extend(color_risks(colors))
         except ValueError:
             hints.append("分组配色需人工复核")
-    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","expr_qc","ora","gsea","volcano","forest","enrich"):
+    elif method not in ("pearson","spearman","cluster","pca","deseq2","limma","limma_log","edger","joint","expr_qc","ora","gsea","volcano","forest","enrich"):
         hints.append("未取得分组配色，请人工检查色觉与灰阶可辨性")
     (folder/"proof.json").write_text(json.dumps(hints),"utf8")
 

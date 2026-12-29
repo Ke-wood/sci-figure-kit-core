@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QVBoxLayout, QLabel
 from analyze import Report, label
 from followup import Followup
-from methods import binding
+from methods import upstream_ids
 from projects import load_snapshot, NAME
 
 
@@ -108,14 +108,15 @@ class Versions(QDialog):
         report = self.report = Report()
         self.body.addWidget(report)
         report.path.setText(table["name"]+" → "+obj["name"])
-        parent = None
-        if binding(obj["plan"]):
-            upstream = self.items[binding(obj["plan"])["upstream"]]
+        parents = {}
+        for key in upstream_ids(obj["plan"]):
+            upstream = self.items[key]
             if "snapshot" in upstream:
-                parent = Report()
-                parent.reopen(upstream["snapshot"],table,upstream["plan"],items=self.items)
+                parents[key] = Report()
+                parents[key].reopen(upstream["snapshot"],table,upstream["plan"],items=self.items)
+        parent = parents if "joint" in obj["plan"] else next(iter(parents.values()),None)
         report.reopen(obj["snapshot"],table,obj["plan"],parent,self.items)
-        if parent:
+        for parent in parents.values():
             parent.deleteLater()
         if not report.snapshot:
             self.status.setText("结果未通过校验，禁止导出")

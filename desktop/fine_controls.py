@@ -132,7 +132,7 @@ class FineControls(QWidget):
         post = method in GROUP_EFFECTS
         for i,(name,show) in enumerate((("坐标轴",axes),("分组配色",names),
                 ("置信带" if band else "误差线",axes),("显著性标注",post or plan.get("annotation","none")!="none"),
-                ("数据点",method not in ("expr_qc","intervals","factorial","cluster","pearson","spearman") and
+                ("数据点",method not in ("joint","expr_qc","intervals","factorial","cluster","pearson","spearman") and
                  (method!="pca" or style["view"] not in ("loadings","scree"))),("文字位置",True),("出版设置",True))):
             if show:
                 self.section.addItem(name,i)

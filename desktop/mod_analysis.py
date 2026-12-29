@@ -64,9 +64,6 @@ def execute_template(request,*,render=True):
     if mapped:
         labels = ["A","B"]
     if method in DESIGNS+TABULAR:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
         import numpy,scipy
         plot = script.with_name(script.name.replace("_stats.py","_plot.py"))
         if method=="expr_qc":
@@ -74,13 +71,17 @@ def execute_template(request,*,render=True):
         if method in EXPRESSION:
             plot = script.with_name("evidence_plot.py")
         if method in PATHWAYS:
-            if not mod.mod_enabled(mod.load_state(cfg),"sci-figure"):
+            if render and not mod.mod_enabled(mod.load_state(cfg),"sci-figure"):
                 raise ValueError("请启用 sci-figure 绘图模板")
             plot = root/"sci-figure/templates/evidence_plot.py"
-        if not plot.is_file():
-            raise ValueError("请同步 sci-figure 的 "+plot.name)
-        settings.update(plot_sha256=digest(plot),backend="Python",numpy=numpy.__version__,
-                        scipy=scipy.__version__,matplotlib=matplotlib.__version__)
+        settings.update(backend="Python",numpy=numpy.__version__,scipy=scipy.__version__)
+        if render:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            if not plot.is_file():
+                raise ValueError("请同步 sci-figure 的 "+plot.name)
+            settings.update(plot_sha256=digest(plot),matplotlib=matplotlib.__version__)
         compute = runpy.run_path(str(script))["analyze"]
         if method=="joint":
             info = plan["joint"]

@@ -373,6 +373,7 @@ class Studio(QMainWindow):
         if doc is self.active:
             return
         if self.active:
+            self.active.chat.bridge.stop()
             if self.active.side.currentIndex()==1:
                 doc.side.setCurrentIndex(1)
             for index, widget in [(2, doc.tabs), (3, doc.side)]:
@@ -712,6 +713,7 @@ class Studio(QMainWindow):
             self.options.setValue(f"visible{i}",action.isChecked())
         self.options.sync()
         for doc in self.projects.values():
+            doc.chat.bridge.stop()
             doc.stop_renderers()
             if doc.sources:
                 doc.sources.stop()

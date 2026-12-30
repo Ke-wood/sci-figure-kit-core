@@ -69,7 +69,8 @@ def discover(method=None):
         mods = {k:v for k,v,*_ in inventory(folder,vendor_file())}
     except (OSError,ValueError) as exc:
         mods = {"error":str(exc)}
-    return dict(version=VERSION,extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
+    return dict(version=VERSION,live=dict(protocol="sfk/live/1",commands=["state","canvas","elements","preview","apply"],
+                operations=["analyze","new_graph","graph","layout","undo","redo"]),extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
                 methods=caps,domains={k:dict(mod=v[0],name=v[1],csv=v[2],note=v[3]) for k,v in TOOLS.items()},
                 actions=ACTIONS,mods=mods,profiles=list(PROFILES),themes=list(THEMES),
                 hybrid=list(TYPES),custom="SVG vector layers, Python SDK callable or PNG fallback",

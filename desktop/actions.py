@@ -8,17 +8,21 @@ from sheet_formats import layout
 MARKER = "@@ACTION"
 RULES = """
 如有适用操作，在解释后另起最后一行，写 @@ACTION 后跟一个 JSON 对象。只允许下列操作。
-只针对当前对象，不填写 ID、命令、脚本或路径。只有明确要求修改时才提议操作。
+只针对当前对象，不填写项目对象 ID、命令、脚本或路径。SVG 元素与 Mod 可用上下文给出的 ID。只有明确要求修改时才提议操作。
 对可编辑描述图修改点或柱图 {"op":"style","style":"bar","points":true}，style 取 dot 或 bar。
 重命名 {"op":"rename","name":"新名称"} 或复制 {"op":"copy","name":"副本名"}。
 从来源表创建一份独立描述分析和图 {"op":"describe","name":"新分析名","error":"SD","style":"dot","points":true}，error 允许 SD、SEM、IQR。
 选择推断分析 {"op":"analyze","method":"welch"}，只预填方法，用户在 Analyze 窗口核实设计。
-没有合适操作时不写标记。推断结果图不能直接改样式。"""
+没有合适操作时不写标记。推断结果图可以用 graph 修改外观，不得更改数据或统计定义。"""
+import collaboration
+RULES += collaboration.RULES
 
 
 def stamp(doc):
     body=json.dumps(doc.book.items,sort_keys=True,ensure_ascii=False).encode("utf8")
-    return id(doc.book),doc.current,hashlib.sha256(body).hexdigest()
+    return (id(doc.book),doc.current,hashlib.sha256(body).hexdigest(),
+            json.dumps(collaboration.selection(doc),sort_keys=True) if hasattr(doc,"pages") else None,
+            getattr(getattr(getattr(doc,"chat",None),"bridge",None),"generation",0))
 
 
 def context(doc,summary=False):
@@ -69,6 +73,12 @@ def prepare(doc,cmd):
     allowed={"style":{"style","points"},"rename":{"name"},"copy":{"name"},
              "describe":{"name","error","style","points"},"analyze":{"method"}}
     op=cmd.get("op")
+    if op in ("graph","layout"):
+        item = collaboration.candidate(doc,cmd)
+        details = json.dumps({k:v for k,v in cmd.items() if k!="op"},ensure_ascii=False,indent=2)
+        if len(details)>1200:
+            raise ValueError("修改过多，请分步操作")
+        return dict(op=op,stamp=stamp(doc),item=item,plot=None,desc="仅编辑当前画布 · "+item["name"]+"\n"+details)
     if not isinstance(op,str) or op not in allowed or set(cmd)!={"op"}|allowed[op]:
         raise ValueError("未授权的操作或额外字段")
     if "name" in cmd and not isinstance(cmd["name"],str):

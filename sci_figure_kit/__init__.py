@@ -16,4 +16,6 @@ from .adapter import discover,dispatch,render_layout,from_project,graph_interval
 
 from .analyzer import Analyzer
 
-__version__ = "2.5.4"
+from .live import live,watch
+
+__version__ = "2.6.0"

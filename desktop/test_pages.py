@@ -41,6 +41,8 @@ class PagesTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_point_and_text_gestures(self):
+        # Exact cursor displacement is the free-drag contract, regardless of sidebar width.
+        self.w.options.setValue("editing/snap",False)
         from PySide6.QtTest import QTest
         from PySide6.QtCore import QPoint
         doc = self.w.active

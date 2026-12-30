@@ -44,7 +44,8 @@ class Chat(QWidget):
         doc.backend=QComboBox()
         doc.backend.addItems(backend)
         self.mode=QComboBox()
-        self.mode.addItems(["问答","协作"])
+        self.mode.addItems(["问答","协作预览","直接编辑画布"])
+        self.mode.setToolTip("直接编辑仅自动应用当前图形和排版修改，保留撤销。分析与其他项目操作仍需确认。")
         row(box,doc.backend,self.mode)
         doc.context=plain("")
         box.addWidget(doc.context)
@@ -55,7 +56,7 @@ class Chat(QWidget):
         self.history.clicked.connect(self.search)
         self.history.setEnabled(False)
         row(box,self.channel,self.history)
-        self.summary=QCheckBox("附结果摘要（可能含组名）")
+        self.summary=QCheckBox("附结果摘要与图层文字（可能含组名）")
         self.continue_chat=QCheckBox("附最近两轮")
         row(box,self.summary,self.continue_chat)
         self.log=QPlainTextEdit()
@@ -94,6 +95,9 @@ class Chat(QWidget):
         self.clear=QPushButton("清空对话")
         self.clear.clicked.connect(self.reset_chat)
         row(box,self.preview,self.undo,self.clear)
+        from live_bridge import Controls
+        self.bridge = Controls(self)
+        box.addWidget(self.bridge)
 
     def attach(self,directory,identity):
         try:
@@ -182,6 +186,7 @@ class Chat(QWidget):
         self.status.setText("已清空本地对话")
 
     def reset_document(self):
+        self.bridge.stop()
         self.pending=None
         self.mini.hide()
         self.undo_record=None
@@ -192,7 +197,10 @@ class Chat(QWidget):
         provider=("Codex","Claude")[self.doc.backend.currentIndex()]
         recent=[[r["question"],r["answer"]] for r in self.records(provider,2)] if self.continue_chat.isChecked() else []
         info=context(self.doc,self.summary.isChecked())
-        mode=RULES if self.mode.currentIndex()==1 else "仅用中文直接回答，不输出操作。"
+        if self.mode.currentIndex():
+            from collaboration import info as canvas_info
+            info["canvas"] = canvas_info(self.doc,self.summary.isChecked())
+        mode=RULES if self.mode.currentIndex() else "仅用中文直接回答，不输出操作。"
         return mode+"\n以下 JSON 为本次用户问题和上下文：\n"+json.dumps(
             dict(context=info,previous=recent,question=self.doc.draft.toPlainText()),ensure_ascii=False)
 
@@ -307,6 +315,15 @@ class Chat(QWidget):
                 cmd=parse(answer)
                 if cmd is not None:
                     self.pending=prepare(self.doc,cmd)
+                    if edit==2 and self.pending["op"] in ("graph","layout","style"):
+                        if getattr(self.window(),"active",None) is not self.doc:
+                            self.pending=None
+                            self.status.setText("项目已切换，未自动应用")
+                            return
+                        if self.pending["op"]=="style":
+                            self.pending=prepare(self.doc,dict(op="graph",view=cmd["style"],points=cmd["points"]))
+                        self.apply_plan(self.pending)
+                        return
                     if self.pending["plot"]:
                         graph=Preview()
                         graph.resize(600,380)
@@ -328,7 +345,7 @@ class Chat(QWidget):
         d=self.doc
         if d.live:
             d.live.check()
-        if (token!=stamp(d) or d.running() or d.ai_busy or (d.live and d.live.conflict)):
+        if (getattr(self.window(),"active",d) is not d or token!=stamp(d) or d.running() or d.ai_busy or (d.live and d.live.conflict)):
             self.status.setText("对象或文件已变化，或有任务正在运行。请检查后重新提出请求。")
             return False
         return True
@@ -365,6 +382,16 @@ class Chat(QWidget):
         if plan["op"]=="analyze":
             d.analyze(preset=plan["method"])
             return
+        if plan["op"] in ("graph","layout"):
+            from collaboration import commit
+            if plan["item"]==d.book.items[d.current]:
+                self.status.setText("外观未改变")
+                return
+            commit(d,plan["item"])
+            self.undo_record=(stamp(d),None,[])
+            self.undo.setEnabled(True)
+            self.status.setText("已应用画布修改 · 可撤销")
+            return
         uid=plan["original"]
         target=plan["target"]
         prior=d.book.items[uid]
@@ -397,6 +424,13 @@ class Chat(QWidget):
             return
         _,prior,created=self.undo_record
         d=self.doc
+        if prior is None:
+            from collaboration import travel
+            travel(d,"undo")
+            self.undo_record=None
+            self.undo.setEnabled(False)
+            self.status.setText("已撤销上次画布修改")
+            return
         with QSignalBlocker(d.tabs):
             for key in reversed(created):
                 d.book.remove(key)

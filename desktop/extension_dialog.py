@@ -133,28 +133,31 @@ class Extensions(QDialog):
         doc.structure.emit()
 
     def apply_analysis(self):
-        doc = self.doc
-        plan,stamp = analyze_plan(self.entries,self.step(),self.unit.text().strip())
-        base = self.entries[self.menu.currentData()]["label"][:58]
-        used = {o["name"].casefold() for o in doc.book.items.values()}
-        i = 1
-        while f"{base} {i}".casefold() in used:
-            i += 1
-        item = dict(id=str(uuid4()),kind="analysis",name=f"{base} {i}",source=self.table["id"],
-                    error=plan["interval"],extensions=[stamp])
-        if plan["method"]=="describe":
-            summarize(descriptive(self.table),plan["interval"])
-        else:
-            item["plan"] = plan
-            request = prepare_input(self.table,plan,items=doc.book.items)
-        key = doc.book.put(item)
-        doc.make_page(key)
-        selected = doc.linked_graph(key) if self.create.isChecked() else key
-        doc.update_branch(key)
-        doc.tabs.setCurrentWidget(doc.pages[selected])
-        doc.structure.emit()
-        if "plan" in item:
-            doc.pages[key].start(request,self.table["id"])
+        create_analysis(self.doc,self.table,self.entries,self.step(),self.unit.text().strip(),self.create.isChecked())
+
+
+def create_analysis(doc,table,entries,step,unit,create_graph):
+    plan,stamp = analyze_plan(entries,step,unit)
+    base = entries[step["id"]]["label"][:58]
+    used = {o["name"].casefold() for o in doc.book.items.values()}
+    i = 1
+    while f"{base} {i}".casefold() in used:
+        i += 1
+    item = dict(id=str(uuid4()),kind="analysis",name=f"{base} {i}",source=table["id"],
+                error=plan["interval"],extensions=[stamp])
+    if plan["method"]=="describe":
+        summarize(descriptive(table),plan["interval"])
+    else:
+        item["plan"] = plan
+        request = prepare_input(table,plan,items=doc.book.items)
+    key = doc.book.put(item)
+    doc.make_page(key)
+    selected = doc.linked_graph(key) if create_graph else key
+    doc.update_branch(key)
+    doc.tabs.setCurrentWidget(doc.pages[selected])
+    doc.structure.emit()
+    if "plan" in item:
+        doc.pages[key].start(request,table["id"])
 
 
 def install_menu(host,bar,action,mode):

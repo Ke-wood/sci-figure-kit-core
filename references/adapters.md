@@ -1,4 +1,6 @@
-# Figure Studio 协作接口 2.5.2
+# Figure Studio 协作接口
+
+操作正在运行的窗口见 [本机实时协作](live.md)。下文为离线调用。
 
 在 figkit 环境用 Core 中的 figure.py。相对路径从调用者的工作目录解析。用新目录存每个结果，保留已打开的项目。CLI 以 UTF-8 JSON 输出，退出码非零时查看 error 和 detail。协议字段 schema 可省略，当前值为 sci-figure/adapter/1。
 

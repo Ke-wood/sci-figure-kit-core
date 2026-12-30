@@ -73,6 +73,9 @@ def prepare(doc,cmd):
     allowed={"style":{"style","points"},"rename":{"name"},"copy":{"name"},
              "describe":{"name","error","style","points"},"analyze":{"method"}}
     op=cmd.get("op")
+    if op=="workflow":
+        from workflow import preview
+        return preview(doc,cmd)
     if op=="batch":
         from batch_edit import stage
         batch = stage(doc,cmd)

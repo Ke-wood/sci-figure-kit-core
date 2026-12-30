@@ -85,3 +85,38 @@ kit.live(dict(req, action="review"))
 「AI 操作记录与批次撤销」显示本项目会话最近 100 条已执行操作，可查看最近批次对照，最多保留 12 个批次的撤销历史。批次前的单图撤销栈随整批撤销一起恢复。手动修改后请先撤销后续改动，避免覆盖人工工作。项目重载或关闭会清除会话记录，已保存图形随项目保留。常规项目历史仍按原流程保存。
 
 外部读取记录用 `{"action":"history"}`。撤销和重做使用最新 revision 搭配 `{"op":"undo_batch"}` 和 `{"op":"redo_batch"}`，可先 preview 再 apply。切换项目必须重新建立连接。
+
+## P2.6.2 连续任务
+
+在 AI 助手选择「协作预览」，开启「附结果、图层文字与项目图名」。先检查发送内容。选中来源表时可要求从表分析，或导入同型的新文件。选中分析或图形时可复用同一结果，生成多张独立图和关联 Layout。收到建议后点「预览建议」，在「任务概览」和「完整参数」中核对来源、单位、配对、独立重复、统计设计和误差。
+
+例如，选中 Long 表，明确数据来自三个独立组，每只动物只有一个观测，且已确认 one-way ANOVA 的假设适用。可以提出以下要求。
+
+> 导入另一份同型 CSV，实验单位为 animal。做 one-way ANOVA，保留原始点和均值的 95% CI。用同一结果创建点图和柱图，横向排成两列，检查后导出 SVG。
+
+本机客户端需要开启「跨对象协作」。先读 state，在表的 context.extensions 中确认方法存在。只有 preview 和 review 接受 workflow，包括可编辑连接。review 仅送审，不能代替确认。GUI 协作和独立客户端都不会自动选择输入或输出路径。
+
+```python
+import sci_figure_kit as kit
+
+state = kit.live()
+assert "sci-figure/anova" in state["context"]["extensions"]
+cmd = {
+    "op": "workflow",
+    "import_name": "New observations",
+    "analysis": {"name": "Treatment comparison",
+                 "extension": {"id": "sci-figure/anova"}, "unit": "animal"},
+    "graphs": [{"name": "Observations", "view": "dot"},
+               {"name": "Means", "view": "bar", "style": {"title": "Exposure"}}],
+    "layout": {"name": "Figure 1", "columns": 2},
+    "export": True
+}
+req = {"action": "preview", "revision": state["revision"], "command": cmd}
+print(kit.live(req)["preview"])
+kit.live(dict(req, action="review"))
+```
+
+- 去掉 import_name 会分析当前表。指定该字段时先由本机用户选文件，支持带首行列名的 UTF-8 CSV、TSV 和 XLSX。Excel 另选工作表。采用当前表型，新建独立数据表，不覆盖当前表。外部 preview 的 import_pending 表示文件尚未本地校验。选定后确认窗口展示前五行，使用选定时的数据副本。持续同步仍用外部文件关联。
+- 仅分析时使用空 graphs，省略 layout 和 export。复用当前分析或当前图的来源时，省略 analysis 和 import_name。仅创建单图时也可省略 layout。最多 8 张候选图，每张有独立名称和可选 view、style、points、extensions。图型和可用参数随分析方法而变。已有画布的精修、SVG 元素编辑仍可使用 batch。
+- 工作台先在临时页面计算，停止、分析失败、来源变化或图形参数校验失败均不追加对象。分析成功后新增对象，图形渲染异步进行。生成的对象保留项目关联，可手工调整。workflow 会进入操作记录，批次撤销只适用于 batch。
+- 启用 export 需要 Layout。整页预览成功后展示投稿检查，人工选择 SVG、PDF 或 PNG 的新文件名。返回工作台、渲染或导出失败时保留已创建对象。外部客户端可读取当前 Layout 的 context.proof_ready，授权结果摘要后读取 context.checks。需核实实际输出，不能把送审成功当作分析或导出完成。

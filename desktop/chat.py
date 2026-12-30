@@ -211,6 +211,10 @@ class Chat(QWidget):
             from batch_edit import canvases,RULES as batch_rules
             info["canvases"] = canvases(self.doc)
             mode += batch_rules
+            from workflow import available,RULES as workflow_rules
+            if info["object"]=="table":
+                info["workflow_methods"]=available(self.doc.book.items[self.doc.current])
+            mode += workflow_rules
         return mode+"\n以下 JSON 为本次用户问题和上下文：\n"+json.dumps(
             dict(context=info,previous=recent,question=self.doc.draft.toPlainText()),ensure_ascii=False)
 
@@ -325,7 +329,7 @@ class Chat(QWidget):
                 cmd=parse(answer)
                 if cmd is not None:
                     self.pending=prepare(self.doc,cmd)
-                    if self.pending["op"]=="batch" and not self.summary.isChecked():
+                    if self.pending["op"] in ("batch","workflow") and not self.summary.isChecked():
                         self.pending=None
                         raise ValueError("跨图建议需勾选附带项目图名")
                     if edit==2 and self.pending["op"] in ("graph","layout","style"):
@@ -367,6 +371,15 @@ class Chat(QWidget):
         plan=self.pending
         if not plan or not self.safe(plan["stamp"]):
             return
+        if plan["op"]=="workflow" and plan["details"]["import_pending"]:
+            from workflow import select_file
+            try:
+                plan=select_file(self,plan)
+            except Exception as exc:
+                self.status.setText("文件未导入 · "+str(exc))
+                return
+            if plan is None:
+                return
         if plan["op"] in ("batch","graph","layout"):
             from batch_ui import Compare
             if plan["op"]=="batch":
@@ -389,7 +402,18 @@ class Chat(QWidget):
         dlg=QDialog(self)
         dlg.setWindowTitle("确认本地操作")
         layout=QVBoxLayout(dlg)
-        layout.addWidget(plain(plan["desc"]))
+        if plan["op"]=="workflow":
+            from PySide6.QtWidgets import QTabWidget
+            dlg.setWindowTitle("确认连续任务")
+            tabs=QTabWidget()
+            for title,key in (("任务概览","desc"),("完整参数","parameters")):
+                details=QPlainTextEdit(readOnly=True)
+                details.setPlainText(plan[key])
+                tabs.addTab(details,title)
+            layout.addWidget(tabs)
+            dlg.resize(600,520)
+        else:
+            layout.addWidget(plain(plan["desc"]))
         if plan["plot"]:
             plot=Preview()
             plot.display(*plan["plot"])
@@ -402,6 +426,10 @@ class Chat(QWidget):
         row(layout,cancel,ok)
         if dlg.exec():
             self.apply_plan(plan)
+        elif plan.get("origin")=="外部提议":
+            self.pending=None
+            self.preview.setEnabled(False)
+            self.status.setText("已拒绝本机客户端建议")
         dlg.deleteLater()
 
     def apply_plan(self,plan):
@@ -411,6 +439,21 @@ class Chat(QWidget):
         self.pending=None
         self.mini.hide()
         self.preview.setEnabled(False)
+        if plan["op"]=="workflow":
+            from workflow import run
+            try:
+                added=run(self,plan)
+            except (ValueError,OSError,RuntimeError,TypeError,KeyError) as exc:
+                self.status.setText("连续任务未完成 · "+str(exc))
+                return
+            self.undo_record=None
+            self.undo.setEnabled(False)
+            note=" · 请核对投稿检查后选择整页导出" if "layout" in plan["command"] else ""
+            self.status.setText(f"已新增 {len(added)} 个对象"+note)
+            if plan["command"].get("export"):
+                from workflow import offer_export
+                offer_export(self,added[-1])
+            return
         if plan["op"]=="batch":
             try:
                 self.journal.apply(d,plan["batch"],plan.get("origin","侧栏"))

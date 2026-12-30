@@ -171,6 +171,11 @@ class Controls(QWidget):
             data["render"] = getattr(d.pages[d.current],"graph_message","") or "ready"
         if self.multi:
             from batch_edit import canvases
+            if obj["kind"]=="layout":
+                job = d.pages[d.current].job
+                data["proof_ready"] = bool(job.images) and len(job.images)==len(obj["panels"]) and not job.proc
+                if self.share and data["proof_ready"]:
+                    data["checks"] = job.checks()
             data["canvases"] = canvases(d)
             data["batch_history"] = dict(undo=len(self.chat.journal.done),redo=len(self.chat.journal.future))
         return dict(protocol="sfk/live/1",revision=self.token(),target=d.current,name=obj["name"],
@@ -235,17 +240,22 @@ class Controls(QWidget):
         kind = cmd.get("op")
         if op=="review":
             from actions import prepare
-            require(kind=="batch" and self.multi,"请开启跨对象协作后提交批次")
+            require(kind in ("batch","workflow") and self.multi,"请开启跨对象协作后提交建议")
             require(not self.chat.pending,"已有待确认的修改，请先处理")
             proposal = prepare(d,cmd)
             proposal["origin"] = "外部提议"
             self.chat.pending = proposal
             self.chat.preview.setEnabled(True)
-            self.chat.status.setText("本机客户端建议 · "+proposal["desc"]+" · 请预览后确认")
+            label = "连续任务" if kind=="workflow" else proposal["desc"]
+            self.chat.status.setText("本机客户端建议 · "+label+" · 请预览后确认")
             self.window().statusBar().showMessage(self.chat.status.text(),8000)
             return dict(action=op,applied=False,queued=True,revision=self.token())
         summary = {}
-        if kind in ("batch","undo_batch","redo_batch"):
+        if kind=="workflow":
+            from workflow import preview
+            require(self.multi and op=="preview","连续任务需开启跨对象协作并通过 review 人工确认")
+            summary = preview(d,cmd)["details"]
+        elif kind in ("batch","undo_batch","redo_batch"):
             from batch_edit import stage
             require(self.multi,"请先开启跨对象协作")
             journal = self.chat.journal

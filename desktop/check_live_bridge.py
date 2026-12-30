@@ -105,7 +105,15 @@ def run(host,python):
     assert doc.pages[analysis].snapshot==snapshot
     assert doc.book.items[graph].get("appearance",{}).get("title","")==""
     print("PASS multi-object preview, apply, history and undo",flush=True)
+    flow = dict(op="workflow",graphs=[dict(name="Shared result",view="bar")])
+    req = dict(action="preview",revision=call()["revision"],command=flow)
+    assert call(req)["preview"]["reuse"]
+    assert "error" in call(dict(req,action="apply"),True)
+    assert call(dict(req,action="review"))["queued"]
+    assert doc.chat.pending["op"]=="workflow"
     bridge.stop()
+    assert doc.chat.pending is None
+    print("PASS workflow preview, manual review and disconnection",flush=True)
     assert "error" in call(fail=True)
     print("PASS disconnect",flush=True)
 

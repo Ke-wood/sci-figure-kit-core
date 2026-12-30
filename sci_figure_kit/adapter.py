@@ -70,7 +70,8 @@ def discover(method=None):
     except (OSError,ValueError) as exc:
         mods = {"error":str(exc)}
     return dict(version=VERSION,live=dict(protocol="sfk/live/1",commands=["state","canvas","elements","preview","review","apply","history"],
-                operations=["analyze","new_graph","graph","layout","undo","redo","batch","undo_batch","redo_batch"]),extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
+                operations=["analyze","new_graph","graph","layout","undo","redo","batch","undo_batch","redo_batch","workflow"],
+                review_only=["workflow"]),extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
                 methods=caps,domains={k:dict(mod=v[0],name=v[1],csv=v[2],note=v[3]) for k,v in TOOLS.items()},
                 actions=ACTIONS,mods=mods,profiles=list(PROFILES),themes=list(THEMES),
                 hybrid=list(TYPES),custom="SVG vector layers, Python SDK callable or PNG fallback",

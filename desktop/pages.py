@@ -216,7 +216,7 @@ class Pages(QWidget):
         self.structure.emit()
         self.dirty = False
 
-    def make_page(self, uid):
+    def make_page(self, uid, prepared_report=None):
         obj = self.book.items[uid]
         if obj["kind"] == "table":
             page = Grid(obj)
@@ -227,7 +227,7 @@ class Pages(QWidget):
         elif obj["kind"] == "adjustment":
             page = Followup()
         elif obj["kind"] == "analysis":
-            page = Report() if "plan" in obj else ResultTable()
+            page = prepared_report or (Report() if "plan" in obj else ResultTable())
             if isinstance(page,Report):
                 page.refreshed.connect(lambda: self.report_changed(uid,page))
         else:

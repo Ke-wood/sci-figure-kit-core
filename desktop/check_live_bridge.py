@@ -35,6 +35,7 @@ def run(host,python):
     bridge = doc.chat.bridge
     bridge.mode.setCurrentIndex(1)
     bridge.canvas.setChecked(True)
+    bridge.cross.setChecked(True)
     bridge.start.click()
     code = bridge.key
     assert code,bridge.note.text()
@@ -90,6 +91,20 @@ def run(host,python):
     view = call(dict(action="canvas",revision=call()["revision"]))
     assert base64.b64decode(view["png"]).startswith(b"\x89PNG")
     print("PASS analysis only, graph from result, restyle and canvas",flush=True)
+    state = call()
+    assert any(o["id"]==graph for o in state["context"]["canvases"])
+    cmd = dict(op="batch",steps=[
+        dict(target=graph,command=dict(op="graph",style=dict(title="Raw observations"))),
+        dict(target=doc.current,command=dict(op="graph",style=dict(title="Analysis result")))])
+    req = dict(action="preview",revision=state["revision"],command=cmd)
+    assert len(call(req)["preview"]["diff"])==2
+    assert call(dict(req,action="apply"))["applied"]
+    assert doc.book.items[graph]["appearance"]["title"]=="Raw observations"
+    assert call(dict(action="history"))["events"][0]["count"]==2
+    assert call(dict(action="apply",revision=call()["revision"],command=dict(op="undo_batch")))["applied"]
+    assert doc.pages[analysis].snapshot==snapshot
+    assert doc.book.items[graph].get("appearance",{}).get("title","")==""
+    print("PASS multi-object preview, apply, history and undo",flush=True)
     bridge.stop()
     assert "error" in call(fail=True)
     print("PASS disconnect",flush=True)

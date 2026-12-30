@@ -34,6 +34,7 @@ class Controls(QWidget):
         self.copy = QPushButton("复制连接码")
         self.copy.setEnabled(False)
         self.copy.clicked.connect(self.copy_code)
+        self.cross = QCheckBox("跨对象协作 · 共享本项目图形与排版清单")
         self.results = QCheckBox("允许读取结果摘要")
         self.results.setToolTip("可能包含样本标识和组名。原始数据表不对外提供。")
         self.canvas = QCheckBox("允许读取当前图形或 Layout 画面")
@@ -52,11 +53,15 @@ class Controls(QWidget):
         another.addWidget(self.copy)
         box.addLayout(another)
         box.addWidget(self.canvas)
+        box.addWidget(self.cross)
         box.addWidget(self.note)
         self.doc.tabs.currentChanged.connect(self.bump)
 
     def bump(self,*args):
         self.generation += 1
+        if self.chat.pending and self.chat.pending.get("origin")=="外部提议":
+            self.chat.pending = None
+            self.chat.preview.setEnabled(False)
 
     def toggle(self):
         if self.key:
@@ -70,6 +75,8 @@ class Controls(QWidget):
         self.bound = self.doc.book
         self.write = bool(self.mode.currentIndex())
         self.share = self.results.isChecked()
+        self.multi = self.cross.isChecked()
+        self.cross.setEnabled(False)
         self.visual = self.canvas.isChecked()
         self.canvas.setEnabled(False)
         self.mode.setEnabled(False)
@@ -94,6 +101,7 @@ class Controls(QWidget):
         self.mode.setEnabled(True)
         self.results.setEnabled(True)
         self.canvas.setEnabled(True)
+        self.cross.setEnabled(True)
         self.start.setText("开启连接")
         self.copy.setEnabled(False)
         self.note.setText("已断开 · 旧连接码已失效")
@@ -161,6 +169,10 @@ class Controls(QWidget):
                                   and layout(obj) in METHODS[e["method"]][1]]
         if obj["kind"]=="graph":
             data["render"] = getattr(d.pages[d.current],"graph_message","") or "ready"
+        if self.multi:
+            from batch_edit import canvases
+            data["canvases"] = canvases(d)
+            data["batch_history"] = dict(undo=len(self.chat.journal.done),redo=len(self.chat.journal.future))
         return dict(protocol="sfk/live/1",revision=self.token(),target=d.current,name=obj["name"],
                     writable=self.write,canvas=self.visual,summary=self.share,busy=d.running() or d.ai_busy,context=data)
 
@@ -172,6 +184,8 @@ class Controls(QWidget):
         op = req.get("action")
         if op=="state" and set(req)=={"action"}:
             return self.state()
+        if op=="history" and self.multi and set(req)=={"action"}:
+            return dict(events=self.chat.journal.events)
         if op=="canvas":
             from PySide6.QtCore import QBuffer,QIODevice
             require(self.visual and set(req)=={"action","revision"} and req["revision"]==self.token(),
@@ -209,8 +223,8 @@ class Controls(QWidget):
                     and type(offset) is int and offset>=0,"请选择 SVG 图层及有效起点")
             elements = svg_elements(layers[index])
             return dict(revision=req["revision"],count=len(elements),elements=elements[offset:offset+50])
-        require(op in ("preview","apply") and set(req)=={"action","revision","command"},"未知请求")
-        require(self.write or op=="preview","当前连接只读")
+        require(op in ("preview","review","apply") and set(req)=={"action","revision","command"},"未知请求")
+        require(self.write or op in ("preview","review"),"当前连接只读")
         require(not QApplication.activeModalWidget() and not d.running() and not d.ai_busy,"工作台忙或正在编辑对话框")
         if d.live:
             d.live.check()
@@ -219,8 +233,37 @@ class Controls(QWidget):
         cmd = req["command"]
         require(isinstance(cmd,dict),"无效操作")
         kind = cmd.get("op")
+        if op=="review":
+            from actions import prepare
+            require(kind=="batch" and self.multi,"请开启跨对象协作后提交批次")
+            require(not self.chat.pending,"已有待确认的修改，请先处理")
+            proposal = prepare(d,cmd)
+            proposal["origin"] = "外部提议"
+            self.chat.pending = proposal
+            self.chat.preview.setEnabled(True)
+            self.chat.status.setText("本机客户端建议 · "+proposal["desc"]+" · 请预览后确认")
+            self.window().statusBar().showMessage(self.chat.status.text(),8000)
+            return dict(action=op,applied=False,queued=True,revision=self.token())
         summary = {}
-        if kind in ("undo","redo"):
+        if kind in ("batch","undo_batch","redo_batch"):
+            from batch_edit import stage
+            require(self.multi,"请先开启跨对象协作")
+            journal = self.chat.journal
+            if kind=="batch":
+                plan = stage(d,cmd)
+            else:
+                require(set(cmd)=={"op"})
+                plan = journal.check(d,kind=="redo_batch")
+            summary = dict(count=plan["count"],diff=plan["diff"])
+            if kind=="undo_batch":
+                from batch_edit import describe
+                summary["diff"] = describe(plan["after"],plan["before"],d.book.items)
+            if op=="apply":
+                if kind=="batch":
+                    journal.apply(d,plan,"本机")
+                else:
+                    journal.travel(d,"本机",kind=="redo_batch")
+        elif kind in ("undo","redo"):
             require(set(cmd)=={"op"} and info(d).get(kind),"没有可用的图形历史")
             if op=="apply":
                 travel(d,kind)
@@ -274,6 +317,8 @@ class Controls(QWidget):
             if op=="apply":
                 commit(d,item)
         if op=="apply":
+            if kind not in ("batch","undo_batch","redo_batch"):
+                self.chat.journal.log("本机",kind,[d.current])
             self.bump()
             self.note.setText("本机 AI 已执行 "+kind+" · "+d.book.items[d.current]["name"])
             self.window().statusBar().showMessage(self.note.text(),6000)

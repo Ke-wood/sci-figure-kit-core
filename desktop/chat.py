@@ -56,7 +56,7 @@ class Chat(QWidget):
         self.history.clicked.connect(self.search)
         self.history.setEnabled(False)
         row(box,self.channel,self.history)
-        self.summary=QCheckBox("附结果摘要与图层文字（可能含组名）")
+        self.summary=QCheckBox("附结果、图层文字与项目图名")
         self.continue_chat=QCheckBox("附最近两轮")
         row(box,self.summary,self.continue_chat)
         self.log=QPlainTextEdit()
@@ -97,6 +97,10 @@ class Chat(QWidget):
         row(box,self.preview,self.undo,self.clear)
         from live_bridge import Controls
         self.bridge = Controls(self)
+        from batch_ui import history
+        self.history_ops = QPushButton("AI 操作记录与批次撤销")
+        self.history_ops.clicked.connect(lambda:history(self))
+        box.addWidget(self.history_ops)
         box.addWidget(self.bridge)
 
     def attach(self,directory,identity):
@@ -187,6 +191,8 @@ class Chat(QWidget):
 
     def reset_document(self):
         self.bridge.stop()
+        from batch_edit import Journal
+        self.journal=Journal()
         self.pending=None
         self.mini.hide()
         self.undo_record=None
@@ -201,6 +207,10 @@ class Chat(QWidget):
             from collaboration import info as canvas_info
             info["canvas"] = canvas_info(self.doc,self.summary.isChecked())
         mode=RULES if self.mode.currentIndex() else "仅用中文直接回答，不输出操作。"
+        if self.mode.currentIndex() and self.summary.isChecked():
+            from batch_edit import canvases,RULES as batch_rules
+            info["canvases"] = canvases(self.doc)
+            mode += batch_rules
         return mode+"\n以下 JSON 为本次用户问题和上下文：\n"+json.dumps(
             dict(context=info,previous=recent,question=self.doc.draft.toPlainText()),ensure_ascii=False)
 
@@ -315,6 +325,9 @@ class Chat(QWidget):
                 cmd=parse(answer)
                 if cmd is not None:
                     self.pending=prepare(self.doc,cmd)
+                    if self.pending["op"]=="batch" and not self.summary.isChecked():
+                        self.pending=None
+                        raise ValueError("跨图建议需勾选附带项目图名")
                     if edit==2 and self.pending["op"] in ("graph","layout","style"):
                         if getattr(self.window(),"active",None) is not self.doc:
                             self.pending=None
@@ -354,6 +367,25 @@ class Chat(QWidget):
         plan=self.pending
         if not plan or not self.safe(plan["stamp"]):
             return
+        if plan["op"] in ("batch","graph","layout"):
+            from batch_ui import Compare
+            if plan["op"]=="batch":
+                batch=plan["batch"]
+            else:
+                from batch_edit import describe
+                uid=self.doc.current
+                before={uid:self.doc.book.items[uid]}
+                after={uid:plan["item"]}
+                batch=dict(before=before,after=after,count=1,diff=describe(before,after,self.doc.book.items))
+            dialog=Compare(self,self.doc,batch)
+            if dialog.exec():
+                self.apply_plan(plan)
+            elif plan.get("origin")=="外部提议":
+                self.pending=None
+                self.preview.setEnabled(False)
+                self.status.setText("已拒绝本机客户端建议")
+            dialog.deleteLater()
+            return
         dlg=QDialog(self)
         dlg.setWindowTitle("确认本地操作")
         layout=QVBoxLayout(dlg)
@@ -379,6 +411,17 @@ class Chat(QWidget):
         self.pending=None
         self.mini.hide()
         self.preview.setEnabled(False)
+        if plan["op"]=="batch":
+            try:
+                self.journal.apply(d,plan["batch"],plan.get("origin","侧栏"))
+            except ValueError as exc:
+                self.status.setText(str(exc))
+                return
+            self.bridge.bump()
+            self.undo_record=None
+            self.undo.setEnabled(False)
+            self.status.setText("整批已应用 · 可在 AI 操作记录中对照或撤销")
+            return
         if plan["op"]=="analyze":
             d.analyze(preset=plan["method"])
             return
@@ -388,6 +431,7 @@ class Chat(QWidget):
                 self.status.setText("外观未改变")
                 return
             commit(d,plan["item"])
+            self.journal.log("侧栏",plan["op"],[d.current])
             self.undo_record=(stamp(d),None,[])
             self.undo.setEnabled(True)
             self.status.setText("已应用画布修改 · 可撤销")
@@ -405,6 +449,7 @@ class Chat(QWidget):
                     d.make_page(key)
                     created.append(key)
         self.show_change(created[0] if created else uid,target)
+        self.journal.log("侧栏",plan["op"],created or [uid])
         self.undo_record=(stamp(d),prior,created)
         self.undo.setEnabled(True)
         self.status.setText("已应用 · 可撤销")
@@ -427,6 +472,7 @@ class Chat(QWidget):
         if prior is None:
             from collaboration import travel
             travel(d,"undo")
+            self.journal.log("侧栏","undo",[d.current])
             self.undo_record=None
             self.undo.setEnabled(False)
             self.status.setText("已撤销上次画布修改")
@@ -440,6 +486,7 @@ class Chat(QWidget):
         if not created:
             d.book.put(prior)
         self.show_change(prior["id"],prior["id"])
+        self.journal.log("侧栏","undo",[prior["id"]])
         self.undo_record=None
         self.undo.setEnabled(False)
         self.status.setText("已撤销上次协作修改")

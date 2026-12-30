@@ -73,6 +73,10 @@ def prepare(doc,cmd):
     allowed={"style":{"style","points"},"rename":{"name"},"copy":{"name"},
              "describe":{"name","error","style","points"},"analyze":{"method"}}
     op=cmd.get("op")
+    if op=="batch":
+        from batch_edit import stage
+        batch = stage(doc,cmd)
+        return dict(op=op,stamp=stamp(doc),batch=batch,plot=None,desc=f"批量编辑 {len(batch['diff'])} 个对象")
     if op in ("graph","layout"):
         item = collaboration.candidate(doc,cmd)
         details = json.dumps({k:v for k,v in cmd.items() if k!="op"},ensure_ascii=False,indent=2)

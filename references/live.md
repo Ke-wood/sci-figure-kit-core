@@ -56,3 +56,32 @@ preview 验证参数，返回拟修改的属性或计划。apply 提交并刷新
 - graph 支持当前结果兼容视图、属性、Mod 和已保存 SVG 图层。Layout 的位置以 mm 计。索引从零开始，表格选区边界从 1 开始。
 - 通过 `{"action":"elements","revision":"…","layer":0,"offset":0}` 分页查看 SVG 元素，每页 50 项。通过 `{"action":"canvas","revision":"…"}` 读取单独授权的图形或 Layout 画面，返回 Base64 PNG。用于核对当前可见区域，出版文件继续用 SVG 或 PDF。
 - 本机接口不执行任意代码、访问任意路径、删除对象或改写原始单元格。详见 [离线接口](adapters.md) 与 [SVG 编辑](svg.md)。
+
+
+## P2.6.1 · 跨图修改与前后对照
+
+在侧栏选择「协作预览」，勾选「附结果、图层文字与项目图名」。此项会向所选模型提供结果摘要、当前图层文字和项目画布名称。可以要求 AI 一并修改多个现有 Graph 和 Layout。收到建议后选择「预览建议」，在顶部切换对象查看修改前后图像和属性变化。两侧都从已有数据和分析快照生成，Layout 对照会包含同批次的图形修改。确认会应用列表中全部步骤。即使开启直接编辑，侧栏的跨对象批次也需确认。
+
+本机外部客户端连接前需要单独勾选「跨对象协作」。读取 state 的 context.canvases 获取此项目的图形和排版 ID。只读连接可以使用 preview 获取属性差异，或用 review 将建议送至侧栏供人确认。review 不会直接写入，断开连接会取消尚未处理的外部建议。可编辑连接还可以用 apply 直接提交。以下示例只发送建议。
+
+```python
+import sci_figure_kit as kit
+
+state = kit.live()
+graphs = [x for x in state["context"]["canvases"] if x["kind"] == "graph"]
+# 示例假定项目中的前两张图就是指定对象。真实任务请逐一核对名称、来源与 ID。
+assert len(graphs) >= 2
+steps = [
+    {"target": item["id"], "command": {"op": "graph", "style": {"grid": False, "theme": "muted"}}}
+    for item in graphs[:2]
+]
+req = {"action": "preview", "revision": state["revision"], "command": {"op": "batch", "steps": steps}}
+print(kit.live(req)["preview"]["diff"])
+kit.live(dict(req, action="review"))
+```
+
+一个批次支持 1 至 24 条 graph 或 layout 命令，相同目标按顺序叠加。Mod 组合和 SVG 编辑沿用单图格式。批次不修改原始表格，不包含新建对象、统计计算和导出。先完成分析并确认快照可用，再修改图形。任一步校验失败会标明步骤，之前的步骤不写入项目。提交后绘图仍异步进行。属性预检不能排除全部渲染问题，提交前应在下拉列表逐张核对，提交后也应检查实际画面。
+
+「AI 操作记录与批次撤销」显示本项目会话最近 100 条已执行操作，可查看最近批次对照，最多保留 12 个批次的撤销历史。批次前的单图撤销栈随整批撤销一起恢复。手动修改后请先撤销后续改动，避免覆盖人工工作。项目重载或关闭会清除会话记录，已保存图形随项目保留。常规项目历史仍按原流程保存。
+
+外部读取记录用 `{"action":"history"}`。撤销和重做使用最新 revision 搭配 `{"op":"undo_batch"}` 和 `{"op":"redo_batch"}`，可先 preview 再 apply。切换项目必须重新建立连接。

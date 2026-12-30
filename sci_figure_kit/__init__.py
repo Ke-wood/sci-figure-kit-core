@@ -18,4 +18,4 @@ from .analyzer import Analyzer
 
 from .live import live,watch
 
-__version__ = "2.6.2"
+__version__ = "2.6.3"

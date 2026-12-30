@@ -325,6 +325,18 @@ class Analyze(QDialog):
         super().accept()
 
 
+def cleanup_worker(tmp,attempt=0):
+    """A just-killed Windows process can retain its working directory briefly."""
+    try:
+        tmp.cleanup()
+    except PermissionError as exc:
+        if getattr(exc,"winerror",None) not in (5,32) or attempt>=5:
+            import warnings
+            warnings.warn(f"分析临时目录清理失败 · {exc}",RuntimeWarning)
+            return
+        QTimer.singleShot(100*(2**attempt),lambda:cleanup_worker(tmp,attempt+1))
+
+
 class Report(QWidget):
     refreshed = Signal()
 
@@ -402,7 +414,7 @@ class Report(QWidget):
             self.job = None
             proc.deleteLater()
             if self.token != token:
-                tmp.cleanup()
+                cleanup_worker(tmp)
                 self.refreshed.emit()
                 return
             try:
@@ -415,7 +427,7 @@ class Report(QWidget):
                 self.export.setEnabled(True)
             except (OSError,ValueError,KeyError,TypeError,csv.Error) as exc:
                 self.clear("分析未完成 · "+str(exc))
-                tmp.cleanup()
+                cleanup_worker(tmp)
             self.refreshed.emit()
         proc.finished.connect(finish)
         proc.errorOccurred.connect(lambda e:finish(-1,None) if e==QProcess.ProcessError.FailedToStart else None)

@@ -143,7 +143,13 @@ def calculate(parent,request,source):
     dlg = QDialog(parent)
     dlg.setWindowTitle("连续任务")
     box = QVBoxLayout(dlg)
-    box.addWidget(QLabel("正在运行分析，尚未写入项目。"))
+    from PySide6.QtWidgets import QProgressBar
+    method = request.get("plan",{}).get("method","")
+    title = METHODS[method][0] if method in METHODS else "统计分析"
+    box.addWidget(QLabel("正在运行 "+title+" · 尚未写入项目"))
+    progress = QProgressBar()
+    progress.setRange(0,0)
+    box.addWidget(progress)
     stop = QPushButton("停止并放弃本次任务")
     box.addWidget(stop)
     stop.clicked.connect(dlg.reject)
@@ -190,6 +196,10 @@ def run(chat,proposal):
             require(task.request==checked.request and task.details==checked.details
                     and task.trace==checked.trace,"分析定义发生变化")
             task = checked
+        if proposal.get("gallery") and proposal["command"]["graphs"]:
+            from flow_gallery import choose
+            task.objects = choose(chat,task,report,proposal["command"])
+            unchanged()
         for item in task.objects:
             uid = d.book.put(item)
             added.append(uid)
@@ -217,6 +227,10 @@ def run(chat,proposal):
             report.deleteLater()
         d.refresh()
         raise
+    from flow_tools import remember
+    remember(chat,old,added,proposal["command"])
+    if "discussion" in proposal:
+        chat.flows[-1]["discussion"]=proposal["discussion"]
     chat.journal.log(proposal.get("origin","侧栏"),"workflow",added,len(added))
     chat.bridge.bump()
     return added
@@ -246,6 +260,8 @@ def select_file(chat,proposal):
                      +json.dumps([headers,*rows[:5]],ensure_ascii=False)[:1500]+"\n"+local["desc"])
     if "origin" in proposal:
         local["origin"] = proposal["origin"]
+    if "discussion" in proposal:
+        local["discussion"] = proposal["discussion"]
     return local
 
 
@@ -292,3 +308,7 @@ def offer_export(chat,uid):
     dialog.deleteLater()
     if accepted and choose.isEnabled() and chat.safe(token):
         job.choose()
+        chat.status.setText("正在导出整页，请查看 Layout 状态" if job.exporting else
+                            "未启动导出，已保留可编辑版面。可在 Layout 重新选择导出位置。")
+    elif not accepted:
+        chat.status.setText("已保留可编辑版面，未导出文件。可在 Layout 继续检查和导出。")

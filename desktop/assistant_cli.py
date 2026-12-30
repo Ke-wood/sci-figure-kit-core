@@ -51,6 +51,7 @@ class Cli(QObject):
         self.timeout.timeout.connect(lambda:self.end("等待超时，请重试"))
         self.buffer = b""
         self.answer = ""
+        self.canvas_png = None
         self.error = ""
         self.thread = None
         self.ended = False
@@ -61,6 +62,8 @@ class Cli(QObject):
         self.provider,self.prompt=provider,prompt
         try:
             args=arguments(provider)
+            if provider=="claude" and self.canvas_png:
+                args.extend(["--input-format","stream-json"])
             exe=shutil.which(provider)
             if not exe or not Path(exe).is_absolute():
                 raise ValueError("未发现对应 CLI，请检查安装目录")
@@ -83,7 +86,12 @@ class Cli(QObject):
             return
         self.status.emit("已启动，等待模型…")
         if self.provider=="claude":
-            self.process.write(self.prompt.encode("utf8"))
+            if self.canvas_png:
+                from flow_visual import claude_input
+                self.send(claude_input(self.prompt,self.canvas_png))
+                self.canvas_png = None
+            else:
+                self.process.write(self.prompt.encode("utf8"))
             self.process.closeWriteChannel()
         else:
             self.rpc(1,"initialize",{"clientInfo":{"name":"figure_studio","title":"Figure Studio","version":"2.4"}})
@@ -112,7 +120,9 @@ class Cli(QObject):
                      sandbox="read-only",baseInstructions=BASE))
         elif number==2:
             self.thread=event["result"]["thread"]["id"]
-            self.rpc(3,"turn/start",dict(threadId=self.thread,input=[dict(type="text",text=self.prompt)]))
+            from flow_visual import codex_input
+            self.rpc(3,"turn/start",dict(threadId=self.thread,input=codex_input(self.prompt,self.canvas_png)))
+            self.canvas_png = None
         elif self.thread and p.get("threadId")==self.thread:
             if method=="item/agentMessage/delta":
                 self.chunk(p.get("delta"))

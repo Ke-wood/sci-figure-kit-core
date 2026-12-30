@@ -35,14 +35,26 @@ def check(host,out):
     csv = out/"sample.csv"
     csv.write_text("Group,Response\n"+"".join(",".join(row)+"\n" for row in doc.book.items[doc.current]["rows"]),encoding="utf8")
     req["command"] = dict(cmd,import_name="Imported",export=True)
+    req["command"]["graphs"].append(dict(name="Alternative",view="dot",style=dict(theme="muted")))
     assert bridge.request(req)["queued"]
     path = out/"figure.svg"
     from PySide6.QtWidgets import QPushButton
     def confirm_export():
         dlg = QApplication.activeModalWidget()
+        if dlg and monotonic()>deadline:
+            dlg.reject()
+            return
+        if dlg and hasattr(dlg,"keep") and dlg.keep.isEnabled():
+            dlg.cards[2][0].setChecked(False)
+            dlg.grab().save(str(out/"gallery.png"))
+            QTimer.singleShot(50,lambda:QApplication.activeModalWidget().accept())
+            dlg.zoom(0)
+            dlg.keep.click()
+            return
         if dlg and "投稿前检查" in dlg.windowTitle():
             for button in dlg.findChildren(QPushButton):
                 if button.text().startswith("选择导出") and button.isEnabled():
+                    print("PASS proof dialog ready",flush=True)
                     button.click()
                     return
             if monotonic()>deadline:
@@ -52,15 +64,18 @@ def check(host,out):
     timer.timeout.connect(confirm_export)
     timer.start(200)
     with patch("layout_job.QFileDialog.getOpenFileName",return_value=(str(csv),"")), patch(
-            "layout_job.QFileDialog.getSaveFileName",return_value=(str(path),"SVG (*.svg)")):
+            "layout_job.QFileDialog.getSaveFileName",return_value=(str(path),"SVG (*.svg)")) as choose_output:
         QTimer.singleShot(0,lambda:QApplication.activeModalWidget().accept())
         chat.preview_change()
     timer.stop()
+    choose_output.assert_called_once()
     assert doc.book.items[doc.current]["kind"]=="layout",chat.status.text()
     table,source,a,b,page = chat.journal.events[0]["targets"]
+    assert not any(o["name"]=="Alternative" for o in doc.book.items.values())
+    assert len(chat.flows[-1]["command"]["graphs"])==2
     assert doc.book.items[source]["source"]==table
     assert doc.pages[source].snapshot and doc.book.items[a]["source"]==doc.book.items[b]["source"]==source
-    print("PASS analysis and creation",flush=True)
+    print("PASS analysis and creation",chat.status.text(),flush=True)
     job = doc.pages[page].job
     deadline = monotonic()+90
     while job.proc and monotonic()<deadline:
@@ -73,6 +88,12 @@ def check(host,out):
     folder = out/"project"
     write_project(folder,doc.data(),None)
     snap = doc.pages[source].snapshot
+    from flow_tools import undo
+    from flow_visual import capture
+    assert capture(doc).startswith("iVBOR")
+    undo(chat)
+    assert doc.data()==before and path.exists()
+    print("PASS candidate selection, capture and workflow undo",flush=True)
     with patch("analyze.Report.start",side_effect=AssertionError):
         doc.populate(read_project(folder)[0])
         assert doc.pages[source].snapshot==snap
@@ -85,6 +106,7 @@ def check(host,out):
 
 if __name__=="__main__":
     app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
     with TemporaryDirectory() as tmp:
         host = Studio(tmp)
         host.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)

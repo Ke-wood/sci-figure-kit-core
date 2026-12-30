@@ -106,7 +106,7 @@ class LayoutJob(QObject):
 
     def choose(self):
         filename,selected = QFileDialog.getSaveFileName(self.page,"整页出版导出","Figure",
-                                                        "PDF (*.pdf);;SVG (*.svg);;PNG (*.png)")
+                                                        "SVG (*.svg);;PDF (*.pdf);;PNG (*.png)")
         if filename:
             path = Path(filename)
             if not path.suffix:

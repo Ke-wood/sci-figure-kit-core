@@ -184,6 +184,8 @@ class Studio(QMainWindow):
             if shortcut:
                 action.setShortcut(shortcut)
                 self.addAction(action)
+        from svg_ui import open_vector
+        self.files.addAction("编辑独立 SVG 副本…",lambda:open_vector(self))
         self.roots = {}
         self.split = QSplitter()
         self.setCentralWidget(self.split)

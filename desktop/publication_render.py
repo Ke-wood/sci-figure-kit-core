@@ -97,6 +97,7 @@ def descriptive(data,style,distribution=None):
     errors = []
     centers = []
     for i,(name,values,m,e) in enumerate(data["groups"]):
+        start = len(ax._children)
         color = fine.get("colors",{}).get(name,palette[i%len(palette)])
         low,high = e if isinstance(e,list) else (m-e,m+e)
         layers = fine.get("layers",{}).get(name)
@@ -123,6 +124,8 @@ def descriptive(data,style,distribution=None):
                         ms=5,color="#223548",mfc=color,capsize=4,lw=1,zorder=3)
         elif centers[-1]:
             ax.plot(center,m,"o",ms=5,color="#223548",mfc=color,zorder=3)
+        for artist in ax._children[start:]:
+            artist.sf_group = i
         if fine.get("group_legend"):
             from matplotlib.lines import Line2D
             handles.append(Line2D([],[],marker="o",ls="",color=color,label=name))

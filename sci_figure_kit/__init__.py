@@ -10,9 +10,10 @@ for directory in (CORE/"scripts",CORE/"desktop"):
 from operations import (table,from_csv,analyze,analyze_request,graph,custom,layout,
                         capabilities,verify)
 from composition import default_group,split
-from hybrid import image_layer
+from hybrid import image_layer,svg_layer,import_layer
+from svg_model import edit_svg,svg_elements,export_svg
 from .adapter import discover,dispatch,render_layout,from_project,graph_intervals,extension_analysis,remix
 
 from .analyzer import Analyzer
 
-__version__ = "2.5.3"
+__version__ = "2.5.4"

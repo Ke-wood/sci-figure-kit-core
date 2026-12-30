@@ -81,7 +81,7 @@ def validate_entry(e):
         require(isinstance(e["methods"],list) and e["methods"] and set(e["methods"])<=METHODS.keys())
         patch = fill(e["patch"],p)
         require(isinstance(patch,dict) and patch and set(patch)<={"view","add","remove","split","widths",
-                "palette","fine","style","overlay"})
+                "palette","fine","style","overlay","svg_text"})
         if set(patch)&{"add","remove","split","widths","palette"}:
             require(e["methods"]==["describe"],"独立分组图层只适用于描述图")
 
@@ -183,6 +183,19 @@ def compose(entries,steps,graph,plan,table):
         merge(fine,patch.get("fine",{}))
         if "overlay" in patch:
             fine.setdefault("hybrid",[]).extend(patch["overlay"])
+        if "svg_text" in patch:
+            from svg_model import edit_svg,svg_elements
+            changes = patch["svg_text"]
+            require(isinstance(changes,dict) and changes and set(changes)<={"fill","font-family","font-weight","font-size"})
+            matched = 0
+            stack = fine.get("hybrid",[])
+            for i,layer in enumerate(stack):
+                if layer["kind"]=="svg" and layer.get("visible",True):
+                    ids = [o["id"] for o in svg_elements(layer) if o["kind"]=="text"]
+                    if ids:
+                        stack[i] = edit_svg(layer,ids,**changes)
+                        matched += len(ids)
+            require(matched,"需要含可编辑文字的可见 SVG 图层")
         if set(patch)&{"add","remove","split","widths","palette"}:
             names = [g[0] for g in summarize(descriptive(table),"SD")]
             targets = step.get("groups",names)

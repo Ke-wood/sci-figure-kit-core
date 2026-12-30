@@ -3,6 +3,7 @@ from PySide6.QtCore import QPointF,QRectF,Qt
 from PySide6.QtGui import QColor,QPen
 from PySide6.QtWidgets import QComboBox,QLineEdit,QDoubleSpinBox,QLabel
 from layout_notes import KINDS,geometry
+from alignment import align,draw_guides
 from note_paint import paint,bounds
 
 
@@ -56,6 +57,7 @@ def setup(tools,template,form):
 
 class Notes:
     index = start = draft = pending = None
+    guides = (None,None)
 
     def __init__(self,page):
         self.page = page
@@ -67,6 +69,7 @@ class Notes:
 
     def clear(self):
         self.index = self.start = self.draft = self.pending = None
+        self.guides = (None,None)
         self.page.unsetCursor()
         self.page.update()
 
@@ -154,7 +157,15 @@ class Notes:
         W,H = item["width"],item["height"]
         if not self.pending:
             n = self.data[self.index]
-            self.draft = dict(n,x=n["x"]+(b.x()-a.x())/W,y=n["y"]+(b.y()-a.y())/H)
+            delta = b-a
+            if delta.manhattanLength()>0:
+                others = [bounds(item,o) for j,o in enumerate(self.data) if j!=self.index]
+                others += [QRectF(p["x"],p["y"],p["w"],p["h"]) for p in item["panels"]]
+                delta,self.guides = align(self.page,bounds(item,n),others,QRectF(0,0,W,H),delta,
+                    event.modifiers() & Qt.KeyboardModifier.AltModifier,5/self.page.frame()[1])
+            else:
+                self.guides = (None,None)
+            self.draft = dict(n,x=n["x"]+delta.x()/W,y=n["y"]+delta.y()/H)
         else:
             k = self.pending["kind"]
             if k in ("box","inset"):
@@ -209,6 +220,7 @@ class Notes:
         if self.draft or self.index is not None:
             n = self.draft or notes[self.index]
             painter.scale(s,s)
+            draw_guides(painter,QRectF(0,0,page.item["width"],page.item["height"]),self.guides,1/s)
             painter.setPen(QPen(QColor("#087f76"),1/s,Qt.PenStyle.DashLine))
             painter.drawRect(bounds(page.item,n).adjusted(-.6,-.6,.6,.6))
         painter.restore()

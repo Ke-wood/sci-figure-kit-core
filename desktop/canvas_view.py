@@ -3,6 +3,7 @@ from PySide6.QtCore import QPointF,QRectF,Qt
 from PySide6.QtGui import QColor,QPen,QPolygonF
 from PySide6.QtWidgets import QWidget,QApplication
 from canvas_spec import symbol_style
+from alignment import align,draw_guides
 from canvas_navigation import Viewport
 
 MOVABLE = ("text","title","sig","legend")
@@ -21,6 +22,7 @@ class Canvas(QWidget):
         self.setToolTip("双击轴或文字编辑 · Ctrl / Shift 多选后右键批改 · 拖动文字、图例或显著性标注 · Esc 取消")
 
     def clear_map(self):
+        self.guides = (None,None)
         self.hits = []
         self.drag = self.pending = self.hover = self.early_press = None
         self.unsetCursor()
@@ -101,13 +103,22 @@ class Canvas(QWidget):
             self.chosen.clear()
             self.update()
         if item and item[0] in MOVABLE:
+            self.guides = (None,None)
             self.drag = (item,event.position(),QPointF())
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def aligned(self,item,d,alt):
+        rect = self.union_box(item)
+        for h in self.selected_hits():
+            rect = rect.united(self.union_box(h))
+        others = [self.box(h) for h in self.hits if h[0] in MOVABLE and h[1]!=item[1] and h[1] not in self.chosen]
+        d,self.guides = align(self,rect,others,self.frame(),d,alt)
+        return d
 
     def mouseMoveEvent(self,event):
         if self.drag:
             item,start,_ = self.drag
-            self.drag = item,start,event.position()-start
+            self.drag = item,start,self.aligned(item,event.position()-start,event.modifiers() & Qt.KeyboardModifier.AltModifier)
             self.update()
         else:
             item = self.hit(event.position())
@@ -132,14 +143,15 @@ class Canvas(QWidget):
         self.drag = self.hover = None
         self.unsetCursor()
         self.update()
-        self.finish_move(start,event.position(),item)
+        self.finish_move(start,event.position(),item,event.modifiers() & Qt.KeyboardModifier.AltModifier)
 
-    def finish_move(self,start,end,item=None):
+    def finish_move(self,start,end,item=None,alt=False):
         item = item or self.hit(start)
         if not item or item[0] not in MOVABLE:
             return
         d = end-start
         if self.active() and d.manhattanLength()>=QApplication.startDragDistance():
+            d = self.aligned(item,d,alt)
             f = self.frame()
             b = self.union_box(item)
             for h in self.selected_hits():
@@ -194,6 +206,7 @@ class Canvas(QWidget):
         p.drawRoundedRect(box,3,3)
         if self.drag:
             p.drawText(box,Qt.AlignmentFlag.AlignCenter,item[3])
+            draw_guides(p,self.frame(),self.guides)
         p.restore()
 
     def draw_points(self,p,fine,name,points,color,r):

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QWidget,QApplication,QPushButton,QComboBox,QLabel
 from layout_model import add_panel,grid_panels
 from layout_job import LayoutJob
 from layout_geometry import snap
+from alignment import preferences
 from layout_tools import PageSettings
 from canvas_navigation import Viewport
 
@@ -195,6 +196,16 @@ class LayoutPage(QWidget):
         dx = max(-left,min(item["width"]-right,delta.x()))
         dy = max(-top,min(item["height"]-bottom,delta.y()))
         indices = {index for index,_,_ in panels}
+        self.guides = (None,None)
+        if not event.modifiers() & Qt.KeyboardModifier.AltModifier and delta.manhattanLength()>0:
+            block = dict(x=left+dx,y=top+dy,w=right-left,h=bottom-top)
+            others = [p for i,p in enumerate(item["panels"]) if i not in indices]
+            result,x,y = snap(block,others,item["width"],item["height"],5/self.frame()[1])
+            guides,magnet = preferences(self)
+            if magnet:
+                dx,dy = result["x"]-left,result["y"]-top
+            if guides:
+                self.guides = x,y
         candidates = {}
         for index,panel,_ in panels:
             candidate = dict(panel,x=panel["x"]+dx,y=panel["y"]+dy)
@@ -274,8 +285,11 @@ class LayoutPage(QWidget):
             if not event.modifiers() & Qt.KeyboardModifier.AltModifier and delta.manhattanLength()>0:
                 others = [other for n,other in enumerate(item["panels"]) if n!=i]
                 result,x,y = snap(p,others,item["width"],item["height"],5/self.frame()[1])
-                p.update(result)
-                self.guides = x,y
+                guides,magnet = preferences(self)
+                if magnet:
+                    p.update(result)
+                if guides:
+                    self.guides = x,y
         self.update()
 
     def mouseReleaseEvent(self,event):

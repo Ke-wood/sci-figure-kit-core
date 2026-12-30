@@ -13,6 +13,10 @@ description: 科研数据分析、出图、改图、误差标注、组学、论�
 4. 样式从原生图层、Hybrid Graph 到 Custom Renderer 逐级按需要选择。允许自由组合每组图层和左右位置。尊重用户显式指定的纯点、纯柱等展示。交付可编辑项目时注明工作台打开目录、哪些图层是固定图像。没有连接运行中窗口时，不声称实时控制。
 5. 交付前检查结果来源、单位、图例、裁切、色觉、字体、灰阶及 proof.json 或 warnings.json，并实际查看最终图。报告方法、效应量、误差定义和局限，区分示例和真实数据。
 
+## SVG 优先
+
+导入、编辑和交付可编辑图层时优先使用 SVG。先检查图元与来源，保留原生数据关联，避免将已有矢量图栅格化。独立图用 svg，项目图用 remix，新增图层可从 imports 导入。仅有 PNG 时保留固定图片层。详见 [矢量编辑](references/svg.md)。
+
 ## 跨 Mod 组合
 
 先查看 discover 的 extensions.entries 和 issues，选择与目标表格或方法兼容的条目。用 extend 做分析，graph 的 extensions 按顺序叠加，已有可编辑项目用 remix 另存。优先保留原始表格、统计区间、图层和手动设置。只得到位图时说明可编辑范围。详见 [组合与开发](references/extensions.md)。

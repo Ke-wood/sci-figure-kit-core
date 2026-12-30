@@ -60,8 +60,8 @@ def overlay(ctx):
 kit.graph(Path("stats"), "annotated", renderer=overlay)
 ```
 
-Hybrid Graph 的回调返回 line、points、band、text 或 image 图层。坐标可为 data 或 axes。原生部分和叠加层分别保存，内容或来源改变时须核对自定义层是否仍适用。R 或 Python 输出的 PNG 可用 kit.image_layer(png_bytes, extent=(0,1,0,1), space="axes") 固定在画布，内部元素不单独可编辑。
+Hybrid Graph 的回调返回 line、points、band、text、svg 或 image 图层。优先用 kit.import_layer 导入 SVG，详见 [矢量编辑](svg.md)。坐标可为 data 或 axes。原生部分和叠加层分别保存，内容或来源改变时须核对自定义层是否仍适用。R 或 Python 输出的 PNG 可用 kit.image_layer(png_bytes, extent=(0,1,0,1), space="axes") 固定在画布，内部元素不单独可编辑。
 
-Custom Renderer 直接调用 kit.custom(table_or_result, dest, renderer)。回调接收 source 和 result，返回 Matplotlib Figure，自由定义坐标系、嵌套子图及标记。输出含输入、元信息、PDF、SVG、PNG。保留脚本以便重绘。该路径没有原生图元编辑，需进入工作台排版时可作为图片层嵌入。完整例子见 desktop/check_custom.py。
+Custom Renderer 直接调用 kit.custom(table_or_result, dest, renderer)。回调接收 source 和 result，返回 Matplotlib Figure，自由定义坐标系、嵌套子图及标记。输出含输入、元信息、PDF、SVG、PNG。保留脚本以便重绘。该路径没有原生图元编辑，需进入工作台排版时优先导入支持的 SVG，保留可编辑矢量元素。完整例子见 desktop/check_custom.py。
 
 用 `python -I scripts/check_adapter.py 新目录` 生成端到端示例。

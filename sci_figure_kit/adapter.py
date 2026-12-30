@@ -16,14 +16,15 @@ from linked import validate_links
 from graph_style import THEMES
 from press import PROFILES,folder
 from receipts import restore,FILES
-from hybrid import TYPES
+from hybrid import TYPES,import_layer
+from svg_model import svg_elements,edit_svg,export_svg
 from composition import default_group,split
 from domain_core import TOOLS,execute
 import extensions as ext
 
 VERSION = "sci-figure/adapter/1"
 ACTIONS = {
-    "discover":[],"remix":["source","graph","dest","extensions"],
+    "discover":[],"remix":["source","graph","dest"],"svg":["source","dest"],
     "extend":["source","dest","extension","unit"], "inspect":["source"], "table":["source","dest"],
     "analyze":["source","dest","method","unit"],"analyze_request":["source","dest"],
     "graph":["source","dest"],"intervals":["source","dest"],
@@ -71,7 +72,7 @@ def discover(method=None):
     return dict(version=VERSION,extensions=ext.discover(),core=revision(CORE),mods_revision=revision(folder.parent),
                 methods=caps,domains={k:dict(mod=v[0],name=v[1],csv=v[2],note=v[3]) for k,v in TOOLS.items()},
                 actions=ACTIONS,mods=mods,profiles=list(PROFILES),themes=list(THEMES),
-                hybrid=list(TYPES),custom="Python SDK callable or frozen R/Python PNG",
+                hybrid=list(TYPES),custom="SVG vector layers, Python SDK callable or PNG fallback",
                 python=sys.executable,core_path=str(CORE),mods_path=str(folder))
 
 
@@ -146,6 +147,8 @@ def render_layout(source,dest,formats=("pdf","svg","png"),page=None):
 
 def inspect(source):
     p = Path(source)
+    if p.suffix.lower()==".svg" and p.is_file():
+        return dict(type="SVG",elements=svg_elements(import_layer(p)))
     if (p/"result.json").exists():
         return dict(type="AnalysisResult",plan=op.verify(p),verified=True,
                     extensions=op.load(p/"result.json").get("extensions",[]))
@@ -173,8 +176,8 @@ def dispatch(request):
         if k not in request:
             raise ValueError("缺少参数 "+k)
     common = {"schema","action",*ACTIONS[action]}
-    optional = dict(extend=["layout"],discover=["method"],table=["layout"],analyze=["layout","options"],
-                    graph=["layout","style","view","layers","points","project","split","extensions"],
+    optional = dict(remix=["extensions","layers","edits"],svg=["edits"],extend=["layout"],discover=["method"],table=["layout"],analyze=["layout","options"],
+                    graph=["layout","style","view","layers","points","project","split","extensions","imports"],
                     intervals=["style","layers","project"],layout=["options"],export_layout=["formats","page"])
     if set(request)-common-set(optional.get(action,[])):
         raise ValueError("未识别的参数 "+str(set(request)-common-set(optional.get(action,[]))))
@@ -195,7 +198,14 @@ def dispatch(request):
     elif action=="extend":
         extension_analysis(read_table(source,layout),dest,request["extension"],request["unit"])
     elif action=="remix":
-        remix(source,dest,request["graph"],request["extensions"])
+        remix(source,dest,request["graph"],request.get("extensions"),request.get("layers"),request.get("edits"))
+    elif action=="svg":
+        item = import_layer(source)
+        if item["kind"]!="svg":
+            raise ValueError("需要 SVG 文件")
+        apply_edits([item],request.get("edits",[]))
+        with op.output(dest) as root:
+            (root/"figure.svg").write_bytes(export_svg(item))
     elif action=="analyze":
         op.analyze(read_table(source,layout),dest,method,request["unit"],**options)
     elif action=="analyze_request":
@@ -204,6 +214,8 @@ def dispatch(request):
         frozen = isinstance(source,str) and (Path(source)/"result.json").is_file()
         data = Path(source) if frozen else read_table(source,layout)
         kwargs = {k:request[k] for k in ("view","style","layers","points","project","extensions") if k in request}
+        if "imports" in request:
+            kwargs["layers"] = [*kwargs.get("layers",[]),*imports(request["imports"])]
         if request.get("split"):
             if request["split"] not in ("left","right"):
                 raise ValueError("split 必须为 left 或 right")
@@ -245,7 +257,24 @@ def extension_analysis(data,dest,step,unit):
     return op.analyze(data,dest,method,unit,_trace=[stamp],**plan)
 
 
-def remix(source,dest,graph,steps):
+def imports(specs):
+    if not isinstance(specs,list) or len(specs)>128:
+        raise ValueError("请选择本地 SVG 或 PNG")
+    return [import_layer(s) if isinstance(s,str) else import_layer(s["source"],**s.get("options",{})) for s in specs]
+
+
+def apply_edits(layers,edits):
+    if not isinstance(edits,list) or len(edits)>128:
+        raise ValueError("SVG 编辑操作数量无效")
+    for change in edits:
+        idx = change.get("layer",0)
+        if type(idx)!=int or not 0<=idx<len(layers) or layers[idx]["kind"]!="svg":
+            raise ValueError("找不到 SVG 图层")
+        updated = edit_svg(layers[idx],change["ids"],change.get("action","set"),**change.get("changes",{}))
+        layers[idx].update(updated)
+
+
+def remix(source,dest,graph,steps=None,layers=None,edits=None):
     """Save an independent editable project, preserving all source and layout IDs."""
     from uuid import uuid4
     source = Path(source)
@@ -257,8 +286,16 @@ def remix(source,dest,graph,steps):
     obj = targets[0]
     analysis = items[obj["source"]]
     table = items[analysis["source"]]
-    changed = ext.compose(ext.discover()["entries"],steps,obj,analysis.get("plan",{}),table)
-    obj.update(changed)
+    if not (steps or layers or edits):
+        raise ValueError("请选择 Mod 或图层操作")
+    if layers or edits:
+        from graph_style import defaults
+        style = obj.setdefault("appearance",defaults(analysis.get("plan",{})))
+        stack = style.setdefault("fine",{}).setdefault("hybrid",[])
+        stack.extend(imports(layers or []))
+        apply_edits(stack,edits or [])
+    if steps:
+        obj.update(ext.compose(ext.discover()["entries"],steps,obj,analysis.get("plan",{}),table))
     validate_links(doc)
     with op.output(dest) as root:
         target = root/"figure-studio.json"

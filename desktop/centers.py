@@ -57,6 +57,12 @@ class Settings(QDialog):
         self.auto = QCheckBox("停止编辑 3 秒后保存本地项目（含草稿）")
         self.auto.setChecked(host.options.value("autosave",False,type=bool))
         form.addRow("自动保存", self.auto)
+        self.guides = QCheckBox("拖动时显示边缘与中心对齐线")
+        self.snap = QCheckBox("吸附到边缘或中心（按住 Alt 临时关闭）")
+        self.guides.setChecked(host.options.value("editing/guides",True,type=bool))
+        self.snap.setChecked(host.options.value("editing/snap",True,type=bool))
+        form.addRow("画布编辑",self.guides)
+        form.addRow("",self.snap)
         self.session = QCheckBox("重开本机项目、标签页与画布视图")
         self.session.setChecked(host.options.value("session/enabled",True,type=bool))
         form.addRow("启动时", self.session)
@@ -71,6 +77,8 @@ class Settings(QDialog):
 
     def accept(self):
         host = self.parent()
+        host.options.setValue("editing/guides",self.guides.isChecked())
+        host.options.setValue("editing/snap",self.snap.isChecked())
         host.options.setValue("autosave", self.auto.isChecked())
         host.options.setValue("session/enabled",self.session.isChecked())
         if not self.session.isChecked():

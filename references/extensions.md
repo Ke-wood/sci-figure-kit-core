@@ -43,4 +43,4 @@ remix 修改指定图形后将项目另存到新目录，保持源表、分析�
 
 新计算函数可使用 `sci_figure_kit.Analyzer(key,version,layouts,fields,compute)`，通过 `run(data,dest,unit,**options)` 运行。函数接收表格与参数副本，返回 kit.table。Intervals 保留给定上下界，Long 或 Column 表示实际观测，按组生成描述统计。不得将估计值当成重复观测。保留原脚本，输出目录含原始输入、指纹、参数与 result，后者可直接传给 kit.graph。见 [可运行示例](../scripts/check_analyzer.py)。
 
-SDK 回调只由调用者显式执行。新算法的输出可进入工作台，项目中的来源是派生表，原始输入变化后需要重新运行回调。若需要完整原生模型、实时重算、专属诊断面板，仍需实现相应的 Core 计算和显示代码。任意新坐标系与图元可以使用 [Hybrid Graph 或 Custom Renderer](adapters.md)。只剩 PNG 的历史图只能作为固定图像层，不能视作带数据的可编辑柱体。
+SDK 回调只由调用者显式执行。新算法的输出可进入工作台，项目中的来源是派生表，原始输入变化后需要重新运行回调。若需要完整原生模型、实时重算、专属诊断面板，仍需实现相应的 Core 计算和显示代码。图形扩展的 patch.svg_text 支持 fill、font-family、font-weight、font-size，可处理导入 SVG 中的文字。详见 [矢量编辑](svg.md)。任意新坐标系与图元可以使用 [Hybrid Graph 或 Custom Renderer](adapters.md)。只剩 PNG 的历史图只能作为固定图像层，不能视作带数据的可编辑柱体。

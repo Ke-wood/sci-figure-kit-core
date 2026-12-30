@@ -5,7 +5,7 @@ import math
 import re
 import struct
 
-TYPES = ("line","points","band","text","image")
+TYPES = ("line","points","band","text","svg","image")
 
 
 def validate(layers):
@@ -21,7 +21,7 @@ def validate(layers):
         require(kind in TYPES)
         fields = {"kind","axis","space","z","alpha","color","size","visible","name"}
         required = {"line":{"x","y"},"points":{"x","y"},"band":{"x","y","upper"},
-                    "text":{"x","y","text"},"image":{"extent","png"}}[kind]
+                    "text":{"x","y","text"},"image":{"extent","png"},"svg":{"extent","svg"}}[kind]
         require(required<=layer.keys()<=fields|required)
         require(type(layer.get("axis",0))==int and 0<=layer.get("axis",0)<32)
         require(layer.get("space","data") in ("data","axes"))
@@ -33,9 +33,14 @@ def validate(layers):
         if kind=="text":
             require(number(layer["x"]) and number(layer["y"]) and isinstance(layer["text"],str)
                     and 0<len(layer["text"])<=1000)
-        elif kind=="image":
+        elif kind in ("svg","image"):
             e = layer["extent"]
             require(isinstance(e,list) and len(e)==4 and all(map(number,e)) and e[0]<e[1] and e[2]<e[3])
+            if kind=="svg":
+                from svg_model import checked
+                require(isinstance(layer["svg"],str))
+                checked(layer["svg"])
+                continue
             require(isinstance(layer["png"],str) and len(layer["png"])<12000000)
             raw = base64.b64decode(layer["png"],validate=True)
             require(len(raw)>32 and raw.startswith(b"\x89PNG\r\n\x1a\n") and raw[12:16]==b"IHDR")
@@ -51,7 +56,7 @@ def validate(layers):
 
 def paint(fig,layers):
     validate(layers)
-    for layer in layers:
+    for slot,layer in enumerate(layers):
         if not layer.get("visible",True):
             continue
         index = layer.get("axis",0)
@@ -74,6 +79,9 @@ def paint(fig,layers):
             ax.plot(x,y,lw=layer.get("size",1),color=color,**kw)
         elif kind=="band":
             ax.fill_between(x,y,layer["upper"],color=color,**kw)
+        elif kind=="svg":
+            from svg_paint import VectorLayer
+            ax.add_artist(VectorLayer(layer,slot))
         else:
             from matplotlib.image import imread,AxesImage
             data = imread(io.BytesIO(base64.b64decode(layer["png"])),format="png")
@@ -103,3 +111,26 @@ def capture(renderer,fig,source,audit):
     extra = list(renderer(ctx))
     validate(extra)
     return json.loads(json.dumps(extra,allow_nan=False))
+
+
+def svg_layer(svg,extent=(0,1,0,1),**options):
+    from svg_model import parse,serialize
+    spec = dict(space="axes",extent=list(extent))
+    spec.update(options)
+    spec.update(kind="svg",svg=serialize(parse(svg)))
+    validate([spec])
+    return spec
+
+
+def import_layer(source,extent=(0,1,0,1),**options):
+    """Prefer vector output when given an export folder. Never silently rasterize."""
+    from pathlib import Path
+    path = Path(source)
+    if path.is_dir():
+        path = next((path/(stem+"."+ext) for ext in ("svg","png") for stem in ("out","figure","page")
+                     if (path/(stem+"."+ext)).is_file()),path)
+    suffix = path.suffix.lower()
+    if suffix not in (".svg",".png") or not path.is_file() or path.stat().st_size>(4000000 if suffix==".svg" else 8900000):
+        raise ValueError("请选择 SVG（最多 4 MB）或 PNG（最多 8.9 MB）")
+    options.setdefault("name",path.name)
+    return (svg_layer if suffix==".svg" else image_layer)(path.read_bytes(),extent,**options)

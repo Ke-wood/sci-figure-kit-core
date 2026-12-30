@@ -532,7 +532,7 @@ class Report(QWidget):
     @staticmethod
     def export_file(parent,folder):
         filename,selected = QFileDialog.getSaveFileName(
-            parent,"导出图形","figure","PDF (*.pdf);;SVG (*.svg);;PNG (*.png)")
+            parent,"导出图形","figure","SVG (*.svg);;PDF (*.pdf);;PNG (*.png)")
         if not filename:
             return
         path = Path(filename)

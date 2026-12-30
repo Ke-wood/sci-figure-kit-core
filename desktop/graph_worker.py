@@ -293,7 +293,12 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 fig.set_layout_engine("none")
             formats = (output,"png") if crop and output!="png" else (output,)
             for ext in (formats if panel_mm else ("png","pdf","svg")):
+                if ext=="svg":
+                    from svg_semantics import mark,link
+                    mark(fig)
                 fig.savefig(folder/("out."+ext),dpi=publication.get("dpi",300))
+                if ext=="svg":
+                    link(folder/"out.svg",method,dict(groups=data["groups"],error=data["error"]) if method=="describe" else audit)
             return warning
     finally:
         for number in set(plt.get_fignums())-prior_figures:

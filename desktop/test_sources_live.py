@@ -77,7 +77,14 @@ class LinkedFiles(unittest.TestCase):
         dlg.auto.setChecked(auto)
         dlg.confirm()
         self.assertTrue(dlg.result())
-        self.host.save()
+        self.save_project()
+
+    def save_project(self):
+        # A modal warning in a hidden test window would block the entire suite.
+        with patch("studio.QMessageBox.warning") as warning:
+            self.host.save()
+        if warning.called:
+            self.fail(str(warning.call_args.args[2]))
 
     def wait_for(self,condition):
         for _ in range(120):
@@ -94,7 +101,7 @@ class LinkedFiles(unittest.TestCase):
         self.assertTrue(self.doc.dirty)
         self.doc.table.step()
         self.assertEqual(self.doc.plot.groups[0][2],1.5)
-        self.host.save()
+        self.save_project()
         self.replace(10)
         self.wait_for(lambda:self.uid in self.links.pending)
         self.assertEqual(self.doc.plot.groups[0][2],1.5)
@@ -116,7 +123,7 @@ class LinkedFiles(unittest.TestCase):
         dlg.preview()
         dlg.confirm()
         self.assertEqual(self.doc.plot.groups[0][2],4.5)
-        self.host.save()
+        self.save_project()
         other=self.open_window()
         self.assertIn(self.uid,other.active.sources.links)
         other.active.sources.forget(self.uid)
@@ -138,7 +145,7 @@ class LinkedFiles(unittest.TestCase):
         dlg.preview()
         dlg.auto.setChecked(True)
         dlg.confirm()
-        self.host.save()
+        self.save_project()
         self.assertEqual(self.doc.plot.groups[0][2],3)
         create("=1+4")
         self.wait_for(lambda:self.uid in self.links.pending)

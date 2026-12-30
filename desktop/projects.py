@@ -1,6 +1,8 @@
 """Local P2 projects. Cooperating writers lock across revision check and replacement."""
 import hashlib
 import json
+import sys
+import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -52,11 +54,24 @@ def read_project(folder):
     return obj["data"], revision
 
 
-def atomic(path, raw):
-    out = QSaveFile(str(path))
-    if (not out.open(QIODevice.OpenModeFlag.WriteOnly) or out.write(raw) != len(raw)
-            or not out.commit()):
-        raise OSError(out.errorString())
+def atomic(path, raw, previous=None):
+    # Windows readers can briefly block replacement. Keep the project lock
+    # and verify the original bytes before every fresh QSaveFile attempt.
+    for delay in (0, .025, .05, .1):
+        if delay:
+            time.sleep(delay)
+            if (path.is_symlink() or path.exists() != (previous is not None)
+                    or (previous is not None and (path.stat().st_size != len(previous)
+                                                 or path.read_bytes() != previous))):
+                raise Conflict("保存期间磁盘文件已变化，已停止写入")
+        out = QSaveFile(str(path))
+        if not out.open(QIODevice.OpenModeFlag.WriteOnly) or out.write(raw) != len(raw):
+            raise OSError(out.errorString())
+        if out.commit():
+            return
+        if sys.platform != "win32":
+            break
+    raise OSError(out.errorString())
 
 
 def write_project(folder, data, expected):
@@ -92,7 +107,7 @@ def write_project(folder, data, expected):
         raw = json.dumps(payload,ensure_ascii=False,indent=2).encode("utf-8")
         if len(raw) > MAX_BYTES:
             raise ValueError("项目超过 64 MiB 上限，请拆分项目")
-        atomic(file,raw)
+        atomic(file,raw,previous if expected is not None else None)
         return hashlib.sha256(raw).hexdigest()
     finally:
         lock.unlock()

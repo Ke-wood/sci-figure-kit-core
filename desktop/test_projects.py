@@ -1,10 +1,11 @@
 import json
 import unittest
+from unittest.mock import patch
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from projects import Conflict, read_project, write_project
+from projects import Conflict, atomic, read_project, write_project
 
 
 BASE_DATA = {
@@ -25,6 +26,28 @@ class ProjectTests(unittest.TestCase):
         data = deepcopy(BASE_DATA)
         data["draft"] = draft
         return data
+
+    @patch("projects.sys")
+    @patch("projects.QSaveFile")
+    def test_retry_commit_checks_original(self, factory, platform):
+        platform.platform = "win32"
+        path = self.root / "target"
+        path.write_bytes(b"old")
+        out = factory.return_value
+        out.write.return_value = 3
+        out.commit.side_effect = [False, True]
+        atomic(path,b"new",b"old")
+        self.assertEqual(out.commit.call_count,2)
+        out.commit.side_effect = [False, True]
+        with patch("projects.time.sleep",side_effect=lambda _:path.write_bytes(b"ext")):
+            with self.assertRaises(Conflict):
+                atomic(path,b"new",b"old")
+        self.assertEqual(out.commit.call_count,3)
+        self.assertEqual(path.read_bytes(),b"ext")
+        out.commit.side_effect = [False]*4
+        with self.assertRaises(OSError):
+            atomic(path,b"new",b"ext")
+        self.assertEqual(out.commit.call_count,7)
 
     def test_create_then_reopen(self):
         folder = self.root / "nested" / "project"

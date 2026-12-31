@@ -2,6 +2,7 @@ import csv
 import io
 import math
 import statistics
+import excel_block
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
@@ -29,14 +30,17 @@ class PastePreview(QDialog):
         self.resize(650,440)
         self.setWindowTitle("粘贴预览")
         self.grid, self.text = grid,text
+        self.original = grid.state
         body = QVBoxLayout(self)
         self.separator = QComboBox()
         self.separator.addItems(["Tab · Excel / WPS","Comma · CSV","Semicolon"])
-        if "\t" not in text and "," in text:
-            self.separator.setCurrentIndex(1)
+        self.separator.setCurrentIndex(excel_block.delimiter(text))
         body.addWidget(self.separator)
         self.replace = QCheckBox("首行为列名，替换整个表（可撤销）")
         body.addWidget(self.replace)
+        self.multi = QCheckBox("Excel 多级表头 · 组名和 R 子列，转换为原表行（替换整表）")
+        self.multi.setVisible(grid.kind in ("Column","Grouped"))
+        body.addWidget(self.multi)
         self.view = QTableWidget()
         self.view.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         body.addWidget(self.view)
@@ -47,11 +51,27 @@ class PastePreview(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
         self.ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.ok.setText("应用粘贴")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         body.addWidget(buttons)
         self.replace.toggled.connect(self.refresh)
-        self.separator.currentIndexChanged.connect(self.refresh)
+        self.multi.toggled.connect(self.mode)
+        self.separator.currentIndexChanged.connect(self.detect)
+        self.detect()
+
+    def mode(self):
+        self.replace.setEnabled(not self.multi.isChecked())
+        self.refresh()
+
+    def detect(self):
+        try:
+            block = parse_block(self.text,["\t",",",";"][self.separator.currentIndex()])
+            mode = excel_block.suggest(self.grid.kind,block,self.original[0])
+        except (ValueError,csv.Error):
+            mode = ""
+        self.multi.setChecked(mode=="replicates")
+        self.replace.setChecked(mode=="header")
         self.refresh()
 
     def refresh(self):
@@ -60,10 +80,13 @@ class PastePreview(QDialog):
         self.view.setRowCount(0)
         try:
             block = parse_block(self.text,["\t",",",";"][self.separator.currentIndex()])
-            self.candidate = self.grid.pasted(block,self.replace.isChecked())
+            if self.multi.isChecked():
+                self.candidate = excel_block.expand(self.grid.kind,block,self.original[0][0])
+            else:
+                self.candidate = self.grid.pasted(block,self.replace.isChecked())
             cols,rows = self.candidate
             check_grid(dict(layout=self.grid.kind,headers=cols,rows=rows))
-            start = 0 if self.replace.isChecked() else max(self.grid.currentRow(),0)
+            start = 0 if self.replace.isChecked() or self.multi.isChecked() else max(self.grid.currentRow(),0)
             preview = rows[start:start+20]
             self.view.setColumnCount(len(cols))
             self.view.setHorizontalHeaderLabels(cols)
@@ -209,11 +232,29 @@ class Grid(QTableWidget):
             new[k][j:j+width] = row+[""]*(width-len(row))
         return cols,new
 
+    def smart_paste(self):
+        text = QApplication.clipboard().text()
+        sep = excel_block.delimiter(text)
+        if "\n" in text and (sep or excel_block.suggest(self.kind,parse_block(text),self.state[0])):
+            self.preview_paste()
+        else:
+            self.paste_text(text)
+
     def preview_paste(self):
         dlg = PastePreview(self,QApplication.clipboard().text())
-        if dlg.exec() and dlg.ok.isEnabled():
+        try:
+            if not dlg.exec() or not dlg.ok.isEnabled():
+                return
+            if (dlg.multi.isChecked() or dlg.replace.isChecked()) and any(any(r) for r in self.state[1]):
+                if QMessageBox.question(self,"替换整表",f"当前数据及列名将被替换，关联 {len(self.downstream())} 个对象。继续？",
+                        QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+                    return
+            if self.state is not dlg.original:
+                raise ValueError("原表已变化，请重新粘贴")
             self.commit(*dlg.candidate)
-        dlg.deleteLater()
+        finally:
+            dlg.deleteLater()
 
     def fill(self,direction):
         selected = self.selectedRanges()
@@ -352,7 +393,7 @@ class Grid(QTableWidget):
         menu = QMenu(self)
         menu.addAction("列管理…",self.columns_dialog)
         for label, fn in [("撤销  Ctrl+Z", self.step),("重做  Ctrl+Y",lambda:self.step(True)),
-                          ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",lambda:self.paste_text(QApplication.clipboard().text())),
+                          ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",self.smart_paste),
                           ("含表头粘贴并替换整表",self.paste_all),("清空选区",lambda:self.selection(True)),
                           ("粘贴预览  Ctrl+Shift+V",self.preview_paste),
                           ("向下填充  Ctrl+D",lambda:self.fill("down")),
@@ -384,7 +425,7 @@ class Grid(QTableWidget):
             return
         key = QKeySequence.StandardKey
         for shortcut,fn in [(key.Undo,self.step),(key.Redo,lambda:self.step(True)),
-                            (key.Copy,self.selection),(key.Paste,lambda:self.paste_text(QApplication.clipboard().text())),
+                            (key.Copy,self.selection),(key.Paste,self.smart_paste),
                             (key.Delete,lambda:self.selection(True))]:
             if event.matches(shortcut):
                 self.safe(fn)

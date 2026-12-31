@@ -107,7 +107,7 @@ class LiveProject(QObject):
                 if d.auto and d.dirty:
                     d.timer.start(3000)
             return
-        editor = QAbstractItemView.state(d.table)
+        editor = QAbstractItemView.state(d.table.surface())
         if d.running() or getattr(d,"ai_busy",False):
             self.flag("磁盘有新版本 · 当前任务结束后再处理")
             self.queue()

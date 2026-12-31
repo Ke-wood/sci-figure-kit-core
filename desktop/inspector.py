@@ -53,18 +53,29 @@ def organize(doc,layout):
     row = QHBoxLayout(tools)
     row.setContentsMargins(0,0,0,0)
     for label,fn in (("列管理…",lambda:doc.table.columns_dialog()),
-                     ("追加行",lambda:doc.table.safe(lambda:doc.table.resize_grid("append"))),
+                     ("追加行",lambda:doc.table.safe(lambda:doc.table.resize_grid("append")
+                        if doc.table.surface() is doc.table else doc.table.inline.add_repeat())),
                      ("Analyze…",lambda:doc.analyze())):
         button = QPushButton(label)
+        if label=="追加行":
+            doc.append_button = button
         button.clicked.connect(fn)
         row.addWidget(button)
     layout.addWidget(doc.picker)
-    doc.replicate_button = QPushButton("分组与重复   ·   多级表头")
+    doc.replicate_button = QPushButton("分组与重复…")
+    switches = QWidget()
+    group_row = QHBoxLayout(switches)
+    group_row.setContentsMargins(0,0,0,0)
+    doc.inline_button = QPushButton("多级表头")
+    doc.inline_button.clicked.connect(lambda:doc.table.safe(doc.table.toggle_inline))
+    group_row.addWidget(doc.inline_button)
+    group_row.addWidget(doc.replicate_button)
+    doc.group_switches = switches
     from linked_status import LinkedStatus
     doc.linked_status = LinkedStatus(doc)
     doc.replicate_button.clicked.connect(lambda:doc.table.safe(doc.table.replicates_dialog))
     groups = [
-        ("table","数据表与选区",(tools,doc.replicate_button,doc.linked_status,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
+        ("table","数据表与选区",(tools,switches,doc.linked_status,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
                              doc.rerun,doc.qc_button,doc.pathway_button,doc.adjust_button,doc.correct)),
@@ -91,7 +102,7 @@ def show_sections(doc,kind,advanced=False):
     if kind=="table":
         visible.add("table")
         doc.linked_status.update_state()
-        doc.replicate_button.setVisible(doc.table.kind in ("Column","Grouped"))
+        doc.group_switches.setVisible(doc.table.kind in ("Column","Grouped"))
     if kind=="layout":
         visible.add("layout")
     if kind=="graph":

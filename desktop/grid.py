@@ -139,9 +139,11 @@ class Grid(QTableWidget):
         super().__init__()
         self.kind = layout(obj)
         self.downstream = lambda:[]
+        self.inline = None
         self.setObjectName("dataGrid")
         self.setAlternatingRowColors(True)
         header = self.horizontalHeader()
+        header.setDefaultSectionSize(144)
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(self.header_menu)
         self.past, self.future = [], []
@@ -153,6 +155,32 @@ class Grid(QTableWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.menu)
 
+    def surface(self):
+        return self.inline if self.inline is not None and not self.inline.isHidden() else self
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if getattr(self,"inline",None) is not None:
+            self.inline.setGeometry(self.rect())
+
+    def toggle_inline(self):
+        if self.surface() is self:
+            from inline_groups import Inline
+            if self.inline is None:
+                self.inline = Inline(self)
+                self.inline.hide()
+            self.inline.sync()
+            self.inline.setGeometry(self.rect())
+            self.inline.show()
+            self.inline.raise_()
+            self.inline.setFocus()
+            self.setFocusProxy(self.inline)
+        else:
+            self.setFocusProxy(None)
+            self.inline.hide()
+            self.setFocus()
+        self.itemSelectionChanged.emit()
+
     def render(self):
         cols, rows = self.state
         i,j = max(0,self.currentRow()), max(0,self.currentColumn())
@@ -161,13 +189,18 @@ class Grid(QTableWidget):
             self.setColumnCount(len(cols))
             self.setRowCount(len(rows))
             self.setHorizontalHeaderLabels(cols)
-            self.horizontalHeader().setSectionResizeMode(
-                QHeaderView.ResizeMode.Stretch if len(cols)<=4 else QHeaderView.ResizeMode.Interactive)
+            self.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
             for y,row in enumerate(rows):
                 for x,v in enumerate(row):
                     if v or len(rows)*len(cols)<=1000:
                         self.setItem(y,x,QTableWidgetItem(v))
             self.setCurrentCell(min(i,len(rows)-1),min(j,len(cols)-1))
+        if self.surface() is not self:
+            try:
+                self.inline.sync()
+                self.inline.raise_()
+            except ValueError:
+                self.toggle_inline()
 
     def commit(self, cols, rows, redraw=True):
         if (cols,rows) == self.state:
@@ -178,6 +211,8 @@ class Grid(QTableWidget):
         self.state = cols,rows
         if redraw:
             self.render()
+        elif self.surface() is not self:
+            self.inline.sync()
         self.edited.emit()
 
     def cell(self,item):
@@ -271,7 +306,8 @@ class Grid(QTableWidget):
         self.setRangeSelected(r,True)
 
     def summary(self):
-        selected = self.selectedRanges()
+        view = self.surface()
+        selected = view.selectedRanges()
         if not selected:
             return ""
         r = selected[0]
@@ -280,8 +316,10 @@ class Grid(QTableWidget):
         if count>10000:
             return f"已选 {count} 格"
         values = []
-        for row in rows[r.topRow():r.bottomRow()+1]:
-            for v in row[r.leftColumn():r.rightColumn()+1]:
+        for i in range(r.topRow(),r.bottomRow()+1):
+            for j in range(r.leftColumn(),r.rightColumn()+1):
+                cell = view.item(i,j)
+                v = cell.text() if cell else ""
                 try:
                     number = float(v)
                     if math.isfinite(number) and abs(number)<=1e100:
@@ -390,7 +428,9 @@ class Grid(QTableWidget):
         menu.deleteLater()
 
     def menu(self,pos):
+        from inline_groups import batch
         menu = QMenu(self)
+        menu.addAction("填充选区…",lambda:self.safe(lambda:batch(self,"value")))
         menu.addAction("列管理…",self.columns_dialog)
         for label, fn in [("撤销  Ctrl+Z", self.step),("重做  Ctrl+Y",lambda:self.step(True)),
                           ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",self.smart_paste),

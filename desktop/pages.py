@@ -246,6 +246,8 @@ class Pages(QWidget):
 
     def update_selection(self,page):
         if page is self.tabs.currentWidget():
+            self.inline_button.setText("多级表头" if page.surface() is page else "切回原表")
+            self.append_button.setText("追加行" if page.surface() is page else "增加重复")
             self.selection_info.setText("选区速览（含数值标签）\n"+page.summary())
             if hasattr(self,"current") and self.pages.get(self.current) is page:
                 self.update_context()
@@ -253,8 +255,10 @@ class Pages(QWidget):
     def update_context(self):
         page=self.table
         text="@ "+self.book.items[self.current]["name"]+f"  ·  {page.kind}  {page.rowCount()} × {page.columnCount()}"
-        if self.tabs.currentWidget() is page and page.selectedRanges():
-            r=page.selectedRanges()[0]
+        if self.tabs.currentWidget() is page and page.surface().selectedRanges():
+            r=page.surface().selectedRanges()[0]
+            if page.surface() is not page:
+                text+=" · 子列"
             text+=f"   R{r.topRow()+1}C{r.leftColumn()+1}:R{r.bottomRow()+1}C{r.rightColumn()+1}"
         self.context.setText(text)
 

@@ -54,6 +54,18 @@ def check(host,out):
         assert not image.isNull() and image.save(str(out/(label+".png")))
         return report.tables["Comparisons"],image.toImage()
     old,pic = run("before")
+    doc.inline_button.click()
+    assert grid.surface() is grid.inline
+    grid.inline.setCurrentCell(0,3)
+    QTest.keyClick(grid.inline,Qt.Key.Key_F2)
+    QTest.keyClicks(grid.inline.focusWidget(),"29")
+    QTest.keyClick(grid.inline.focusWidget(),Qt.Key.Key_Return)
+    QTest.qWait(150)
+    assert grid.state[1][0][1]=="29",grid.state
+    host.grab().save(str(out/"inline.png"))
+    grid.step()
+    doc.inline_button.click()
+    assert grid.surface() is grid
     editor = Replicates(grid)
     editor.table.item(2,4).setText("29")
     editor.grab().save(str(out/"editor.png"))

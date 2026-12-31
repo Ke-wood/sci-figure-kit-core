@@ -36,8 +36,11 @@ def context(doc,summary=False):
                 rows=sum(any(v.strip() for v in row) for row in table["rows"]),
                 methods={key:title for key,(title,formats,_) in METHODS.items()
                          if key!="describe" and layout(table) in formats})
-    if len(chain)==1 and doc.table.selectedRanges():
-        r=doc.table.selectedRanges()[0]
+    if len(chain)==1 and doc.table.surface().selectedRanges():
+        r=doc.table.surface().selectedRanges()[0]
+        if doc.table.surface() is not doc.table:
+            result["selection_view"]="replicate subcolumns"
+            result["replicates_per_group"]=doc.table.inline.n
         result["selection_bounds"]=[r.topRow()+1,r.leftColumn()+1,r.bottomRow()+1,r.rightColumn()+1]
     if len(chain)>1:
         analysis=items[chain[1]]

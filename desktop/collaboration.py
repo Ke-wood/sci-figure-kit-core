@@ -79,7 +79,7 @@ def graph_change(doc,cmd):
     require(isinstance(patch,dict) and set(patch)<={"title","font","stroke","marker","grid","theme","fine"})
     fine = patch.get("fine",{})
     require(isinstance(fine,dict) and set(fine)<={"colors","ink","line","opacity","width","cap","publication",
-            "press","axes","symbols","layers","composition","group_legend","moves","labels"},"不支持该精修参数")
+            "press","axes","symbols","native","layers","composition","group_legend","moves","labels"},"不支持该精修参数")
     if "view" in cmd:
         key = cmd["view"]
         if plan:
@@ -89,7 +89,7 @@ def graph_change(doc,cmd):
         else:
             require(key in STYLES,"不支持此分布图")
             obj["style"] = key
-        for field in ("layers","composition","labels","moves"):
+        for field in ("native","layers","composition","labels","moves"):
             style.get("fine",{}).pop(field,None)
     if "points" in cmd:
         require(not plan and type(cmd["points"]) is bool,"当前图不支持该点设置")

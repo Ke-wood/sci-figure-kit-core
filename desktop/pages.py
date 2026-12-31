@@ -659,6 +659,7 @@ class Pages(QWidget):
             fine = obj.get("appearance",{}).get("fine",{})
             if self.sender() is self.chart:
                 fine.pop("layers",None)
+                fine.pop("native",None)
             else:
                 for group in fine.get("layers",{}).values():
                     if "points" in group:

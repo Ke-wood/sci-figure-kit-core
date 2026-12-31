@@ -79,6 +79,8 @@ def inspect_render(fig,folder,style,audit):
                         if len(x)>3 and abs(x@np.roll(y,1)-y@np.roll(x,1))>0:
                             interval = True
     hints = print_checks(300,min(sizes,default=None),min(widths,default=spec.get("stroke_pt")))
+    if fine.get("native",{}).get("sig",{}).get("hidden"):
+        hints.append("显著性标注已隐藏，请核对统计说明")
     if collision:
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
     result = audit.get("template_result",{})

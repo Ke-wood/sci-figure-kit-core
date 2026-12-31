@@ -31,7 +31,7 @@ def observations(ax,method,fine):
                         linewidths=0,zorder=2.1))
     if method in ("fit","dose") or len(names)!=len(dots):
         names = [""]*len(dots)
-    if method in ("games","tukey") and fine.get("layers"):
+    if any(hasattr(c,"group_name") for c in dots) and method in ("games","tukey","welch","oneway","welch_anova"):
         names = [getattr(c,"group_name","") for c in dots]
     if method in ("pca","describe"):
         names = [getattr(c,"group_name","") for c in dots]
@@ -217,12 +217,16 @@ def write_map(fig,method,prepared,path):
             gid = line.get_gid() or ""
             if gid.startswith("ci-"):
                 add("error","",line.get_window_extent(renderer).extents)
-            if gid.startswith("sig-bracket-"):
+            if gid.startswith("sig-bracket-") and line.get_visible():
                 add("sig",gid.replace("bracket","label"),line.get_window_extent(renderer).extents,"显著性括号")
+    from native_render import hit_boxes
+    for role,name,bounds in hit_boxes(fig):
+        add("native",role+":"+name,bounds,name)
     for col,name in dots:
         for x,y in col.get_offset_transform().transform(col.get_offsets()):
             if col.axes.bbox.contains(x,y):
                 add("point",name,(x-3,y-3,x+3,y+3))
     for t,kind,key,label in targets:
-        add(kind,key,t.get_window_extent(renderer).extents,label)
+        if t.get_visible():
+            add(kind,key,t.get_window_extent(renderer).extents,label)
     path.write_text(json.dumps(hits,ensure_ascii=False,allow_nan=False),"utf8")

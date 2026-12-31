@@ -139,7 +139,8 @@ class GraphPanel(QWidget):
         groups = self.fine.group
         names = [groups.itemText(i) for i in range(groups.count())]
         self.hybrid.setVisible(True)
-        self.layers.bind(dict(obj,appearance=style),names if method in (None,"games","tukey") else [])
+        self.layers.has_sig = method in ("games","tukey") or plan.get("annotation") in ("letters","brackets")
+        self.layers.bind(dict(obj,appearance=style),names if method in (None,"games","tukey","welch","oneway","welch_anova") else [])
         self.loading = False
         self.show()
         self.setEnabled(not plan or bool(report.snapshot))
@@ -199,7 +200,7 @@ class GraphPanel(QWidget):
         if self.fine.data:
             style["fine"] = deepcopy(self.fine.data)
             if self.sender() is self.view:
-                for field in ("moves","labels","layers"):
+                for field in ("moves","labels","layers","native"):
                     self.fine.data.pop(field,None)
                     style["fine"].pop(field,None)
             if self.sender() is self.view and ("ma" in (style["view"],obj.get("appearance",{}).get("view"))):
@@ -235,6 +236,9 @@ class GraphPanel(QWidget):
 
     def inspect(self,item):
         kind,key,_,_ = item
+        if kind=="native":
+            from native_ui import Editor
+            return Editor(self,key).exec()
         if kind=="hybrid":
             from hybrid_ui import edit
             return edit(self,int(key))

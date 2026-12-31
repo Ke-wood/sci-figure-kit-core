@@ -87,8 +87,13 @@ def figure(folder,style):
                 writer.writerow([name,len(values),mean,lo,hi,kind,2000 if kind=="Bootstrap" else "",
                                  42 if kind=="Bootstrap" else ""])
         return result
+    draw = None
+    fine = style.get("fine",{})
+    if method in INDEPENDENT and (fine.get("layers") or fine.get("native",{}).get("groups")):
+        from native_render import grouped
+        draw = grouped(style,template("series_plot.py")["draw"])
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None,
-                         display=kind,summarize=summary)
+                         display=kind,summarize=summary,draw_groups=draw)
 
 
 def decorate(fig,style,group=False,matrix=False):
@@ -273,6 +278,9 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 from hybrid import paint
                 paint(fig,fine["hybrid"])
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
+            if method in INDEPENDENT+GROUP_EFFECTS:
+                from native_render import finish
+                finish(fig,fine,style["title"].strip())
             if preview or panel_mm:
                 fig.canvas.print_png(folder/"preview.png",pil_kwargs={"compress_level":1})
                 from preflight import inspect_render

@@ -13,6 +13,8 @@ description: 科研数据分析、出图、改图、误差标注、组学、论�
 4. 样式从原生图层、Hybrid Graph 到 Custom Renderer 逐级按需要选择。允许自由组合每组图层和左右位置。尊重用户显式指定的纯点、纯柱等展示。交付可编辑项目时注明工作台打开目录、哪些图层是固定图像。没有连接运行中窗口时，不声称实时控制。
 5. 交付前检查结果来源、单位、图例、裁切、色觉、字体、灰阶及 proof.json 或 warnings.json，并实际查看最终图。报告方法、效应量、误差定义和局限，区分示例和真实数据。
 
+工作台 Graph 的[原生图层](desktop/README.md#原生图层)按真实组名编辑。外观参数 `fine.layers` 控制组合，`fine.native.groups` 控制每组各层样式。例如在 Welch 和单因素 ANOVA 图中用 `{"layers":{"Control":["box","points"]},"native":{"groups":{"Control":{"points":{"packing":"right","shift":22,"scale":75}}}}}` 作为 fine，保留统计中心和误差并在箱体右侧排空心点。替换示例组名，保留其他组配置。已有比较可以用 `fine.native.sig` 设置外观和显隐，禁止手填或改写统计值。
+
 ## 实时协作
 
 用户要求操作正在运行的工作台时，先读 [本机实时协作](references/live.md)。有授权连接时用 figure.py live state 核对当前对象与选区，使用同一 revision 预检并提交，随后核验实际结果。过期指令不得盲目重放。不要将连接码写进对话或项目。没有连接时明确区分离线项目和窗口状态。跨图请求先核对 context.canvases 中的目标与来源，使用 batch 预检，按授权通过 review 送工作台对照或 apply 提交。失败时保留人工修改。

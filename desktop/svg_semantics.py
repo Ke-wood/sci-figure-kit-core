@@ -16,6 +16,9 @@ def mark(fig):
             group = getattr(artist,"sf_group",None)
             suffix = "" if group is None else "-group-"+str(group+1)
             artist.set_gid(f"sfk-axis-{i+1}-{role}-{idx}{suffix}")
+        for artist in ax.get_children():
+            if hasattr(artist,"sf_role"):
+                tag(artist,artist.sf_role)
         for c in ax.containers:
             if isinstance(c,BarContainer):
                 for bar in c.patches:

@@ -10,6 +10,8 @@ PRESETS = {"dot":[],"bar":["bar"],"box":["box"],"violin":["density"],"raincloud"
 
 def layers(obj,name):
     kind = obj.get("appearance",{}).get("view")
+    if kind in ("bar","dot"):
+        return obj.get("appearance",{}).get("fine",{}).get("layers",{}).get(name,PRESETS[kind]+["points"])
     base = PRESETS.get(kind,[]) + ["points"] if kind in ("points","raincloud","box","violin") else (
         PRESETS[obj["style"]]+(["points"] if obj["points"] else []))
     return obj.get("appearance",{}).get("fine",{}).get("layers",{}).get(name,base)
@@ -19,6 +21,8 @@ class Layers(Section):
     def __init__(self,panel):
         super().__init__("分组图层 · 自由叠加")
         self.panel = panel
+        self.names = []
+        self.has_sig = False
         tip = QLabel("点为原始观测，中心为统计量标记。默认保留误差，快捷组合可关闭。")
         row = QHBoxLayout()
         self.scope = QComboBox()

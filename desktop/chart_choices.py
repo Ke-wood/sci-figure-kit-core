@@ -28,6 +28,7 @@ def variant(obj,plan,key):
     style = deepcopy(resolve(obj,plan) if obj else defaults(plan))
     fine = style.setdefault("fine",{})
     fine.pop("layers",None)
+    fine.pop("native",None)
     fine.pop("composition",None)
     current = style["view"] if plan else (obj or {}).get("style","dot")
     if current!=key:

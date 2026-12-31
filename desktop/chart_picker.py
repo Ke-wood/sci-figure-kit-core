@@ -274,7 +274,8 @@ else:
             items.update(raw="仅散点",bars_only="仅柱",bar_box="柱＋箱线",box_only="仅箱线")
         custom = (obj or {}).get("appearance",{}).get("fine",{}).get("layers")
         composition = (obj or {}).get("appearance",{}).get("fine",{}).get("composition")
-        if custom or composition:
+        native = (obj or {}).get("appearance",{}).get("fine",{}).get("native")
+        if custom or composition or native:
             items = {"custom":"当前组合 · 自定义图层",**items}
         cards = []
         for choice in items:
@@ -285,6 +286,8 @@ else:
                 key = obj["appearance"]["view"] if plan else obj["style"]
             card = dict(style=variant(obj,plan,key))
             if choice=="custom":
+                if native:
+                    card["style"]["fine"]["native"] = native
                 if custom:
                     card["style"]["fine"]["layers"] = custom
                 if composition:

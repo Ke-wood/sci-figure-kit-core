@@ -73,6 +73,9 @@ def prepare_page(folder,item):
             fine.pop("group_legend",None)
         if colors and groups:
             fine["colors"] = {name:colors[name] for name in groups}
+            for roles in fine.get("native",{}).get("groups",{}).values():
+                for layer in roles.values():
+                    layer.pop("ink",None)
             # A per-point override must not contradict the page legend.
             for spec in fine.get("symbols",{}).values():
                 if spec.get("fill")!="none":

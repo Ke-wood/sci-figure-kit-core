@@ -6,7 +6,7 @@ from canvas_view import MOVABLE
 from layout_geometry import ALIGN_MODES,align
 
 ROLE = Qt.ItemDataRole.UserRole
-NAMES = dict(text="文字",title="标题",sig="显著性",legend="图例",axis="坐标轴",
+NAMES = dict(native="原生图层 · 双击编辑",text="文字",title="标题",sig="显著性",legend="图例",axis="坐标轴",
              point="数据点",error="误差线",group="组",panel="分图",note="独立标注",hybrid="自定义层 · 上方在前")
 
 
@@ -166,6 +166,12 @@ class Layers(QWidget):
                 ident = ("hybrid",str(i))
                 entries[ident] = label
                 self.handles[ident] = ("hybrid",str(i),[],label)
+            if getattr(p.panel,"layers",None):
+                from native_ui import entries as native_entries
+                for key,label in native_entries(p.panel):
+                    ident = ("native",key)
+                    entries[ident] = label
+                    self.handles[ident] = ("native",key,[],label)
             for h in p.hits:
                 kind,key,_,text = h
                 ident = (kind,key)

@@ -62,6 +62,10 @@ def validate_fine(fine):
         raise ValueError("精修参数无效")
     validate_canvas(fine)
     for key,value in fine.items():
+        if key=="native":
+            from native_layers import validate
+            validate(value)
+            continue
         if key=="hybrid":
             from hybrid import validate
             validate(value)

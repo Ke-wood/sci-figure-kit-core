@@ -102,6 +102,8 @@ def descriptive(data,style,distribution=None):
         low,high = e if isinstance(e,list) else (m-e,m+e)
         layers = fine.get("layers",{}).get(name)
         density = "density" in layers if layers is not None else data["chart"] in ("violin","raincloud")
+        if density and (len(values)<5 or min(values)==max(values)) and layers is not None and set(layers)-{"half"}=={"density","no_center","no_error"}:
+            raise ValueError(name+" 的密度需要至少五个有变异观测")
         omitted |= density and (len(values)<5 or min(values)==max(values))
         if ("bar" in layers if layers is not None else data["chart"]=="bar"):
             ax.bar(i,m,width=.62,color=color,alpha=.32)
@@ -126,6 +128,7 @@ def descriptive(data,style,distribution=None):
             ax.plot(center,m,"o",ms=5,color="#223548",mfc=color,zorder=3)
         for artist in ax._children[start:]:
             artist.sf_group = i
+            artist.group_name = name
         if fine.get("group_legend"):
             from matplotlib.lines import Line2D
             handles.append(Line2D([],[],marker="o",ls="",color=color,label=name))

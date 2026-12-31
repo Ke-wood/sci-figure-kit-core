@@ -76,7 +76,8 @@ class Canvas(QWidget):
                 if kind in MOVABLE:
                     return item
                 score = ((x-a-w/2)/pad)**2+((y-b-h/2)/dy)**2 if kind=="point" else (
-                    30 if kind=="error" else 40 if kind=="axis" else 50)
+                    30 if kind=="error" else 40 if kind=="axis" else
+                    45+min(4,w*h*10) if kind=="native" else 50)
                 if score<distance:
                     distance,best = score,item
         return best

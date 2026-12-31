@@ -127,7 +127,7 @@ class Pages(QWidget):
         self.manager_button.clicked.connect(lambda:self.manage_contrasts())
         layout.addWidget(self.manager_button)
         from chart_picker import open_picker
-        self.picker = QPushButton("选择图型 · 当前数据预览…")
+        self.picker = QPushButton("Graph · 结果与候选图并排预览…")
         self.picker.clicked.connect(lambda:open_picker(self))
         layout.addWidget(self.picker)
         self.variant = QPushButton("＋ 同一结果新建图形")

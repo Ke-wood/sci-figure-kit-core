@@ -180,6 +180,9 @@ def install_menu(host,bar,action,mode):
             return
         items = doc.book.items
         chain = doc.book.lineage(doc.current)
+        if mode=="graph" and not doc.picker.isHidden():
+            menu.addAction("结果与候选图并排预览…",host.gallery)
+            menu.addSeparator()
         if mode=="graph" and items[doc.current]["kind"]!="graph":
             menu.addAction("打开一张图以组合 Mod").setEnabled(False)
             return

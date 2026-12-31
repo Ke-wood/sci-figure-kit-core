@@ -141,6 +141,11 @@ def install(d):
                 if d.catalog.item(i).data(Qt.ItemDataRole.UserRole)==d.method.currentData():
                     selected = i
             d.catalog.setCurrentRow(selected)
+            d.run.setEnabled(selected>=0)
+            if selected<0:
+                d.matches.setText("请选择匹配的方法" if d.catalog.count() else "未找到方法，请调整搜索条件")
+            else:
+                d.matches.setText(f"{d.catalog.count()} / {d.method.count()}   ·   当前表格格式支持")
 
     def populate(*_):
         query = d.find_method.text().casefold().strip()
@@ -157,7 +162,6 @@ def install(d):
                 item.setToolTip(title)
                 item.setData(Qt.ItemDataRole.UserRole,key)
                 d.catalog.addItem(item)
-            d.matches.setText(f"{d.catalog.count()} / {d.method.count()}   ·   当前表格格式支持")
         sync()
 
     def rebuild(*_):
@@ -173,6 +177,11 @@ def install(d):
             d.method.setCurrentIndex(d.method.findData(item.data(Qt.ItemDataRole.UserRole)))
 
     d.catalog.currentItemChanged.connect(choose)
+    def reveal(*_):
+        if d.catalog.currentRow()<0:
+            d.category.setCurrentIndex(0)
+            d.find_method.clear()
+    d.method.activated.connect(reveal)
     d.find_method.textChanged.connect(populate)
     d.category.currentIndexChanged.connect(populate)
     d.source.currentIndexChanged.connect(rebuild)

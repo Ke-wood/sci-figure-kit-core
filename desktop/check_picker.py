@@ -15,14 +15,27 @@ def pick(d):
         assert monotonic()-start<90
     d.receive()
     assert all(b.isEnabled() for b in d.cards),[b.toolTip() for b in d.cards]
+    panel = d.results
+    assert panel.table.model().rowCount()>0 and panel.preview.source is not None
+    for i in range(panel.choice.count()):
+        panel.choice.setCurrentIndex(i)
+        assert panel.table.model().rows is panel.tables[panel.choice.currentData()]
+    panel.choice.setCurrentIndex(0)
     if dest and not d.apply.isVisible():
         d.grab().save(str(dest/"Picker.png"))
     d.search.setText("no-matching-chart-123")
+    assert panel.preview.source is None
     assert d.index is None and not d.create.isEnabled() and not d.apply.isEnabled()
     d.search.setText(key)
     assert d.index is not None and not d.cards[d.index].isHidden()
     d.search.clear()
     d.cards[list(d.items).index(key)].click()
+    assert panel.preview.source and not panel.preview.source.isNull()
+    if key=="model_roc":
+        assert "Validation" in panel.tables
+        panel.choice.setCurrentIndex(panel.choice.findData("Validation"))
+        QApplication.processEvents()
+        d.grab().save(str(Path(sys.argv[1])/"Logistic.png"))
     (d.apply if key=="box" else d.create).click()
     return d.result()
 

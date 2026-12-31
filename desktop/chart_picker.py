@@ -30,13 +30,15 @@ else:
     from PySide6.QtWidgets import (QDialog,QLabel,QVBoxLayout,QHBoxLayout,QGridLayout,QPushButton,
                                    QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup,QLineEdit)
     from analyze import python_path
+    from result_preview import Results,descriptive_tables
+    from PySide6.QtWidgets import QSplitter
     from chart_choices import choices,variant
     from linked import summarize
     from sheet_formats import descriptive
 
 
     class Picker(QDialog):
-        def __init__(self,parent,root,title,items,replace):
+        def __init__(self,parent,root,title,items,replace,tables=None,caption=""):
             super().__init__(parent)
             self.root = root
             self.items = items
@@ -76,8 +78,8 @@ else:
             self.cards = []
             self.hints = {}
             screen = self.screen().availableGeometry()
-            cols = min(len(items),3 if screen.width()>=1050 else 2)
-            width = min(306,max(195,(screen.width()-120)//cols))
+            cols = min(len(items),2 if screen.width()>=970 else 1)
+            width = min(300,max(190,(screen.width()-510)//cols))
             for i,(key,label) in enumerate(items.items()):
                 b = QToolButton()
                 b.setFixedSize(width,int(width*.75))
@@ -96,7 +98,13 @@ else:
             self.group.idClicked.connect(self.choose)
             self.search.textChanged.connect(self.filter_cards)
             scroll.setWidget(holder)
-            box.addWidget(scroll)
+            self.results = Results(tables or {},caption)
+            self.split = QSplitter(Qt.Orientation.Horizontal)
+            self.split.setChildrenCollapsible(False)
+            self.split.addWidget(self.results)
+            self.split.addWidget(scroll)
+            self.split.setSizes([430,width*cols+48])
+            box.addWidget(self.split,1)
             row = QHBoxLayout()
             box.addLayout(row)
             cancel = QPushButton("取消")
@@ -117,7 +125,7 @@ else:
             self.create.clicked.connect(lambda:self.finish(False))
             row.addWidget(self.create)
             self.filter_cards("")
-            self.resize(width*cols+78,min(screen.height()-95,int(width*.75)*min(2,(len(items)+cols-1)//cols)+190))
+            self.resize(min(screen.width()-60,width*cols+510),min(screen.height()-85,780))
             self.proc = QProcess(self)
             self.proc.setWorkingDirectory(str(root))
             self.proc.readyReadStandardOutput.connect(self.receive)
@@ -143,6 +151,7 @@ else:
                     self.cards[self.index].setChecked(False)
                     self.group.setExclusive(True)
                 self.index = None
+                self.results.select("",None,[])
                 for button in (self.create,self.apply,self.enlarge):
                     button.setEnabled(False)
                 for i in visible:
@@ -209,6 +218,8 @@ else:
 
         def choose(self,index):
             self.index = index
+            pix = QPixmap(str(self.root/f"card-{index}.png"))
+            self.results.select(self.cards[index].text().replace("&&","&"),pix,self.hints.get(index,[]))
             self.enlarge.setEnabled(True)
             self.apply.setEnabled(True)
             self.create.setEnabled(True)
@@ -293,7 +304,14 @@ else:
             cards.append(card)
         (root/"cards.json").write_text(json.dumps(cards,allow_nan=False),"utf8")
         title = table["name"]+"   /   "+(analysis.get("name") or "描述统计 · Mean ± SD")
-        dlg = Picker(doc.tabs,root,title,items,bool(obj))
+        if plan:
+            from methods import METHODS
+            caption = METHODS[plan["method"]][0]+" · "+plan["interval"]
+            tables = dict(report.tables)
+        else:
+            caption = "Median [Q1, Q3]" if error=="IQR" else "Mean ± "+error
+            tables = descriptive_tables(groups,error)
+        dlg = Picker(doc.tabs,root,title,items,bool(obj),tables,caption)
         try:
             if not dlg.exec() or dlg.index is None:
                 return

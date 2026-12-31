@@ -2,7 +2,7 @@
 from PySide6.QtCore import QPointF,QRectF,Qt
 from PySide6.QtGui import QColor,QPen
 from PySide6.QtWidgets import QComboBox,QLineEdit,QDoubleSpinBox,QLabel
-from layout_notes import KINDS,geometry
+from layout_notes import KINDS,geometry,attach,frame
 from alignment import align,draw_guides
 from note_paint import paint,bounds
 
@@ -53,6 +53,11 @@ def setup(tools,template,form):
     form.addRow(hint)
     tools.buttons(form,[("开始放置",lambda:tools.page.notes.arm()),("更新选中",lambda:tools.page.notes.edit())])
     tools.buttons(form,[("移除标注",lambda:tools.page.notes.remove())])
+    tools.anchor = QComboBox()
+    tools.anchor.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    form.addRow("跟随分图",tools.anchor)
+    tools.buttons(form,[("应用绑定",lambda:tools.page.notes.bind_to(tools.anchor.currentData())),
+                        ("恢复页面坐标",lambda:tools.page.notes.bind_to(None))])
 
 
 class Notes:
@@ -98,6 +103,15 @@ class Notes:
         self.page.setFocus()
         self.page.setCursor(Qt.CursorShape.CrossCursor)
         self.tools.info.setText("正在放置 · "+KINDS[self.pending["kind"]])
+
+    def bind_to(self,key):
+        if self.index is None:
+            raise ValueError("请先选中一项标注")
+        i = self.index
+        data = self.data.copy()
+        data[i] = attach(self.page.item,data[i],key)
+        self.page.change(annotations=data)
+        self.select(i)
 
     def edit(self):
         if self.index is None:
@@ -169,7 +183,8 @@ class Notes:
                     event.modifiers() & Qt.KeyboardModifier.AltModifier,5/self.page.frame()[1])
             else:
                 self.guides = (None,None)
-            self.draft = dict(n,x=n["x"]+delta.x()/W,y=n["y"]+delta.y()/H)
+            _,_,width,height = frame(item,n.get("anchor"))
+            self.draft = dict(n,x=n["x"]+delta.x()/width,y=n["y"]+delta.y()/height)
         else:
             k = self.pending["kind"]
             if k in ("box","inset"):
@@ -182,11 +197,12 @@ class Notes:
         self.page.update()
 
     def inset(self,n):
+        from page_style import panel_height
         item = self.page.item
         x,y,w,h = geometry(item,n)
         for p in item["panels"]:
             margin = 6 if item["labels"] else 0
-            r = QRectF(p["x"],p["y"]+margin,p["w"],p["h"]-margin)
+            r = QRectF(p["x"],p["y"]+margin,p["w"],panel_height(item,p)-margin)
             if r.contains(QRectF(x,y,w,h)):
                 crop = [(x-r.x())/r.width(),(y-r.y())/r.height(),w/r.width(),h/r.height()]
                 X = x+w+3 if x+w*3+3<=item["width"] else max(0,x-w*2-3)
@@ -207,7 +223,7 @@ class Notes:
         else:
             data[i] = n
         self.page.change(annotations=data)
-        self.index = i
+        self.select(i)
 
     def draw(self,painter):
         page = self.page

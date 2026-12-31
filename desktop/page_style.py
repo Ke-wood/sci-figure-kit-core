@@ -6,7 +6,7 @@ from press import INDEPENDENT,PROFILES
 from graph_style import COLORS
 
 STYLE_KEYS = {"family","font_pt","stroke_pt"}
-EXTRAS = {"profile","lock","legend","share_y","axis_groups","panel_styles"}
+EXTRAS = {"profile","lock","legend","share_y","axis_groups","panel_styles","legend_sources"}
 
 
 def validate(uniform):
@@ -45,6 +45,11 @@ def prepare_page(folder,item):
     names = [group_names(root) for root in roots]
     if cfg.get("share_y") and not all(names):
         raise ValueError("共享 Y 轴仅适用于同量纲描述图和独立组均值图")
+    if "legend_sources" in cfg:
+        members = set(cfg["legend_sources"])
+        names = [group if p["graph"] in members else [] for p,group in zip(item["panels"],names)]
+        if any(not group and p["graph"] in members for p,group in zip(item["panels"],names)):
+            raise ValueError("选中图例成员不支持按组名着色，请核对来源图")
     colors = {}
     if cfg.get("lock"):
         palette = profile.get("palette",COLORS[cfg.get("theme","color")])
@@ -62,9 +67,9 @@ def prepare_page(folder,item):
             style["theme"] = "color"
         if "theme" in cfg:
             style["theme"] = cfg["theme"]
-        if colors and any(g["series"] for g in fine.get("composition",{}).get("groups",{}).values()):
+        if colors and groups and any(g["series"] for g in fine.get("composition",{}).get("groups",{}).values()):
             raise ValueError("多系列已按系列着色，请关闭整页按来源组锁色与图例")
-        if cfg.get("legend"):
+        if cfg.get("legend") and (groups or "legend_sources" not in cfg):
             fine.pop("group_legend",None)
         if colors and groups:
             fine["colors"] = {name:colors[name] for name in groups}

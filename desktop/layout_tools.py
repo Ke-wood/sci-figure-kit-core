@@ -96,12 +96,22 @@ class PageSettings:
             box.toggled.connect(self.live_update)
         self.live.toggled.connect(self.live_update)
         self.buttons(style,[("应用到所选",lambda:self.local_style(False)),("还原所选",lambda:self.local_style(True))])
+        from PySide6.QtWidgets import QLabel
+        self.legend_scope = QLabel()
+        self.legend_scope.setWordWrap(True)
+        style.addRow(self.legend_scope)
+        self.buttons(style,[("所选共享图例",lambda:self.scope_legend(True)),("整页共享图例",lambda:self.scope_legend(False))])
+        self.buttons(style,[("选中图例成员",self.select_legend),("关闭共享图例",self.clear_legend)])
         self.buttons(style,[("仅应用到本页",self.unify),("还原样式",lambda:self.page.change(
             uniform={k:v for k,v in self.page.item["uniform"].items() if k=="axis_groups"}))])
         return position
 
     def load_settings(self):
         item = self.page.item
+        scope = item["uniform"].get("legend_sources")
+        members = [chr(65+i) if item["labels"] else str(i+1) for i,p in enumerate(item["panels"])
+                   if scope is None or p["graph"] in scope]
+        self.legend_scope.setText("共享图例 · "+ "、".join(members) if item["uniform"].get("legend") else "未共享图例")
         self.busy = True
         self.profile.setCurrentIndex(max(0,self.profile.findData(item["uniform"].get("profile"))))
         for key,box in self.linked.items():
@@ -138,6 +148,40 @@ class PageSettings:
         from axis_dialog import edit
         edit(self.page,axis)
 
+    def scope_legend(self,selected):
+        from press import INDEPENDENT
+        page = self.page
+        panels = page.item["panels"]
+        indexes = sorted(page.selected) if selected else range(len(panels))
+        ids = list(dict.fromkeys(panels[i]["graph"] for i in indexes))
+        if not ids:
+            raise ValueError("请先选择需要共享图例的分图")
+        items = self.doc.book.items
+        if any(items[items[k]["source"]].get("plan",{}).get("method","describe") not in INDEPENDENT for k in ids):
+            raise ValueError("请限选描述图或独立组均值图")
+        cfg = dict(page.item["uniform"],legend=True,lock=True)
+        if selected:
+            cfg["legend_sources"] = ids
+        else:
+            cfg.pop("legend_sources",None)
+        page.change(uniform=cfg)
+
+    def clear_legend(self):
+        cfg = self.page.item["uniform"].copy()
+        if cfg.pop("legend_sources",None):
+            cfg.pop("lock",None)
+        cfg.pop("legend",None)
+        self.page.change(uniform=cfg)
+
+    def select_legend(self):
+        cfg = self.page.item["uniform"]
+        if not cfg.get("legend"):
+            raise ValueError("当前未共享图例")
+        ids = cfg.get("legend_sources")
+        self.page.notes.clear()
+        self.page.selected = {i for i,p in enumerate(self.page.item["panels"]) if not ids or p["graph"] in ids}
+        self.page.sync()
+
     def local_style(self,reset):
         if not self.page.selected:
             raise ValueError("请先选中分图")
@@ -168,6 +212,8 @@ class PageSettings:
         if self.profile.currentData():
             style["profile"] = self.profile.currentData()
         style.update({k:True for k,v in self.linked.items() if v.isChecked()})
+        if style.get("legend") and "legend_sources" in self.page.item["uniform"]:
+            style["legend_sources"] = self.page.item["uniform"]["legend_sources"]
         if style.get("share_y") or style.get("lock"):
             from press import INDEPENDENT
             items = self.doc.book.items

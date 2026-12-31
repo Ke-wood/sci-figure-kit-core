@@ -103,6 +103,13 @@ class LayoutPage(QWidget):
 
     def change(self,**fields):
         old = self.item
+        if "panels" in fields and "annotations" not in fields and old.get("annotations"):
+            from layout_notes import attach
+            keep = {p["graph"] for p in fields["panels"]}
+            notes = [attach(old,n,None) if "anchor" in n and n["anchor"] not in keep else n
+                     for n in old["annotations"]]
+            if notes!=old["annotations"]:
+                fields["annotations"] = notes
         if "panels" in fields and "uniform" not in fields:
             from page_axes import prune
             updated = prune(old["uniform"],{p["graph"] for p in fields["panels"]})
@@ -556,6 +563,13 @@ class LayoutTools(QWidget,PageSettings):
     def bind(self,page):
         self.page = page
         self.load_settings()
+        self.anchor.clear()
+        self.anchor.addItem("整页",None)
+        for i,panel in enumerate(page.item["panels"]):
+            prefix = chr(65+i) if page.item["labels"] else str(i+1)
+            self.anchor.addItem(prefix+" · "+self.doc.book.items[panel["graph"]]["name"],panel["graph"])
+        if page.notes.index is not None and page.notes.index<len(page.notes.data):
+            self.anchor.setCurrentIndex(max(0,self.anchor.findData(page.notes.data[page.notes.index].get("anchor"))))
         links = [axis.upper()+" 轴  "+"、".join(chr(65+i) if page.item["labels"] else str(i+1)
                  for i in sorted(group)) for axis in ("x","y") for group in self.axis_sets(axis)]
         self.axis_info.setText("共轴组  "+"   /   ".join(links) if links else "当前各分图坐标轴独立")

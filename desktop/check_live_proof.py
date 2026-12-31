@@ -66,6 +66,25 @@ def run(host,out):
     p.selected = {1}
     d.layout_tools.peers("y")
     assert p.selected=={0,1}
+    from layout_notes import geometry
+    p.change(height=106)
+    d.layout_tools.scope_legend(True)
+    p.selected.clear()
+    d.layout_tools.select_legend()
+    assert p.selected=={0,1}
+    p.change(annotations=[dict(kind="text",x=.09,y=.08,text="Sample",font=9,stroke=1,color="#224466")])
+    p.notes.select(0)
+    p.notes.bind_to(a)
+    x = geometry(p.item,p.notes.data[0])[0]
+    panels = p.item["panels"]
+    p.change(panels=[dict(panels[0],x=5),panels[1]])
+    assert abs(geometry(p.item,p.notes.data[0])[0]-x-2)<1e-8
+    p.selected = {0}
+    p.remove()
+    assert "anchor" not in p.notes.data[0]
+    p.travel()
+    assert p.notes.data[0]["anchor"]==a
+    d.layout_tools.select_legend()
     d.layout_tools.selector.setCurrentIndex(3)
     wait(lambda:not p.job.proc and not p.job.delay.isActive())
     assert p.job.images,p.job.message
@@ -75,6 +94,7 @@ def run(host,out):
     p.job.start(out/"figure.svg")
     wait(lambda:not p.job.proc)
     assert (out/"figure.svg").stat().st_size>1000,p.job.message
+    assert "Sample" in (out/"figure.svg").read_text("utf8")
     assert report.snapshot["sha256"]==saved
     write_project(out/"project",d.data(),None)
     assert read_project(out/"project")[0]==d.data()

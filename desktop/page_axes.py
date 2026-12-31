@@ -6,6 +6,11 @@ from publication_spec import validate_publication
 def validate(item):
     cfg = item["uniform"]
     ids = {p["graph"] for p in item["panels"]}
+    if "legend_sources" in cfg:
+        scope = cfg["legend_sources"]
+        if (not cfg.get("legend") or not isinstance(scope,list) or not scope or
+                not all(isinstance(k,str) and k in ids for k in scope) or len(set(scope))!=len(scope)):
+            raise ValueError("共享图例成员无效")
     groups = cfg.get("axis_groups",[])
     if not isinstance(groups,list):
         raise ValueError("坐标轴组无效")
@@ -31,6 +36,13 @@ def validate(item):
 
 def prune(cfg,ids,axis=None):
     out = dict(cfg)
+    if not axis and "legend_sources" in cfg:
+        keep = [k for k in cfg["legend_sources"] if k in ids]
+        if keep:
+            out["legend_sources"] = keep
+        else:
+            for key in ("legend_sources","legend","lock"):
+                out.pop(key,None)
     if "axis_groups" in cfg:
         groups = []
         for g in cfg["axis_groups"]:

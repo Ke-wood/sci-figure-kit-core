@@ -6,9 +6,32 @@ KINDS = dict(text="文字",arrow="箭头",line="连接线",box="矩形框",scale
 PT = 25.4/72
 
 
+def frame(item,anchor=None):
+    if anchor is None:
+        return 0,0,item["width"],item["height"]
+    matches = [p for p in item["panels"] if p["graph"]==anchor]
+    if len(matches)!=1:
+        raise ValueError("标注需要唯一分图。请先解绑，或将重复源图另存为独立图形。")
+    p = matches[0]
+    return p["x"],p["y"],p["w"],p["h"]
+
+
+def attach(item,n,anchor):
+    x,y,w,h = geometry(item,n)
+    a,b,W,H = frame(item,anchor)
+    out = dict(n,x=(x-a)/W,y=(y-b)/H)
+    if "dx" in out:
+        out.update(dx=w/W,dy=h/H)
+    if anchor is None:
+        out.pop("anchor",None)
+    else:
+        out["anchor"] = anchor
+    return out
+
+
 def geometry(item,n):
-    W,H = item["width"],item["height"]
-    x,y = n["x"]*W,n["y"]*H
+    a,b,W,H = frame(item,n.get("anchor"))
+    x,y = a+n["x"]*W,b+n["y"]*H
     w,h = n.get("dx",0)*W,n.get("dy",0)*H
     if n["kind"]=="scale":
         w = n["length"]/n["rate"]
@@ -40,6 +63,10 @@ def validate_notes(item):
         kind = n["kind"]
         keys = {"text":{"text"},"scale":{"length","rate","text"},
                 "inset":{"graph","crop","dx","dy"}}.get(kind,{"dx","dy"})
+        if "anchor" in n:
+            if not isinstance(n["anchor"],str) or not n["anchor"]:
+                raise ValueError("标注绑定无效")
+            keys.add("anchor")
         if set(n)!=keys|{"kind","x","y","color","font","stroke"}:
             raise ValueError("标注字段错误")
         if type(n["color"])!=str or not re.fullmatch("#[0-9a-fA-F]{6}",n["color"]):
@@ -47,7 +74,8 @@ def validate_notes(item):
         number(n["font"],4,48)
         number(n["stroke"],.1,8)
         for k in ("x","y","dx","dy"):
-            number(n.get(k,0),-1,1)
+            limit = 20 if "anchor" in n else 1
+            number(n.get(k,0),-limit,limit)
         if "text" in keys:
             t = n["text"]
             if type(t)!=str or not t.strip() or not t.isprintable() or len(t)>120:

@@ -72,6 +72,7 @@ class Controls(QWidget):
             self.note.setText(self.server.errorString())
             return
         self.key = code
+        self.chat.connection_label()
         self.bound = self.doc.book
         self.write = bool(self.mode.currentIndex())
         self.share = self.results.isChecked()
@@ -95,6 +96,8 @@ class Controls(QWidget):
         if not self.key:
             return
         self.key = self.bound = None
+        if hasattr(self.chat,"bridge"):
+            self.chat.connection_label()
         self.server.close()
         for client in list(self.clients):
             client.abort()
@@ -245,6 +248,7 @@ class Controls(QWidget):
             proposal = prepare(d,cmd)
             proposal["origin"] = "外部提议"
             self.chat.pending = proposal
+            self.chat.connection.setChecked(False)
             self.chat.preview.setEnabled(True)
             label = "连续任务" if kind=="workflow" else proposal["desc"]
             self.chat.status.setText("本机客户端建议 · "+label+" · 请预览后确认")

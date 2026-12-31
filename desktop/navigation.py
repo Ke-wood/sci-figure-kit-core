@@ -185,6 +185,8 @@ class Browser(QTreeWidget):
 
 
 def rebuild(host,doc):
+    from workbench import icon
+    icons = {key:icon(key) for key,_ in GROUPS}
     tree = host.objects
     prior = getattr(tree,"owner",None)
     if prior:
@@ -201,6 +203,8 @@ def rebuild(host,doc):
         for uid,item in doc.book.items.items():
             kind = "analysis" if item["kind"]=="adjustment" else item["kind"]
             node = QTreeWidgetItem(sections[kind],[item["name"]])
+            node.setIcon(0,icons[kind])
+            doc.tabs.setTabIcon(doc.tabs.indexOf(doc.pages[uid]),icons[kind])
             node.setData(0,ROLE,uid)
             node.setToolTip(0,doc.tabs.tabToolTip(doc.tabs.indexOf(doc.pages[uid])))
             host.nav.append(node)

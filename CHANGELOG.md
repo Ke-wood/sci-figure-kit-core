@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- **P2.7 工作台第一轮**。新增 FigureStudio-P2.cmd、Ctrl+K 命令与对象查找、F11 专注画布、分类图标、属性定位和固定倍率缩放。图型图库支持搜索、放大和逐图检查。AI 本机连接单独显示，Plugin 与 Mod 管理仍各自独立。原 P1 启动方式保留。
+
 - **mod 软开关**：新增 `mod.py disable / enable / status [--json]`。
   `disable` 只把 `_state.json` 里的 `enabled` 写成 `false`，**不 `pip uninstall`、
   不删任何文件**；该 mod 随即从 `mods/INDEX.md` 与 `references/routing-mods.md`

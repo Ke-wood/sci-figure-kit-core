@@ -41,15 +41,31 @@ class Chat(QWidget):
         self.pending=None
         self.undo_record=None
         self.turn=None
-        box=QVBoxLayout(self)
+        from PySide6.QtWidgets import QStackedWidget,QScrollArea
+        self.setObjectName("assistant")
+        shell=QVBoxLayout(self)
+        shell.setContentsMargins(9,10,9,8)
+        self.connection=QPushButton("本机连接")
+        self.connection.setCheckable(True)
+        self.connection.setToolTip("管理本机客户端权限和连接码")
+        doc.context=plain("")
+        header=QHBoxLayout()
+        header.addWidget(doc.context,1)
+        header.addWidget(self.connection)
+        shell.addLayout(header)
+        self.views=QStackedWidget()
+        shell.addWidget(self.views,1)
+        conversation=QWidget()
+        self.views.addWidget(conversation)
+        box=QVBoxLayout(conversation)
+        box.setContentsMargins(0,0,0,0)
+        box.setSpacing(6)
         doc.backend=QComboBox()
         doc.backend.addItems(backend)
         self.mode=QComboBox()
         self.mode.addItems(["问答","协作预览","直接编辑画布"])
         self.mode.setToolTip("直接编辑仅自动应用当前图形和排版修改，保留撤销。分析与其他项目操作仍需确认。")
         row(box,doc.backend,self.mode)
-        doc.context=plain("")
-        box.addWidget(doc.context)
         self.channel=QComboBox()
         self.channel.addItems(["当前对象","项目讨论"])
         self.channel.currentIndexChanged.connect(self.follow)
@@ -65,7 +81,7 @@ class Chat(QWidget):
         box.addWidget(self.visual)
         self.log=QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setPlaceholderText("跟随当前对象。输入问题后发送。\\n协作模式支持预览图形修改。")
+        self.log.setPlaceholderText("对话跟随当前对象。\n选择「协作预览」可先检查修改建议。")
         self.log.setMaximumBlockCount(1500)
         box.addWidget(self.log,3)
         self.mini=QLabel()
@@ -78,12 +94,13 @@ class Chat(QWidget):
         doc.references.activated.connect(doc.insert_mod)
         box.addWidget(doc.references)
         doc.draft=QPlainTextEdit()
-        doc.draft.setPlaceholderText("输入问题或修改要求…")
+        doc.draft.setPlaceholderText("输入问题或修改要求…   Ctrl+Enter")
         doc.draft.setMaximumHeight(115)
         box.addWidget(doc.draft,1)
         self.inspect=QPushButton("发送内容")
         self.inspect.clicked.connect(self.inspect_prompt)
         self.submit=QPushButton("发送")
+        self.submit.setObjectName("send")
         self.submit.clicked.connect(self.start)
         QShortcut("Ctrl+Return",doc.draft,activated=self.start,context=Qt.ShortcutContext.WidgetShortcut)
         self.stop=QPushButton("停止")
@@ -108,7 +125,20 @@ class Chat(QWidget):
         self.recipes=QPushButton("流程 ▾")
         self.recipes.clicked.connect(lambda:menu(self))
         row(box,self.history_ops,self.recipes)
-        box.addWidget(self.bridge)
+        connection_page=QScrollArea()
+        connection_page.setWidgetResizable(True)
+        connection_page.setWidget(self.bridge)
+        self.bridge.layout().setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.views.addWidget(connection_page)
+        self.connection.toggled.connect(self.show_connection)
+
+    def show_connection(self,on):
+        self.views.setCurrentIndex(int(on))
+        self.connection_label()
+
+    def connection_label(self):
+        label = "返回对话" if self.connection.isChecked() else "本机连接"
+        self.connection.setText(label+(" · 已连接" if self.bridge.key else ""))
 
     def attach(self,directory,identity):
         try:

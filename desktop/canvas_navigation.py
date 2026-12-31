@@ -206,7 +206,19 @@ class ZoomStrip(QWidget):
             row.addWidget(btn)
             if text=="100%":
                 self.percent = btn
+                levels = QMenu(btn)
+                for value in (25,50,75,100,125,150,200,300,400,600,800):
+                    levels.addAction(f"{value}%",lambda checked=False,n=value:self.exact(n))
+                btn.setMenu(levels)
+                btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+                btn.setStyleSheet("QToolButton{padding:2px 16px 2px 6px;}QToolButton::menu-button{width:14px;}")
+
         self.hide()
+
+    def exact(self,percent):
+        if self.view:
+            self.view.scale(percent/100)
+            self.view.page.setFocus()
 
     def show_page(self,page):
         self.view = getattr(page,"viewport_state",None)

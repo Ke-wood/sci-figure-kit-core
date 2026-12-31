@@ -13,7 +13,7 @@ def previews(root):
                 (root/"description.json").write_text(json.dumps(card["data"]),"utf8")
             render(root,card["style"],preview=lambda:False)
             copyfile(root/"preview.png",root/f"card-{index}.png")
-            result = dict(index=index)
+            result = dict(index=index,hints=json.loads((root/"proof.json").read_text("utf8")))
         except Exception as exc:
             result = dict(index=index,error=str(exc)[:230])
         print(json.dumps(result),flush=True)
@@ -28,7 +28,7 @@ else:
     from PySide6.QtCore import Qt,QProcess,QTimer,QSize
     from PySide6.QtGui import QPixmap,QIcon
     from PySide6.QtWidgets import (QDialog,QLabel,QVBoxLayout,QHBoxLayout,QGridLayout,QPushButton,
-                                   QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup)
+                                   QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup,QLineEdit)
     from analyze import python_path
     from chart_choices import choices,variant
     from linked import summarize
@@ -50,6 +50,18 @@ else:
             heading.setWordWrap(True)
             heading.setStyleSheet("font-size:16px;font-weight:600;padding:6px")
             box.addWidget(heading)
+            filters = QHBoxLayout()
+            self.search = QLineEdit()
+            self.search.setClearButtonEnabled(True)
+            self.search.setPlaceholderText("查找图型 · 输入名称或英文关键词")
+            filters.addWidget(self.search,1)
+            self.count = QLabel()
+            filters.addWidget(self.count)
+            self.enlarge = QPushButton("放大查看")
+            self.enlarge.setEnabled(False)
+            self.enlarge.clicked.connect(self.review)
+            filters.addWidget(self.enlarge)
+            box.addLayout(filters)
             self.status = QLabel("正在用当前数据绘制候选图…")
             self.status.setTextFormat(Qt.TextFormat.PlainText)
             self.status.setWordWrap(True)
@@ -58,9 +70,11 @@ else:
             scroll.setWidgetResizable(True)
             holder = QWidget()
             grid = QGridLayout(holder)
+            self.grid = grid
             grid.setAlignment(Qt.AlignmentFlag.AlignTop)
             self.group = QButtonGroup(self)
             self.cards = []
+            self.hints = {}
             screen = self.screen().availableGeometry()
             cols = min(len(items),3 if screen.width()>=1050 else 2)
             width = min(306,max(195,(screen.width()-120)//cols))
@@ -78,7 +92,9 @@ else:
                 self.group.addButton(b,i)
                 self.cards.append(b)
                 grid.addWidget(b,i//cols,i%cols)
+            self.cols = cols
             self.group.idClicked.connect(self.choose)
+            self.search.textChanged.connect(self.filter_cards)
             scroll.setWidget(holder)
             box.addWidget(scroll)
             row = QHBoxLayout()
@@ -100,6 +116,7 @@ else:
             self.create.setEnabled(False)
             self.create.clicked.connect(lambda:self.finish(False))
             row.addWidget(self.create)
+            self.filter_cards("")
             self.resize(width*cols+78,min(screen.height()-95,int(width*.75)*min(2,(len(items)+cols-1)//cols)+190))
             self.proc = QProcess(self)
             self.proc.setWorkingDirectory(str(root))
@@ -108,6 +125,55 @@ else:
             self.proc.errorOccurred.connect(lambda *_:self.status.setText("预览进程不可用，请检查绘图环境"))
             self.proc.start(str(python_path()),["-I","-X","utf8","-u",str(Path(__file__).resolve())])
             QTimer.singleShot(120000,self,self.timeout)
+
+        def filter_cards(self,text):
+            words = text.casefold().split()
+            visible = []
+            for i,(key,b) in enumerate(zip(self.items,self.cards)):
+                self.grid.removeWidget(b)
+                match = all(w in (key+" "+b.text()).casefold() for w in words)
+                b.setVisible(match)
+                if match:
+                    self.grid.addWidget(b,len(visible)//self.cols,len(visible)%self.cols)
+                    visible.append(i)
+            self.count.setText(f"{len(visible)} / {len(self.cards)}")
+            if self.index not in visible:
+                if self.index is not None:
+                    self.group.setExclusive(False)
+                    self.cards[self.index].setChecked(False)
+                    self.group.setExclusive(True)
+                self.index = None
+                for button in (self.create,self.apply,self.enlarge):
+                    button.setEnabled(False)
+                for i in visible:
+                    if self.cards[i].isEnabled():
+                        self.cards[i].click()
+                        break
+
+        def review(self):
+            if self.index is None:
+                return
+            i = self.index
+            dialog = QDialog(self)
+            dialog.setWindowTitle(self.cards[i].text())
+            box = QVBoxLayout(dialog)
+            scroll = QScrollArea()
+            scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            view = QLabel()
+            pix = QPixmap(str(self.root/f"card-{i}.png"))
+            view.setPixmap(pix)
+            view.resize(pix.size())
+            scroll.setWidget(view)
+            box.addWidget(scroll,1)
+            note = QLabel()
+            note.setTextFormat(Qt.TextFormat.PlainText)
+            note.setWordWrap(True)
+            note.setText("\n".join(self.hints[i]) or "请复核误差表达、配色与标注。")
+            box.addWidget(note)
+            dialog.resize(min(1050,self.screen().availableGeometry().width()-60),
+                          min(670,self.screen().availableGeometry().height()-95))
+            dialog.exec()
+            dialog.deleteLater()
 
         def timeout(self):
             if self.proc.state()!=QProcess.ProcessState.NotRunning:
@@ -128,9 +194,10 @@ else:
                     continue
                 pix = QPixmap(str(self.root/f"card-{i}.png"))
                 if not pix.isNull():
+                    self.hints[i] = state.get("hints",[])
                     b.setIcon(QIcon(pix))
                     b.setEnabled(True)
-                    if self.index is None:
+                    if self.index is None and not b.isHidden():
                         b.click()
 
         def complete(self,code,*_):
@@ -142,6 +209,7 @@ else:
 
         def choose(self,index):
             self.index = index
+            self.enlarge.setEnabled(True)
             self.apply.setEnabled(True)
             self.create.setEnabled(True)
 

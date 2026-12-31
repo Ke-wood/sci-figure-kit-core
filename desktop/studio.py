@@ -26,6 +26,7 @@ from live import LiveProject,compare
 from sources_live import Sources
 from chat import Chat
 from ui_plugins import discover, Preferences, LABELS
+import workbench
 
 STYLE = """
 QWidget {color:#263849;font: 10pt "Microsoft YaHei UI";}
@@ -58,7 +59,7 @@ QToolButton#section:checked {background:#e5f1ee;color:#13655d;}
 QToolButton#section:hover {background:#d4ebe6;}
 QScrollBar:vertical {width:10px;}
 QMenu::item:selected {background:#deefeb;}
-"""
+""" + workbench.STYLE
 
 
 def panel(title):
@@ -108,6 +109,7 @@ class Project(Pages):
         self.ai_busy = False
         self.chat = Chat(self,backend)
         self.side.addTab(self.chat, "AI 助手")
+        self.jump = workbench.inspector_menu(self)
         self.extra = {}
         self.draft.textChanged.connect(self.mark)
         self.populate(dict(rows=rows,error="SD",points=True,draft=""))
@@ -151,7 +153,8 @@ class Project(Pages):
 class Studio(QMainWindow):
     def __init__(self, state=None):
         super().__init__()
-        self.setWindowTitle("Figure Studio    /    P2.5  ·  实时工作台")
+        self.setWindowTitle("Figure Studio    /    P2.7  ·  科研工作台")
+        self.focus_snapshot = None
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -166,7 +169,7 @@ class Studio(QMainWindow):
         bar = QToolBar()
         bar.setMovable(False)
         self.addToolBar(bar)
-        brand = QLabel("  Figure Studio    ")
+        brand = QLabel("Figure Studio  ")
         brand.setObjectName("heading")
         bar.addWidget(brand)
         self.files = QMenu("文件", self)
@@ -189,28 +192,37 @@ class Studio(QMainWindow):
         self.roots = {}
         self.split = QSplitter()
         self.setCentralWidget(self.split)
-        self.split.setHandleWidth(3)
+        self.split.setHandleWidth(2)
         self.projects = {}
         self.workspace = Browser("工作区","查找项目",self.split)
+        self.workspace.parentWidget().setObjectName("workspaceRail")
         self.objects = Browser("项目","查找对象  Ctrl+P",self.split)
         from layout_view import GraphDrag
         self.drag_graph = GraphDrag(self)
         self.nav = []
         self.zoom_strip = ZoomStrip()
         self.statusBar().addPermanentWidget(self.zoom_strip)
+        extra = self.tools = QMenu("工具",self)
         bar.addSeparator()
         bar.addAction("＋ 数据表",lambda:self.active.new_sheet())
-        self.source_action = bar.addAction("外部数据", self.open_source)
+        self.source_action = extra.addAction("外部数据", self.open_source)
         from extension_dialog import install_menu
         install_menu(self,bar,bar.addAction("Analyze",lambda:self.active.analyze()),"analysis")
         from domain_analysis import Domain
-        bar.addAction("领域分析",lambda:self.dialog(Domain))
+        extra.addAction("领域分析",lambda:self.dialog(Domain))
         install_menu(self,bar,bar.addAction("Graph",self.open_graph),"graph")
-        bar.addAction("图型图库",self.gallery)
+        bar.addAction(workbench.icon("gallery"),"图型图库",self.gallery)
+        for action in bar.actions():
+            if action.text() in ("Analyze","Graph"):
+                bar.widgetForAction(action).setObjectName("primaryTool")
         from extension_dialog import Extensions
-        bar.addAction("Mod 组合",lambda:self.dialog(Extensions))
+        extra.addAction("Mod 组合",lambda:self.dialog(Extensions))
         bar.addAction("＋ Layout",lambda:self.active.manage("layout"))
-        bar.addAction("项目对象", self.object_menu)
+        extra.addAction("项目对象", self.object_menu)
+        from PySide6.QtWidgets import QSizePolicy
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)
         self.objects.currentItemChanged.connect(self.navigate)
@@ -246,13 +258,12 @@ class Studio(QMainWindow):
             action = bar.addAction(title)
             action.setCheckable(True)
             action.setChecked(True)
-            action.toggled.connect(lambda on, i=index: self.split.widget(i).setVisible(on))
+            action.toggled.connect(lambda on, i=index: self.set_rail(i,on))
             self.visibility.append(action)
         self.install_navigation()
         self.menu = QMenu("桌面插件", self)
-        button = QPushButton("桌面插件")
-        button.setMenu(self.menu)
-        bar.addWidget(button)
+        extra.addSeparator()
+        extra.addMenu(self.menu)
         self.commands = {}
         self.toggles = {}
         for key, spec in self.registry.items():
@@ -267,10 +278,9 @@ class Studio(QMainWindow):
             self.apply_plugin(key, toggle.isChecked())
         for issue in issues + ([self.prefs.error] if self.prefs.error else []):
             self.menu.addAction(issue).setEnabled(False)
-        bar.addSeparator()
         for label, dialog in [("Plugin 中心",PluginCenter), ("Mod 中心",ModCenter), ("设置",Settings)]:
-            bar.addAction(label, lambda checked=False, cls=dialog: self.dialog(cls))
-        bar.addAction("AI 助手", self.show_ai)
+            extra.addAction(label, lambda checked=False, cls=dialog: self.dialog(cls))
+        workbench.install(self,bar,extra)
         self.configure()
         try:
             self.set_mods(inventory(MODS, vendor_file()))
@@ -295,6 +305,7 @@ class Studio(QMainWindow):
         window.deleteLater()
 
     def configure(self):
+        self.focus_action.setChecked(False)
         size = str(self.options.value("font","10"))
         if size in ("9","10","11","12","14"):
             self.setStyleSheet(STYLE.replace("10pt",size+"pt"))
@@ -318,6 +329,7 @@ class Studio(QMainWindow):
     def key_help(self):
         QMessageBox.information(self,"工作台快捷键",
             "项目与标签\n"
+            "Ctrl+K   查找命令或对象     F11   专注画布 / 恢复分栏\n"
             "Ctrl+P   查找项目对象     Ctrl+Shift+P   查找项目\n"
             "Ctrl+Alt+1 / 2 / 3   切换工作区、项目、右侧栏\n"
             "Ctrl+PgUp / PgDn   上一张或下一张已打开的标签\n"
@@ -354,7 +366,26 @@ class Studio(QMainWindow):
         rename.setContext(Qt.ShortcutContext.WidgetShortcut)
         rename.activated.connect(lambda:self.active.manage("rename"))
 
+    def set_rail(self,index,on):
+        if on and self.focus_snapshot:
+            self.focus_snapshot[0][(0,1,3).index(index)] = True
+            self.focus_action.setChecked(False)
+        self.split.widget(index).setVisible(on)
+
+    def focus_canvas(self,on):
+        if on:
+            self.focus_snapshot = ([a.isChecked() for a in self.visibility],self.split.sizes())
+            for action in self.visibility:
+                action.setChecked(False)
+        elif self.focus_snapshot:
+            states,sizes = self.focus_snapshot
+            self.focus_snapshot = None
+            for action,state in zip(self.visibility,states):
+                action.setChecked(state)
+            self.split.setSizes(sizes)
+
     def focus_search(self,index):
+        self.focus_action.setChecked(False)
         self.visibility[index].setChecked(True)
         field = (self.workspace,self.objects)[index].search
         field.setFocus()
@@ -384,6 +415,7 @@ class Studio(QMainWindow):
             self.split.addWidget(doc.tabs)
             self.split.addWidget(doc.side)
         self.active = doc
+        self.setWindowTitle(f"{item.text(0)}    /    Figure Studio · P2.7")
         self.source_status()
         self.sync_status()
         self.objects.search.setToolTip("当前项目 · "+item.text(0))
@@ -395,6 +427,9 @@ class Studio(QMainWindow):
         sources=self.active.sources
         count=len(sources.pending) if sources else 0
         self.source_action.setText(f"外部数据 · {count} 待查" if count else "外部数据")
+        if hasattr(self,"tools_button"):
+            self.tools_button.setText(f"工具 · {count} 待查  ▾" if count else "工具  ▾")
+            self.tools_button.setToolTip("有外部数据更新等待核对" if count else "外部数据、领域分析、插件与设置")
         self.source_action.setToolTip("只读关联磁盘项目中的 Excel、CSV 或 TSV 文件")
 
     def open_source(self):
@@ -497,8 +532,10 @@ class Studio(QMainWindow):
         self.active.side.setCurrentWidget(self.active.extra[key][1].parentWidget())
 
     def show_ai(self):
+        self.focus_action.setChecked(False)
         self.visibility[-1].setChecked(True)
         self.active.side.setCurrentIndex(1)
+        self.active.chat.connection.setChecked(False)
         sizes=self.split.sizes()
         if sizes[-1]<350:
             self.split.setSizes([*sizes[:2],max(350,sizes[2]+sizes[3]-350),350])
@@ -707,6 +744,7 @@ class Studio(QMainWindow):
                 event.ignore()
                 return
         from workspace_session import save
+        self.focus_action.setChecked(False)
         save(self)
         self.options.setValue("rails/widths",self.rail_sizes)
         for i,action in enumerate(self.visibility):

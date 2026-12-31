@@ -17,6 +17,11 @@ def pick(d):
     assert all(b.isEnabled() for b in d.cards),[b.toolTip() for b in d.cards]
     if dest and not d.apply.isVisible():
         d.grab().save(str(dest/"Picker.png"))
+    d.search.setText("no-matching-chart-123")
+    assert d.index is None and not d.create.isEnabled() and not d.apply.isEnabled()
+    d.search.setText(key)
+    assert d.index is not None and not d.cards[d.index].isHidden()
+    d.search.clear()
     d.cards[list(d.items).index(key)].click()
     (d.apply if key=="box" else d.create).click()
     return d.result()

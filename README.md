@@ -9,6 +9,10 @@
 
 ## 桌面工作台
 
+使用新版 [Figure Studio P2.7](desktop/README.md) 时，在 Windows 上双击仓库根目录的 `FigureStudio-P2.cmd`。需要安装独立的 Qt 依赖。可用 Ctrl+K 查找命令或项目对象，F11 切换专注画布。实时 AI 协作见[连接与权限](references/live.md)。
+
+### P1 兼容入口
+
 Windows 在组装目录双击 FigureStudio.cmd，或用 figkit 解释器运行 scripts/studio.py。无需浏览器、API 密钥或 AI 客户端。旧命令行工作台继续可用。
 
 1. 点击“示例”和“生成预览”检查安装。导入带列名的 CSV、TSV、xlsx，或从 Excel / WPS 复制单块区域后点“粘贴数据”。xlsx 读取当前活动工作表，公式与错误值需先在表格软件中核对并粘贴为值。可选 Excel 组件用 figkit 的 pip 安装 openpyxl==3.1.5、defusedxml==0.7.1 和 et-xmlfile==2.0.0 到同级 ../p1-libs/table。

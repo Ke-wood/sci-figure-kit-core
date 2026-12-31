@@ -1,5 +1,5 @@
 """Transient controls for graph and Layout canvases. All writes use native history."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt,QRectF
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QToolButton,QMenu
 from canvas_edit import apply_labels,formatting,edit,editable
 from canvas_controls import SHAPES
@@ -35,14 +35,22 @@ class Palette(QFrame):
         if (p.doc.tabs.currentWidget() is p if hasattr(p,"doc") else p.active()):
             fn()
 
-    def present(self,pos):
+    def present(self,pos,hits=()):
         self.add("×",self.hide)
         self.adjustSize()
         x = max(2,min(int(pos.x()-self.width()/2),self.page.width()-self.width()-2))
-        y = int(pos.y())-self.height()-15
-        if y<3:
-            y = int(pos.y())+16
-        self.move(x,min(y,self.page.height()-self.height()-3))
+        top = int(pos.y())-self.height()
+        bottom = int(pos.y())
+        limit = self.page.height()-self.height()-3
+        choices = [y for gap in (22,46,78) for y in (top-gap,bottom+gap) if 3<=y<=limit]
+        y = choices[0] if choices else max(3,min(top-15,limit))
+        if choices and 0<len(hits)<=1000:
+            boxes = [self.page.box(h) for h in hits if h[0] in ("point","error","text","sig","legend")]
+            def overlaps(candidate):
+                rect = QRectF(x-4,candidate-4,self.width()+8,self.height()+8)
+                return sum(rect.intersects(box) for box in boxes)
+            y = min(choices,key=overlaps)
+        self.move(x,y)
         self.show()
         self.raise_()
 
@@ -106,7 +114,7 @@ def graph(page,item,pos):
                                    for i in range(fine.line.count())])
     if kind=="axis":
         bar.add("隐藏网格" if panel.grid.isChecked() else "显示网格",panel.grid.click)
-    bar.present(pos)
+    bar.present(pos,page.hits)
 
 
 def layout(page,pos):

@@ -71,6 +71,43 @@ def inspect(host,out):
     QTest.keyClick(host,Qt.Key.Key_T,Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier)
     assert doc.current==key and not doc.dirty
     print("PASS F11 / Ctrl+K / Ctrl+W / Ctrl+Shift+T",flush=True)
+    check_columns(host,out)
+
+
+def check_columns(host,out):
+    from unittest.mock import patch
+    from PySide6.QtWidgets import QMessageBox,QMenu
+    from column_manager import Columns
+    from relations import populate
+    doc = host.active
+    table = doc.book.sheet("Treatment","Column")
+    analysis = doc.book.create("analysis","Treatment mean",table)
+    graph = doc.book.create("graph","Treatment graph",analysis)
+    doc.populate(doc.book.export(""))
+    doc.structure.emit()
+    grid = doc.pages[table]
+    doc.tabs.setCurrentWidget(grid)
+    grid.paste_text("Vehicle\tLow\tHigh\n10\t15\t21\n12\t18\t24\n11\t16\t20\n9\t\t22",True)
+    original = grid.state
+    dialog = Columns(grid)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    dialog.show()
+    dialog.list.setCurrentCell(1,0)
+    dialog.tools[1].click()
+    assert dialog.grab().save(str(out/"columns.png"))
+    with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes) as ask:
+        dialog.apply()
+        ask.assert_called_once()
+    assert doc.book.items[table]["rows"][0]==["10","21","15"]
+    assert doc.book.result(analysis)[0][1][2]==21.75
+    grid.step()
+    assert grid.state==original and doc.book.result(analysis)[0][1][2]==49/3
+    doc.tabs.dismiss(doc.tabs.indexOf(doc.pages[graph]))
+    menu = QMenu()
+    populate(menu,host,1)
+    menu.actions()[-1].trigger()
+    assert doc.current==graph and doc.tabs.isTabVisible(doc.tabs.currentIndex())
+    print("PASS Column reorder, linked results, undo and downstream navigation",flush=True)
 
 
 if __name__=="__main__":

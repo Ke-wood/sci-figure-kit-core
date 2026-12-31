@@ -48,9 +48,19 @@ class EditorStack(QStackedWidget):
 
 
 def organize(doc,layout):
+    from PySide6.QtWidgets import QHBoxLayout,QPushButton
+    tools = QWidget()
+    row = QHBoxLayout(tools)
+    row.setContentsMargins(0,0,0,0)
+    for label,fn in (("列管理…",lambda:doc.table.columns_dialog()),
+                     ("追加行",lambda:doc.table.safe(lambda:doc.table.resize_grid("append"))),
+                     ("Analyze…",lambda:doc.analyze())):
+        button = QPushButton(label)
+        button.clicked.connect(fn)
+        row.addWidget(button)
     layout.addWidget(doc.picker)
     groups = [
-        ("table","数据表与选区",(doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
+        ("table","数据表与选区",(tools,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
                              doc.rerun,doc.qc_button,doc.pathway_button,doc.adjust_button,doc.correct)),

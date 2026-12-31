@@ -227,6 +227,8 @@ class Studio(QMainWindow):
         self.objects.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.objects.customContextMenuRequested.connect(self.object_context)
         self.objects.currentItemChanged.connect(self.navigate)
+        import relations
+        relations.install(self)
         backend = [f"{name}  ·  " + ("已检测" if shutil.which(name) else "未发现")
                    for name in ("codex", "claude")]
         self.backend = backend

@@ -115,6 +115,12 @@ class Grid(QTableWidget):
     def __init__(self, obj):
         super().__init__()
         self.kind = layout(obj)
+        self.downstream = lambda:[]
+        self.setObjectName("dataGrid")
+        self.setAlternatingRowColors(True)
+        header = self.horizontalHeader()
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(self.header_menu)
         self.past, self.future = [], []
         self.state = (headers(obj),obj["rows"])
         self.render()
@@ -316,8 +322,27 @@ class Grid(QTableWidget):
         except (ValueError,csv.Error) as exc:
             QMessageBox.warning(self,"表格未更改",str(exc))
 
+    def columns_dialog(self):
+        from column_manager import Columns
+        dialog = Columns(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def header_menu(self,pos):
+        header = self.horizontalHeader()
+        j = header.logicalIndexAt(pos)
+        if j<0:
+            return
+        self.selectColumn(j)
+        menu = QMenu(self)
+        menu.addAction("修改列名",lambda:self.rename(j))
+        menu.addAction("列管理…",self.columns_dialog)
+        menu.exec(header.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
     def menu(self,pos):
         menu = QMenu(self)
+        menu.addAction("列管理…",self.columns_dialog)
         for label, fn in [("撤销  Ctrl+Z", self.step),("重做  Ctrl+Y",lambda:self.step(True)),
                           ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",lambda:self.paste_text(QApplication.clipboard().text())),
                           ("含表头粘贴并替换整表",self.paste_all),("清空选区",lambda:self.selection(True)),

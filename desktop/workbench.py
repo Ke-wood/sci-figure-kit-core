@@ -163,6 +163,10 @@ def install(host,bar,extra):
 
 
 STYLE = """
+QTableWidget#dataGrid {alternate-background-color:#f6fafc;gridline-color:#dce5ec;selection-background-color:#c7e9e5;selection-color:#103b42;}
+QTableWidget#dataGrid QHeaderView::section:horizontal {background:#e7f3f1;color:#165952;font-weight:600;border-right:1px solid #d4e5e3;}
+QTableWidget#dataGrid QHeaderView::section:vertical {color:#526778;background:#eef3f7;}
+QTableWidget#dataGrid::item:focus {border:1px solid #168678;}
 QWidget#propertyNav {background:#f3f7fa;border-bottom:1px solid #dfe6ed;}
 QWidget#propertyNav QPushButton {padding:4px 2px;border:1px solid #dee6ed;border-radius:4px;}
 QWidget#propertyNav QPushButton:checked {background:#146e65;color:white;border-color:#146e65;}

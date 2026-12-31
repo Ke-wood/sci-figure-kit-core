@@ -11,6 +11,7 @@ from linked import Book, ERRORS, PARENT, STYLES
 from preview import Preview
 from analyze import Analyze, Report
 from methods import upstream_ids,binding,EXPRESSION,prepare_input, COMPARE, ADJUST
+from relations import relatives
 from followup import Followup
 from graph_panel import GraphPanel
 from layout_view import LayoutPage,LayoutTools
@@ -220,6 +221,7 @@ class Pages(QWidget):
         obj = self.book.items[uid]
         if obj["kind"] == "table":
             page = Grid(obj)
+            page.downstream = lambda:[self.book.items[k]["name"] for k in relatives(self.book.items,uid)[1]]
             page.edited.connect(lambda: self.edit_table(uid))
             page.itemSelectionChanged.connect(lambda: self.update_selection(page))
         elif obj["kind"] == "layout":
@@ -336,26 +338,19 @@ class Pages(QWidget):
         self.update_selection(self.table)
         self.sheet_hint.setText(kind + "  ·  " + FORMATS[kind][1]+"\n右键编辑行列或含表头粘贴。")
         self.update_context()
-        if self.chat.pending and self.chat.pending["original"]!=uid:
+        pending = self.chat.pending
+        if pending and pending.get("original",pending.get("stamp",(None,None))[1])!=uid:
             self.chat.mini.hide()
             self.chat.pending=None
             self.chat.preview.setEnabled(False)
         self.path_label.setText("  →  ".join(book.items[k]["name"] for k in chain))
         self.related.clear()
         self.related.addItem("跳转关联对象…",None)
-        if len(chain)>1:
-            info = book.items[chain[1]].get("plan",{}).get("design")
-            if info:
-                sheet = info["sheet"]
-                self.related.addItem("↑ SampleInfo · "+book.items[sheet]["name"],sheet)
-            for key in upstream_ids(book.items[chain[1]].get("plan",{})):
-                self.related.addItem("↑  "+book.items[key]["name"],key)
-        for key in chain[:-1]:
-            self.related.addItem("↑  " + book.items[key]["name"],key)
-        for key in list(book.affected(uid))[1:]:
-            self.related.addItem("↓  " + book.items[key]["name"],key)
-        for key in book.layouts_for(uid):
-            self.related.addItem("Layout · "+book.items[key]["name"],key)
+        for arrow,keys in zip(("↑","↓"),relatives(book.items,uid)):
+            for key in keys:
+                obj = book.items[key]
+                label = obj.get("layout") or obj["kind"].title()
+                self.related.addItem(f"{arrow} {label} · "+obj["name"],key)
         self.related.setEnabled(self.related.count() > 1)
         self.new_child.setText(["＋ 从此表新建分析","＋ 从结果新建图形","＋ 复制图形"][len(chain)-1])
         analyses = chain[1:2] or book.children(uid)

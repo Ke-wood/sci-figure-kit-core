@@ -16,7 +16,8 @@ def capture(d):
     else:
         require(not page.job.proc and bool(page.job.images) and len(page.job.images)==len(item["panels"]),
                 "请等待整页预览完成")
-    pix = page.grab()
+    from direct_edit import capture_canvas
+    pix = capture_canvas(page)
     require(not pix.isNull(),"无法读取画布")
     pix = pix.scaled(min(1600,pix.width()),min(1600,pix.height()),Qt.AspectRatioMode.KeepAspectRatio,
                      Qt.TransformationMode.SmoothTransformation)

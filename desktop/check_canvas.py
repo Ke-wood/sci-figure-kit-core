@@ -23,7 +23,8 @@ def gesture(plot,kind,key,delta=None,cancel=False):
         QTest.mouseMove(plot,pos+delta)
         if cancel:
             QTest.keyClick(plot,Qt.Key.Key_Escape)
-        QTest.mouseRelease(plot,LEFT,pos=pos+delta)
+        # This assertion measures the raw pointer delta, independent of nearby snap targets.
+        QTest.mouseRelease(plot,LEFT,Qt.KeyboardModifier.AltModifier,pos=pos+delta)
 
 
 def run(w,data,capture):

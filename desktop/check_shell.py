@@ -25,6 +25,14 @@ def inspect(host,out):
     capture("table",1280,760)
     pick("graph")
     capture("graph",1440,860)
+    p = doc.plot
+    hit = next(h for h in p.hits if h[0]=="point" and h[1]=="Low")
+    QTest.mouseClick(p,Qt.MouseButton.LeftButton,pos=p.box(hit).center().toPoint())
+    assert p.palette_bar.isVisible()
+    capture("selection",1440,860)
+    QTest.keyClick(p,Qt.Key.Key_Escape)
+    doc.side.widget(0).buttons[4].click()
+    capture("points",1440,860)
     host.show_ai()
     capture("ai",1100,700)
     assert doc.chat.log.height()>=120

@@ -244,6 +244,7 @@ class GraphPanel(QWidget):
         target = {"axis":0,"group":1,"error":2,"sig":3,"point":4,"text":5}.get(kind)
         if kind=="title":
             self.base.expand()
+            doc.side.widget(0).highlight("base")
             widget = self.title
             widget.selectAll()
         else:
@@ -252,6 +253,7 @@ class GraphPanel(QWidget):
             if index<0:
                 index = fine.section.findData(5)
             fine.section.setCurrentIndex(index)
+            doc.side.widget(0).highlight(fine.section.currentData())
             if kind=="axis":
                 fine.axis.setCurrentIndex(fine.axis.findData(key))
             elif kind=="group":
@@ -262,6 +264,7 @@ class GraphPanel(QWidget):
             widget = fine.section
         widget.setFocus()
         doc.side.widget(0).ensureWidgetVisible(widget,10,80)
+        doc.side.widget(0).reveal(self.base if kind=="title" else self.details)
 
     def move_label(self,item,dx,dy):
         key = item[1]
@@ -407,7 +410,10 @@ class GraphPanel(QWidget):
                                 self.finish.start(200)
                             if pending and uid==self.doc.current and page.hits:
                                 start,end = pending
-                                if end is None:
+                                if isinstance(end,str) and end=="click":
+                                    from direct_edit import graph
+                                    graph(page,page.hit(start),start)
+                                elif end is None:
                                     page.select_at(start)
                                 else:
                                     page.finish_move(start,end)

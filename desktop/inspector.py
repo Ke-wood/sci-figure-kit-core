@@ -93,3 +93,4 @@ def show_sections(doc,kind,advanced=False):
     for key,section in doc.sections.items():
         section.setVisible(key in visible)
     doc.inspector_title.setText(doc.book.items[doc.current]["name"])
+    doc.side.widget(0).bind(kind)

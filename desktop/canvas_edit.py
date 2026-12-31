@@ -70,11 +70,17 @@ class Inline(QLineEdit):
             super().keyPressEvent(event)
 
 
-def edit(page,item):
+def editable(item):
     kind,key,_,label = item
     if kind!="title" and (kind!="text" or not re.fullmatch(r"\d+:(x|y|heading|left|right)",key)
             or not label.isprintable() or len(label)>100 or
             re.search(r"(?i)\b(?:p|q|r|F|n|AUC|SE|CI|SD|SEM|FDR|HR|OR)\s*[=<>≤≥]|%\s*CI|±",label)):
+        return False
+    return True
+
+
+def edit(page,item):
+    if not editable(item):
         return
     if page.editor:
         page.editor.close_editor()

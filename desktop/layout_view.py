@@ -95,6 +95,8 @@ class LayoutPage(QWidget):
         return QRectF(f.x()+p["x"]*s,f.y()+p["y"]*s,p["w"]*s,p["h"]*s)
 
     def sync(self):
+        from direct_edit import dismiss
+        dismiss(self)
         self.selected.intersection_update(range(len(self.item["panels"])))
         self.doc.layout_tools.bind(self)
         self.update()
@@ -240,6 +242,9 @@ class LayoutPage(QWidget):
         if event.button()!=LEFT:
             return
         self.setFocus()
+        from direct_edit import dismiss
+        dismiss(self)
+        self.click_pos = event.position()
         if self.notes.press(event):
             return
         i = self.hit(event.position())
@@ -293,8 +298,14 @@ class LayoutPage(QWidget):
         self.update()
 
     def mouseReleaseEvent(self,event):
+        pos = getattr(self,"click_pos",None)
+        self.click_pos = None
         if self.notes.start is not None:
             return self.doc.layout_tools.safe(lambda:self.notes.release(event))
+        if self.drag and pos is not None and (pos-event.position()).manhattanLength()<4:
+            self.drag = None
+            self.guides = (None,None)
+            self.update()
         if self.drag:
             self.mouseMoveEvent(event)
             i,_,_,preview = self.drag
@@ -307,9 +318,17 @@ class LayoutPage(QWidget):
                 panels[i] = preview
             self.doc.layout_tools.safe(lambda:self.change(panels=panels))
             self.update()
+        if pos is not None and (pos-event.position()).manhattanLength()<4 and self.selected:
+            from direct_edit import layout
+            layout(self,event.position())
 
     def keyPressEvent(self,event):
+        from direct_edit import dismiss,nudge
+        if nudge(self,event):
+            return
         if event.key()==Qt.Key.Key_Escape:
+            self.click_pos = None
+            dismiss(self)
             self.notes.clear()
             self.drag = None
             self.update()

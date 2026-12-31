@@ -36,6 +36,8 @@ class Viewport(QObject):
 
     def refresh(self):
         p = self.page
+        from direct_edit import dismiss
+        dismiss(p)
         if not self.layout:
             p.hover = None
         p.update()
@@ -75,6 +77,9 @@ class Viewport(QObject):
         if not self.layout and p.panel is None:
             return False
         if kind in (E.FocusOut,E.Hide):
+            if kind==E.Hide:
+                from direct_edit import dismiss
+                dismiss(p)
             self.space = False
             self.pan = None
             p.unsetCursor()

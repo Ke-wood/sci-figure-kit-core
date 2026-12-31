@@ -101,7 +101,8 @@ class Project(Pages):
         self.inspector_title = props.layout().itemAt(0).widget()
         self.inspector_title.setWordWrap(True)
         self.setup_pages(props.layout())
-        scroll = QScrollArea()
+        from property_nav import Inspector
+        scroll = Inspector(self)
         scroll.setObjectName("inspector")
         scroll.setWidgetResizable(True)
         scroll.setWidget(props)

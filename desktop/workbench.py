@@ -163,6 +163,13 @@ def install(host,bar,extra):
 
 
 STYLE = """
+QWidget#propertyNav {background:#f3f7fa;border-bottom:1px solid #dfe6ed;}
+QWidget#propertyNav QPushButton {padding:4px 2px;border:1px solid #dee6ed;border-radius:4px;}
+QWidget#propertyNav QPushButton:checked {background:#146e65;color:white;border-color:#146e65;}
+QFrame#canvasPalette {background:#21364a;border:1px solid #465f71;border-radius:7px;}
+QFrame#canvasPalette QToolButton {background:transparent;color:white;border:none;padding:5px 7px;}
+QFrame#canvasPalette QToolButton:hover {background:#396079;}
+QFrame#canvasPalette QToolButton::menu-indicator {width:0;height:0;}
 QToolBar#commandBar { background:#ffffff; padding:7px 9px; spacing:4px; }
 QToolBar#commandBar QToolButton, QToolBar#commandBar QPushButton { border:1px solid transparent; padding:6px 7px; }
 QToolBar#commandBar QToolButton:hover, QToolBar#commandBar QPushButton:hover { background:#eff5f5; }

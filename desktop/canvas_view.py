@@ -22,6 +22,8 @@ class Canvas(QWidget):
         self.setToolTip("双击轴或文字编辑 · Ctrl / Shift 多选后右键批改 · 拖动文字、图例或显著性标注 · Esc 取消")
 
     def clear_map(self):
+        from direct_edit import dismiss
+        dismiss(self)
         self.guides = (None,None)
         self.hits = []
         self.drag = self.pending = self.hover = self.early_press = None
@@ -78,6 +80,9 @@ class Canvas(QWidget):
             event.accept()
 
     def select_at(self,pos):
+        from direct_edit import dismiss
+        dismiss(self)
+        self.click_pos = None
         if not self.hits and self.panel.ensure_map(self):
             self.pending = (QPointF(pos),None)
             return
@@ -90,7 +95,12 @@ class Canvas(QWidget):
     def mousePressEvent(self,event):
         if not self.active() or event.button()!=Qt.MouseButton.LeftButton:
             return
+        if self.editor:
+            self.editor.close_editor()
         self.setFocus()
+        from direct_edit import dismiss
+        dismiss(self)
+        self.click_pos = event.position()
         if not self.hits and self.panel.ensure_map(self):
             self.early_press = event.position()
             return
@@ -129,8 +139,23 @@ class Canvas(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self,event):
+        from direct_edit import graph
+        start_pos = getattr(self,"click_pos",None)
+        self.click_pos = None
+        if (self.active() and start_pos is not None and event.button()==Qt.MouseButton.LeftButton
+                and (event.position()-start_pos).manhattanLength()<QApplication.startDragDistance()):
+            selected = self.hit(event.position())
+            if selected and selected[0] in MOVABLE:
+                if not event.modifiers() & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier):
+                    self.chosen.add(selected[1])
+                if selected[1] not in self.chosen:
+                    selected = next(iter(self.selected_hits()),None)
+            graph(self,selected,event.position())
+            self.update()
         if self.early_press is not None:
             start,self.early_press = self.early_press,None
+            if not self.hits and (event.position()-start).manhattanLength()<QApplication.startDragDistance():
+                self.pending = (start,"click")
             if (event.position()-start).manhattanLength()>=QApplication.startDragDistance():
                 if not self.hits:
                     self.pending = (start,event.position())
@@ -161,7 +186,12 @@ class Canvas(QWidget):
             self.panel.move_label(item,dx/f.width(),dy/f.height())
 
     def keyPressEvent(self,event):
+        from direct_edit import dismiss,nudge
+        if nudge(self,event):
+            return
         if event.key()==Qt.Key.Key_Escape:
+            dismiss(self)
+            self.click_pos = None
             self.chosen.clear()
             self.drag = self.hover = self.pending = self.early_press = None
             self.unsetCursor()

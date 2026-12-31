@@ -208,7 +208,8 @@ class Controls(QWidget):
                         and not page.problem,"图形尚未就绪")
             else:
                 require(bool(page.job.images) and len(page.job.images)==len(obj["panels"]),"版面尚未就绪")
-            pix = page.grab()
+            from direct_edit import capture_canvas
+            pix = capture_canvas(page)
             buf = QBuffer()
             require(buf.open(QIODevice.OpenModeFlag.WriteOnly))
             for width in (1280,880,600):

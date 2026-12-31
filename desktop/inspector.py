@@ -59,8 +59,10 @@ def organize(doc,layout):
         button.clicked.connect(fn)
         row.addWidget(button)
     layout.addWidget(doc.picker)
+    doc.replicate_button = QPushButton("分组与重复   ·   多级表头")
+    doc.replicate_button.clicked.connect(lambda:doc.table.safe(doc.table.replicates_dialog))
     groups = [
-        ("table","数据表与选区",(tools,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
+        ("table","数据表与选区",(tools,doc.replicate_button,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
                              doc.rerun,doc.qc_button,doc.pathway_button,doc.adjust_button,doc.correct)),
@@ -86,6 +88,7 @@ def show_sections(doc,kind,advanced=False):
     visible = {"links"}
     if kind=="table":
         visible.add("table")
+        doc.replicate_button.setVisible(doc.table.kind in ("Column","Grouped"))
     if kind=="layout":
         visible.add("layout")
     if kind=="graph":

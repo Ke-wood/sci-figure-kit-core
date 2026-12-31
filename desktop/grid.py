@@ -322,6 +322,12 @@ class Grid(QTableWidget):
         except (ValueError,csv.Error) as exc:
             QMessageBox.warning(self,"表格未更改",str(exc))
 
+    def replicates_dialog(self):
+        from replicates import Replicates
+        dialog = Replicates(self)
+        dialog.exec()
+        dialog.deleteLater()
+
     def columns_dialog(self):
         from column_manager import Columns
         dialog = Columns(self)
@@ -336,6 +342,8 @@ class Grid(QTableWidget):
         self.selectColumn(j)
         menu = QMenu(self)
         menu.addAction("修改列名",lambda:self.rename(j))
+        if self.kind in ("Column","Grouped"):
+            menu.addAction("分组与重复…",lambda:self.safe(self.replicates_dialog))
         menu.addAction("列管理…",self.columns_dialog)
         menu.exec(header.viewport().mapToGlobal(pos))
         menu.deleteLater()

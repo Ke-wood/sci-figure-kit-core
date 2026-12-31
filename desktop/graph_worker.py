@@ -31,7 +31,7 @@ def template(name):
     return runpy.run_path(str(root/"sci-figure/templates"/name))
 
 
-def figure(folder,style):
+def figure(folder,style,editing=False):
     request = json.loads((folder/"request.json").read_text("utf8"))
     audit = json.loads((folder/"analysis.json").read_text("utf8"))
     plan = request["plan"]
@@ -96,7 +96,7 @@ def figure(folder,style):
         return result
     draw = None
     fine = style.get("fine",{})
-    if method in INDEPENDENT and (fine.get("layers") or fine.get("native",{}).get("groups") or fine.get("native",{}).get("extra")):
+    if method in INDEPENDENT and (editing or fine.get("layers") or fine.get("native",{}).get("groups") or fine.get("native",{}).get("extra")):
         from native_render import grouped
         draw = grouped(style,template("series_plot.py")["draw"])
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None,
@@ -203,7 +203,7 @@ def named_style(folder,style):
     return style
 
 
-def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None,linked=None,renderer=None):
+def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,crop=False,probe=False,shared=None,linked=None,renderer=None,editing=False):
     validate_style(style)
     base_style = style
     style = named_style(folder,style)
@@ -228,7 +228,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                     fig = descriptive(data,style,dist)
                 audit = {"desktop_plan":{"method":"describe"}}
             else:
-                fig = figure(folder,style)
+                fig = figure(folder,style,editing) if editing else figure(folder,style)
                 audit = json.loads((folder/"analysis.json").read_text("utf8"))
             publication = physical(style)
             method = audit["desktop_plan"]["method"]
@@ -306,6 +306,9 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 else:
                     (folder/"pairs.json").write_text(json.dumps(pairs),"utf8")
                     write_map(fig,method,prepared,folder/"hits.json")
+                    if editing:
+                        from native_geometry import handles
+                        handles(fig,folder)
                     if not preview():
                         return
                 fig.set_layout_engine("none")
@@ -336,7 +339,7 @@ if __name__=="__main__":
                 if message["warm"] in GROUP_EFFECTS:
                     template("group_effects.py")
                 continue
-            warning = render(Path(message["folder"]),message["style"],preview_ready)
+            warning = render(Path(message["folder"]),message["style"],preview_ready,editing=message.get("editing",False))
             response = {"ok":True,"warning":warning or ""}
         except Exception as exc:
             response = {"ok":False,"error":str(exc)[:350]}

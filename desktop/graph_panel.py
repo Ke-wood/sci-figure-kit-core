@@ -308,9 +308,13 @@ class GraphPanel(QWidget):
         if obj["style"] in ("box","violin","raincloud"):
             style = deepcopy(resolve(obj,{}))
             style.setdefault("fine",{}).setdefault("publication",{"dpi":300})
-        if not problem and groups and len(groups)<=12 and printed(style):
+        if page.native_mode and not style:
+            style = resolve(obj,{})
+        if not problem and groups and len(groups)<=12 and (printed(style) or page.native_mode):
             payload = dict(groups=groups,error=error,points=obj["points"],chart=obj["style"])
             key = (obj["source"],json.dumps(payload,ensure_ascii=False,allow_nan=False),style)
+            if page.native_mode and not printed(style):
+                key = (*key,"native")
             if page.render_key==key:
                 return
             page.clear_map()
@@ -336,6 +340,8 @@ class GraphPanel(QWidget):
         source = obj["source"]
         style = resolve(obj,doc.book.items[source]["plan"])
         key = (source,report.snapshot["sha256"],style) if report.snapshot and "appearance" in obj else None
+        if report.snapshot and page.native_mode and key is None:
+            key = (source,report.snapshot["sha256"],style,"native")
         if key is not None and page.render_key==key:
             return
         page.clear_map()
@@ -386,7 +392,7 @@ class GraphPanel(QWidget):
                 (root/"description.json").write_text(key[1],"utf8")
             self.start()
             self.timeout.start(120000)
-            message = dict(folder=tmp.name,style=key[2])
+            message = dict(folder=tmp.name,style=key[2],editing=page.native_mode)
             self.proc.write((json.dumps(message)+"\n").encode())
         except OSError as exc:
             self.complete(str(exc))
@@ -407,7 +413,11 @@ class GraphPanel(QWidget):
                             if uid==self.doc.current:
                                 self.fine.positions.bind(page)
                             img = QPixmap(str(Path(tmp.name)/"preview.png"))
-                            if len(key)==3 and not img.isNull():
+                            marks = Path(tmp.name)/"marks.json"
+                            if page.native_mode and marks.exists():
+                                info = json.loads(marks.read_text("utf8"))
+                                page.marks = {k:(x,u,rect,QPixmap(str(Path(tmp.name)/name))) for k,(x,u,rect,name) in info.items()}
+                            if (len(key)==3 or key[-1]=="native") and not img.isNull():
                                 page.external = img
                                 page.update()
                                 page.graph_message = "预览已更新 · 正在准备导出"
@@ -453,7 +463,7 @@ class GraphPanel(QWidget):
         self.job = None
         if self.doc.pages.get(uid) is page and page.render_key==key:
             if len(key)==4:
-                page.render_key = None
+                page.render_key = key if key[-1]=="native" else None
                 page.graph_message = ""
                 if error:
                     page.graph_message = "无法定位元素 · "+error

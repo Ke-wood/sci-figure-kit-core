@@ -76,6 +76,13 @@ class Viewport(QObject):
         p = self.page
         if not self.layout and p.panel is None:
             return False
+        if getattr(p,"mark_drag",None):
+            if kind in (E.FocusOut,E.Hide,E.Resize):
+                p.mark_drag = None
+                p.unsetCursor()
+                p.update()
+            elif kind in (E.Wheel,E.MouseButtonPress):
+                return True
         if getattr(p,"marquee",None) and (kind in (E.FocusOut,E.Hide) or (kind==E.KeyPress and event.key()==K.Key_Escape)):
             from layer_tree import cancel
             cancel(p)

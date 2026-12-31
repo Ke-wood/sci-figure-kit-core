@@ -35,8 +35,7 @@ def grouped(style,draw):
             color = fine.get("colors",{}).get(name,palette[0])
             active = fine.get("layers",{}).get(name,["points"]+(["bar"] if kind=="bar" else []))
             overrides = fine.get("native",{}).get("groups",{}).get(name,{})
-            if name not in fine.get("layers",{}) and not any(
-                    set(s)&{"scale","shift","packing"} for s in overrides.values()):
+            if name not in fine.get("layers",{}) and not any("packing" in s for s in overrides.values()):
                 # Preserve the original dot/bar geometry when another group changes.
                 start = len(ax._children)
                 if kind=="bar":
@@ -177,4 +176,7 @@ def finish(fig,fine,title):
             spec = native.get("groups",{}).get(a.group_name,{}).get(a.sf_role,{})
             if hasattr(a,"sf_copy"):
                 spec = native["extra"][a.sf_copy]["style"]
+            if not hasattr(a,"sf_slot"):
+                from native_geometry import place
+                place(a,spec)
             paint(a,a.sf_role,spec)

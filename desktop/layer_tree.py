@@ -93,6 +93,12 @@ class Layers(QWidget):
         self.borrow = QPushButton("从项目其他图形复制自定义层…")
         self.borrow.clicked.connect(lambda:self.modify("borrow"))
         root.addWidget(self.borrow)
+        self.direct = QPushButton("图层直调 · 横向拖动 / 两侧手柄缩放")
+        self.direct.setCheckable(True)
+        self.direct.setObjectName("nativeDirect")
+        self.direct.setToolTip("先选图层，再拖动位置或两侧手柄。Alt 暂停吸附，Esc 取消。原图保留作参照。")
+        self.direct.toggled.connect(self.direct_mode)
+        root.addWidget(self.direct)
         self.native_stack = QPushButton("原生图层 · 添加副本 / 拖拽排序 / 跨图复制…")
         self.native_stack.clicked.connect(self.organize)
         root.addWidget(self.native_stack)
@@ -123,9 +129,27 @@ class Layers(QWidget):
 
     def hideEvent(self,event):
         self.timer.stop()
+        if self.page is self.doc.tabs.currentWidget():
+            self.direct.setChecked(False)
         self.vector.setChecked(False)
 
+    def direct_mode(self,on):
+        p = self.doc.tabs.currentWidget()
+        if not hasattr(p,"native_mode") or p.native_mode==on:
+            return
+        if on:
+            self.vector.setChecked(False)
+        p.native_mode = on
+        p.mark_drag = None
+        p.render_key = None
+        p.fixed_selection.clear()
+        p.chosen.clear()
+        self.doc.redraw([self.doc.current])
+        p.update()
+
     def vector_mode(self,on):
+        if on:
+            self.direct.setChecked(False)
         if self.page is not None:
             self.page.svg_mode = on
             self.page.svg_drag = None
@@ -154,6 +178,9 @@ class Layers(QWidget):
         from overlay_edit import stack,ordered
         layers = [] if self.layout_mode else stack(p)
         self.native_stack.setVisible(not self.layout_mode and bool(getattr(getattr(p.panel,"layers",None),"names",[])))
+        self.direct.setVisible(not self.native_stack.isHidden())
+        with QSignalBlocker(self.direct):
+            self.direct.setChecked(getattr(p,"native_mode",False))
         self.overlay_tools.setVisible(bool(layers))
         self.borrow.setVisible(not self.layout_mode)
         self.vector.setVisible(any(v["kind"]=="svg" and v.get("visible",True) for v in layers))

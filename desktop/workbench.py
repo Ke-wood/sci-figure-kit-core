@@ -169,7 +169,7 @@ QTableWidget#dataGrid QHeaderView::section:vertical {color:#526778;background:#e
 QTableWidget#dataGrid::item:focus {border:1px solid #168678;}
 QWidget#propertyNav {background:#f3f7fa;border-bottom:1px solid #dfe6ed;}
 QWidget#propertyNav QPushButton {padding:4px 2px;border:1px solid #dee6ed;border-radius:4px;}
-QWidget#propertyNav QPushButton:checked {background:#146e65;color:white;border-color:#146e65;}
+QPushButton#nativeDirect:checked, QWidget#propertyNav QPushButton:checked {background:#146e65;color:white;border-color:#146e65;}
 QFrame#canvasPalette {background:#21364a;border:1px solid #465f71;border-radius:7px;}
 QFrame#canvasPalette QToolButton {background:transparent;color:white;border:none;padding:5px 7px;}
 QFrame#canvasPalette QToolButton:hover {background:#396079;}

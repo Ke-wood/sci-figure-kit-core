@@ -45,7 +45,10 @@ class Palette(QFrame):
         choices = [y for gap in (22,46,78) for y in (top-gap,bottom+gap) if 3<=y<=limit]
         y = choices[0] if choices else max(3,min(top-15,limit))
         if choices and 0<len(hits)<=1000:
-            boxes = [self.page.box(h) for h in hits if h[0] in ("point","error","text","sig","legend")]
+            avoid = ("point","error","text","sig","legend")
+            if getattr(self.page,"native_mode",False):
+                avoid += ("group","native")
+            boxes = [self.page.box(h) for h in hits if h[0] in avoid]
             def overlaps(candidate):
                 rect = QRectF(x-4,candidate-4,self.width()+8,self.height()+8)
                 return sum(rect.intersects(box) for box in boxes)

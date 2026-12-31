@@ -51,6 +51,17 @@ def verify_svg(svg,folder,rows):
 def run(host,out):
     d = host.active
     source = d.book.lineage(d.current)[0]
+    from copy import deepcopy
+    initial = deepcopy(d.book.items[d.current])
+    tree = d.layer_tree
+    d.sections["objects"].expand()
+    tree.sync()
+    tree.direct.setChecked(True)
+    wait(lambda:not d.graph_panel.job and not d.graph_panel.waiting and not d.graph_panel.delay.isActive())
+    assert "points:Control" in d.plot.marks,d.graph_panel.note.text()
+    tree.direct.setChecked(False)
+    assert d.book.items[d.current]==initial and not d.plot.marks
+    print("PASS original fast preview restored without appearance changes")
     d.book.change(source,rows=[[g,str(base+j)] for g,base in zip(("Control","Low","High"),(10,16,22)) for j in (0,2,1,4,3,2,1,3)])
     d.update_branch(source)
     plan = dict(method="welch",annotation="brackets",unit="sample",interval="SD")
@@ -113,6 +124,8 @@ def run(host,out):
     for token in (b"sfk-axis-1-density",b"sfk-axis-1-box",b"sig-label-",b"#992955",b"#468abb"):
         assert token in svg,token
     (out/"figure.svg").write_bytes(svg)
+    from check_mark_drag import verify
+    verify(host,out,verify_svg,report,d.book.items[source]["rows"])
     from native_stack import Stack,KEY
     from PySide6.QtCore import QModelIndex
     assert len(d.plot.comparisons)==3

@@ -1,0 +1,60 @@
+"""Native-layer editing geometry in categorical units. Never change quantitative Y."""
+from matplotlib.collections import PathCollection
+from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle
+from matplotlib.transforms import Affine2D
+
+
+def place(a,spec):
+    """Legacy group plots have their own default offsets. Transform around the group tick."""
+    scale = spec.get("scale",100)/100
+    shift = spec.get("shift",0)/100
+    if scale==1 and not shift:
+        return
+    center = a.sf_group
+    transform = Affine2D().translate(-center,0).scale(scale,1).translate(center+shift,0)
+    if isinstance(a,PathCollection):
+        a.set_offset_transform(transform+a.get_offset_transform())
+    elif isinstance(a,Rectangle):
+        a.set_transform(transform+a.get_data_transform())
+    else:
+        a.set_transform(transform+a.get_transform())
+        if isinstance(a,Line2D) and a.sf_role in ("error","center"):
+            a.set_markersize(a.get_markersize()*scale)
+
+
+def handles(fig,folder):
+    """Isolated transparent layer previews, only requested by interactive native editing."""
+    import json
+    from matplotlib.backends.backend_agg import RendererAgg
+    from PIL import Image
+    w,h = fig.canvas.get_width_height()
+    records = {}
+    renderer = None
+    for ax in fig.axes:
+        groups = {}
+        for a in ax.get_children():
+            if not hasattr(a,"sf_role") or not hasattr(a,"group_name") or not a.get_visible():
+                continue
+            role = "copy"+str(a.sf_copy) if hasattr(a,"sf_copy") else a.sf_role
+            groups.setdefault(role+":"+a.group_name,[]).append(a)
+        for key,parts in groups.items():
+            a = parts[0]
+            origin,unit = getattr(a,"sf_slot",(a.sf_group,1))
+            left,right = ax.transData.transform([(origin,0),(origin+unit,0)])[:,0]
+            if key in records or right<=left:
+                continue
+            if renderer is None:
+                renderer = RendererAgg(w,h,fig.dpi)
+            renderer.clear()
+            for artist in sorted(parts,key=lambda t:t.get_zorder()):
+                artist.draw(renderer)
+            image = Image.frombuffer("RGBA",(w,h),renderer.buffer_rgba(),"raw","RGBA",0,1)
+            box = image.getbbox()
+            if not box:
+                continue
+            path = "mark-"+str(len(records))+".png"
+            image.crop(box).save(folder/path,compress_level=1)
+            x,y,r,b = box
+            records[key] = [left/w,(right-left)/w,[x/w,y/h,(r-x)/w,(b-y)/h],path]
+    (folder/"marks.json").write_text(json.dumps(records,allow_nan=False),"utf8")

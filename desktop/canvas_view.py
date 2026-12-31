@@ -15,6 +15,7 @@ class Canvas(QWidget):
         self.panel = None
         self.chosen = set()
         self.fixed_selection = set()
+        self.native_mode = False
         self.svg_mode = False
         self.svg_drag = None
         self.editor = None
@@ -31,6 +32,8 @@ class Canvas(QWidget):
         self.guides = (None,None)
         self.hits = []
         self.comparisons = {}
+        self.marks = {}
+        self.mark_drag = None
         self.drag = self.pending = self.hover = self.early_press = None
         self.unsetCursor()
 
@@ -86,6 +89,14 @@ class Canvas(QWidget):
     def mouseDoubleClickEvent(self,event):
         if event.button()==Qt.MouseButton.LeftButton and self.active():
             self.svg_drag = None
+            self.mark_drag = None
+            if self.native_mode:
+                from mark_drag import pick
+                selected = pick(self,event.position())
+                if selected:
+                    self.click_pos = None
+                    self.panel.inspect(("native",selected,[],""))
+                    return
             if self.svg_mode:
                 from overlay_edit import safe,edit_at
                 if safe(self,lambda:edit_at(self,event.position())):
@@ -116,6 +127,10 @@ class Canvas(QWidget):
         from direct_edit import dismiss
         dismiss(self)
         self.click_pos = event.position()
+        if self.native_mode:
+            from mark_drag import begin
+            if begin(self,event):
+                return
         if self.svg_mode and self.hits:
             from overlay_edit import locate
             target = locate(self,event.position())
@@ -161,6 +176,10 @@ class Canvas(QWidget):
         return d
 
     def mouseMoveEvent(self,event):
+        if self.mark_drag:
+            from mark_drag import move
+            move(self,event)
+            return
         if self.svg_drag:
             self.svg_delta = event.position()-self.svg_drag[1]
             self.update()
@@ -181,6 +200,10 @@ class Canvas(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self,event):
+        if self.mark_drag:
+            from mark_drag import release
+            release(self,event)
+            return
         if self.svg_drag:
             from overlay_edit import safe,translate
             target,start = self.svg_drag
@@ -245,6 +268,7 @@ class Canvas(QWidget):
         if nudge(self,event):
             return
         if event.key()==Qt.Key.Key_Escape:
+            self.mark_drag = None
             self.svg_drag = None
             dismiss(self)
             self.click_pos = None
@@ -277,6 +301,9 @@ class Canvas(QWidget):
             return
         p.save()
         p.setPen(QPen(QColor("#127b76"),2))
+        if self.native_mode and self.marks:
+            from mark_drag import paint
+            paint(self,p)
         if self.fixed_selection:
             for h in self.hits:
                 if tuple(h[:2]) in self.fixed_selection:

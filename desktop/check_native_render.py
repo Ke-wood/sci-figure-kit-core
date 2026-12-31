@@ -24,6 +24,25 @@ def check(fig):
     assert all(a.get_alpha()!=.51 for a in artists if a.sf_role!="box")
     assert sum(isinstance(c,ErrorbarContainer) for c in ax.containers)==1
     fig.canvas.draw()
+    from native_geometry import place
+    from native_render import hit_boxes
+    from numpy.testing import assert_allclose
+    def snapshot():
+        return [(r,name,list(b)) for r,name,b in hit_boxes(fig)]
+    fig.set_layout_engine("none")
+    before = snapshot()
+    for a in artists:
+        place(a,dict(shift=10,scale=80))
+    fig.canvas.draw()
+    after = snapshot()
+    assert len(before)==len(after)
+    for (role,name,b),(_,_,c) in zip(before,after):
+        if name=="B":
+            assert_allclose(c,b)
+        elif role=="center" or (role=="error" and b[2]>b[0]):
+            assert_allclose(c[1]+c[3],b[1]+b[3])
+        else:
+            assert_allclose(c[1::2],b[1::2])
     plt.close(fig)
 
 

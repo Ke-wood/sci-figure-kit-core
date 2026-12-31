@@ -132,13 +132,13 @@ class Editor(QDialog):
             spin.setValue(spec.get(k,spin.minimum()))
             form.addRow(title,spin)
         self.packing = None
-        if copy or (role not in ("comparison","sig") and panel.fine.method in ("welch","oneway","welch_anova")):
+        if copy or (role not in ("comparison","sig") and not fine.get("composition")):
             for k,title in (("shift","横移 · 组距 %"),("scale","宽度或大小 %")):
                 spin = self.fields[k] = QSpinBox()
                 spin.setRange(*LIMITS[k])
                 spin.setValue(spec.get(k,100 if k=="scale" else 0))
                 form.addRow(title,spin)
-            if role=="points":
+            if role=="points" and (copy or panel.fine.method in ("welch","oneway","welch_anova")):
                 self.packing = QComboBox()
                 for value,label in zip(("jitter","swarm","strip","center","right","left"),
                                        ("抖动","蜂群","横排","居中","右侧空心","左侧空心")):

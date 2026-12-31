@@ -415,6 +415,7 @@ class GraphPanel(QWidget):
                             img = QPixmap(str(Path(tmp.name)/"preview.png"))
                             marks = Path(tmp.name)/"marks.json"
                             if page.native_mode and marks.exists():
+                                page.cancel_marks()
                                 info = json.loads(marks.read_text("utf8"))
                                 page.marks = {k:(x,u,rect,QPixmap(str(Path(tmp.name)/name))) for k,(x,u,rect,name) in info.items()}
                             if (len(key)==3 or key[-1]=="native") and not img.isNull():

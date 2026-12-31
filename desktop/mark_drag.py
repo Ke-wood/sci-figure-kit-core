@@ -29,13 +29,17 @@ def change(page,key,x,w):
         return
     panel = page.panel
     fine = deepcopy(panel.fine.data)
+    store_position(fine,key,x,w)
+    publish(panel,fine)
+
+
+def store_position(fine,key,x,w):
     role,name = key.split(":",1)
     if role.startswith("copy"):
         s = fine["native"]["extra"][int(role[4:])]["style"]
     elif fine.get("composition"):
         g = fine["composition"]["groups"].setdefault(name,default_group(name))
         g["layers"][role][:2] = [w/100,x/100]
-        publish(panel,fine)
         return
     else:
         s = fine.setdefault("native",{}).setdefault("groups",{}).setdefault(name,{}).setdefault(role,{})
@@ -44,7 +48,6 @@ def change(page,key,x,w):
             s.pop(k,None)
         else:
             s[k] = int(v)
-    publish(panel,fine)
 
 
 def constrain(role,shift,scale,resize,series=False):
@@ -62,7 +65,7 @@ def bounds(page,key):
 
 
 def selected(page):
-    return next((k for kind,k in page.fixed_selection if kind=="native" and k in page.marks),None)
+    return next((k for k in page.marks if ("native",k) in page.fixed_selection),None)
 
 
 def knobs(box):
@@ -70,11 +73,12 @@ def knobs(box):
     return [QRectF(x-5,y-5,10,10) for x in (box.left()-7,box.right()+7)]
 
 
-def pick(page,pos):
+def pick(page,pos,prefer=True):
     keys = [key for key in page.marks if bounds(page,key).adjusted(-3,-3,3,3).contains(pos)]
-    current = selected(page)
-    if current in keys:
-        return current
+    if prefer:
+        active = [k for k in keys if ("native",k) in page.fixed_selection]
+        if active:
+            keys = active
     def rank(key):
         b = bounds(page,key)
         image = page.marks[key][-1].toImage()
@@ -90,9 +94,12 @@ def begin(page,event):
     if not page.panel.isEnabled():
         return False
     pos = event.position()
+    from mark_group import keys,select,menu
+    current = keys(page)
+    multi = bool(event.modifiers() & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier))
     key = selected(page)
     edge = 0
-    if key:
+    if key and not multi and len(current)==1:
         for sign,rect in zip((-1,1),knobs(bounds(page,key))):
             if rect.contains(pos):
                 edge = sign
@@ -100,15 +107,23 @@ def begin(page,event):
         hit = page.hit(pos)
         if hit and hit[0] in ("sig","text","title","legend","axis","hybrid"):
             return False
-        key = pick(page,pos)
+        key = pick(page,pos,not multi)
     if not key:
         return False
-    page.fixed_selection = {("native",key)}
-    page.chosen.clear()
+    if multi and key in current:
+        select(page,[k for k in current if k!=key])
+        page.click_pos = None
+        if len(keys(page))>1:
+            menu(page,pos)
+        return True
+    if key not in current:
+        select(page,current+[key] if multi else [key])
+    else:
+        select(page,current)
     page.click_pos = page.hover = None
     role,x,w,series = binding(page.panel.fine.data,key)
     page.mark_drag = dict(key=key,start=pos,edge=edge,role=role,old=(x,w),new=(x,w),
-                          series=series,guide=None,box=bounds(page,key))
+                          series=series,guide=None,box=bounds(page,key),items=keys(page),marks=page.marks)
     page.setCursor(Qt.CursorShape.SizeHorCursor if edge else Qt.CursorShape.ClosedHandCursor)
     page.update()
     return True
@@ -116,6 +131,10 @@ def begin(page,event):
 
 def move(page,event):
     d = page.mark_drag
+    if d.get("marks",page.marks) is not page.marks or any(k not in page.marks for k in d.get("items",())):
+        page.cancel_marks()
+        page.update()
+        return
     dx = event.position().x()-d["start"].x()
     key = d["key"]
     box = bounds(page,key)
@@ -140,7 +159,7 @@ def move(page,event):
         guides,snap = preferences(page)
         if (guides or snap) and not event.modifiers() & Qt.KeyboardModifier.AltModifier:
             targets = [0]+[binding(page.panel.fine.data,k)[1] for k in page.marks
-                           if k!=key and k.split(":",1)[1]==key.split(":",1)[1]]
+                           if k!=key and k not in d.get("items",()) and k.split(":",1)[1]==key.split(":",1)[1]]
             near = min(targets,key=lambda v:abs(v-nx))
             if abs(near-nx)*unit/100<=4:
                 if snap:
@@ -148,6 +167,12 @@ def move(page,event):
                 if guides:
                     d["guide"] = center+(near-x)*unit/100
     nx,nw = constrain(d["role"],nx,nw,bool(d["edge"]),d["series"])
+    if len(d.get("items",()))>1:
+        from mark_group import translated
+        shift = translated(page.panel.fine.data,d["items"],round(nx-x))
+        if abs(shift-(nx-x))>.001:
+            d["guide"] = None
+        nx = x+shift
     ratio = nw/w
     box.setRect(center+(nx-x)*unit/100+(box.left()-center)*ratio,box.y(),box.width()*ratio,box.height())
     d.update(new=(nx,nw),box=box)
@@ -158,12 +183,21 @@ def release(page,event):
     if event.button()!=Qt.MouseButton.LeftButton:
         return
     move(page,event)
+    if not page.mark_drag:
+        return
     d,page.mark_drag = page.mark_drag,None
     page.unsetCursor()
     page.update()
     if not page.active():
         return
     key = d["key"]
+    if len(d["items"])>1:
+        from mark_group import translate,menu
+        if d["new"]!=d["old"]:
+            translate(page,d["items"],d["new"][0]-d["old"][0])
+        elif not d.get("started"):
+            menu(page,event.position())
+        return
     if d["new"]!=d["old"]:
         change(page,key,*d["new"])
     elif d.get("started"):
@@ -179,12 +213,30 @@ def release(page,event):
 
 
 def paint(page,p):
-    key = selected(page)
+    from mark_group import keys
+    items = keys(page)
+    d = page.mark_drag
+    if d and d["marks"] is not page.marks:
+        return
+    key = d["key"] if d else selected(page)
     if not key:
         return
-    d = page.mark_drag
     box = d["box"] if d else bounds(page,key)
     p.save()
+    if len(items)>1:
+        delta = d["new"][0]-d["old"][0] if d else 0
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("#06796f"),2))
+        for k in items:
+            if k==key:
+                continue
+            b = bounds(page,k).translated(page.marks[k][1]*page.frame().width()*delta/100,0)
+            if delta:
+                pix = page.marks[k][-1]
+                p.setOpacity(.85)
+                p.drawPixmap(b,pix,QRectF(pix.rect()))
+                p.setOpacity(1)
+            p.drawRect(b.adjusted(-2,-2,2,2))
     if d and d["new"]!=d["old"]:
         image = page.marks[key][-1]
         p.setOpacity(.85)
@@ -193,6 +245,8 @@ def paint(page,p):
         draw_guides(p,page.frame(),(d["guide"],None))
         x,w = d["new"]
         label = f'{LABELS[d["role"]]}   横移 {x:+g}%   宽度 {w:g}%'
+        if len(items)>1:
+            label = f'{len(items)} 层   横移 {delta:+g}%'
         width = p.fontMetrics().horizontalAdvance(label)+20
         rect = QRectF(max(2,min(page.width()-width-2,box.center().x()-width/2)),
                       max(2,min(page.height()-30,box.top()-35)),width,26)
@@ -206,6 +260,6 @@ def paint(page,p):
     p.drawRect(box.adjusted(-2,-2,2,2))
     p.setPen(QPen(QColor("white"),1))
     p.setBrush(QColor("#087d74"))
-    for rect in knobs(box):
+    for rect in knobs(box) if len(items)==1 else ():
         p.drawRoundedRect(rect,2,2)
     p.restore()

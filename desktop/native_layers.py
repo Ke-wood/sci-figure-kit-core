@@ -14,6 +14,10 @@ def validate(cfg):
         for k,v in spec.items():
             if k=="ink":
                 check(isinstance(v,str) and re.fullmatch("#[0-9a-fA-F]{6}",v))
+            elif k=="wing" and role=="density":
+                check(v in ("left","right"))
+            elif k=="aligned" and role!="sig":
+                check(type(v) is bool)
             elif k=="packing" and role=="points":
                 from composition import POINTS
                 check(v in POINTS)

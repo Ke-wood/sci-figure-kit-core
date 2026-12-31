@@ -109,10 +109,12 @@ def descriptive(data,style,distribution=None):
             ax.bar(i,m,width=.62,color=color,alpha=.32)
         center = i
         previous = len(ax.collections)
+        placement = fine.get("native",{}).get("groups",{}).get(name,{})
+        options = {"placement":placement} if "wing" in placement.get("density",{}) else {}
         if layers is not None:
-            center = distribution(ax,i,values,color,data["chart"],layers=layers)
+            center = distribution(ax,i,values,color,data["chart"],layers=layers,**options)
         elif data["chart"] in ("box","violin","raincloud"):
-            center = distribution(ax,i,values,color,data["chart"],points=data["points"])
+            center = distribution(ax,i,values,color,data["chart"],points=data["points"],**options)
         elif data["points"]:
             x = [i+(-1 if k%2 else 1)*(1+k//2)*min(.08,.25/math.ceil(len(values)/2))
                  for k in range(len(values))]
@@ -121,11 +123,14 @@ def descriptive(data,style,distribution=None):
             artist.group_name = name
         errors.append("no_error" not in (layers or []))
         centers.append("no_center" not in (layers or []))
+        first_marker = len(ax._children)
         if errors[-1]:
             ax.errorbar(center,m,yerr=[[m-low],[high-m]],fmt="o" if centers[-1] else "none",
                         ms=5,color="#223548",mfc=color,capsize=4,lw=1,zorder=3)
         elif centers[-1]:
             ax.plot(center,m,"o",ms=5,color="#223548",mfc=color,zorder=3)
+        for artist in ax._children[first_marker:]:
+            artist.sf_anchor = center
         for artist in ax._children[start:]:
             artist.sf_group = i
             artist.group_name = name

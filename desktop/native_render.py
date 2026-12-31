@@ -54,6 +54,8 @@ def grouped(style,draw):
                 width = spec.get("scale",100)/100
                 shift = spec.get("shift",0)/100
                 group["layers"][role][:2] = [width,shift]
+                if role=="density" and "wing" in spec:
+                    group["wing"] = spec["wing"]
                 if role=="points":
                     group["points"] = spec.get("packing","jitter")
             draw(ax,[name,values,row.mean,[row.lower,row.upper]],group,active,i,1,color,0,i)

@@ -61,7 +61,9 @@ def figure(folder,style,editing=False):
         args = (data,stats,None,stats["ylabel"],style["view"],style["theme"])
         overrides = style.get("fine",{}).get("colors")
         layers = style.get("fine",{}).get("layers")
-        fig = group["plot"](*args,group_colors=overrides,layers=layers)
+        placements = style.get("fine",{}).get("native",{}).get("groups",{})
+        options = {"placements":placements} if any("wing" in s.get("density",{}) for s in placements.values()) else {}
+        fig = group["plot"](*args,group_colors=overrides,layers=layers,**options)
         extra = style.get("fine",{}).get("native",{}).get("extra",[])
         if extra:
             from native_render import duplicate,repeated_error

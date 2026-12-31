@@ -62,6 +62,9 @@ def verify(host,out,verify_svg,report,rows):
     panel.travel("redo")
     assert d.book.items[d.current]==one
     panel.travel("undo")
+    settle(d)
+    from check_mark_group import verify_group
+    verify_group(host,out,verify_svg,report,rows)
     tree.direct.setChecked(False)
     settle(d)
     assert d.book.items[d.current]==before

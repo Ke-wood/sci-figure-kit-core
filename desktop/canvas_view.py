@@ -25,7 +25,16 @@ class Canvas(QWidget):
         self.setMouseTracking(True)
         self.setToolTip("双击轴或文字编辑 · Ctrl / Shift 多选后右键批改 · 拖动文字、图例或显著性标注 · Esc 取消")
 
+    def cancel_marks(self):
+        self.mark_drag = self.click_pos = None
+        self.unsetCursor()
+        if getattr(self,"marquee",None):
+            from layer_tree import cancel
+            cancel(self)
+
     def clear_map(self):
+        if self.native_mode:
+            self.cancel_marks()
         self.svg_drag = None
         from direct_edit import dismiss
         dismiss(self)
@@ -147,7 +156,9 @@ class Canvas(QWidget):
             self.early_press = event.position()
             return
         item = self.hit(event.position())
-        self.fixed_selection.clear()
+        if not (self.native_mode and not item and event.modifiers() & (
+                Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier)):
+            self.fixed_selection.clear()
         if not item:
             from layer_tree import start
             start(self,event)

@@ -9,10 +9,22 @@ def place(a,spec):
     """Legacy group plots have their own default offsets. Transform around the group tick."""
     scale = spec.get("scale",100)/100
     shift = spec.get("shift",0)/100
-    if scale==1 and not shift:
-        return
     center = a.sf_group
-    transform = Affine2D().translate(-center,0).scale(scale,1).translate(center+shift,0)
+    anchor = getattr(a,"sf_anchor",center) if spec.get("aligned") else center
+    if isinstance(a,PathCollection) and spec.get("packing") and spec.get("aligned"):
+        from graph_worker import template
+        points = a.get_offsets().copy()
+        points[:,0] = center+.31*template("series_plot.py")["spread"](points[:,1],spec["packing"],center)
+        a.set_offsets(points)
+        if spec["packing"] in ("left","right"):
+            if len(a.get_facecolors()):
+                a.set_edgecolor(a.get_facecolors())
+            a.set_facecolor("none")
+            a.set_linewidth(.85)
+        anchor = center
+    if scale==1 and not shift and anchor==center:
+        return
+    transform = Affine2D().translate(-anchor,0).scale(scale,1).translate(center+shift,0)
     if isinstance(a,PathCollection):
         a.set_offset_transform(transform+a.get_offset_transform())
     elif isinstance(a,Rectangle):

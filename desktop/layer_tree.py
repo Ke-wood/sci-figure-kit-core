@@ -40,6 +40,9 @@ def sweep(page,event,finish=False):
         picked = {i for i,p in enumerate(page.item["panels"]) if rect.contains(page.rect_for(p).center())}
         page.selected = page.selected|picked if add else picked
         page.sync()
+    elif getattr(page,"native_mode",False):
+        from mark_group import sweep as select_marks
+        select_marks(page,rect,add)
     else:
         picked = {h[1] for h in page.hits if h[0] in MOVABLE and rect.contains(page.box(h).center())}
         page.chosen = page.chosen|picked if add else picked
@@ -99,6 +102,20 @@ class Layers(QWidget):
         self.direct.setToolTip("先选图层，再拖动位置或两侧手柄。Alt 暂停吸附，Esc 取消。原图保留作参照。")
         self.direct.toggled.connect(self.direct_mode)
         root.addWidget(self.direct)
+        self.group_actions = QWidget()
+        group_row = QHBoxLayout(self.group_actions)
+        group_row.setContentsMargins(0,0,0,0)
+        from mark_group import ACTIONS
+        self.action = QComboBox()
+        for key,title in ACTIONS.items():
+            self.action.addItem(title,key)
+        group_row.addWidget(self.action,1)
+        for label,fn in (("排布",self.apply_marks),("全选层",self.all_marks)):
+            button = QPushButton(label)
+            button.clicked.connect(fn)
+            group_row.addWidget(button)
+        root.addWidget(self.group_actions)
+        self.group_actions.hide()
         self.native_stack = QPushButton("原生图层 · 添加副本 / 拖拽排序 / 跨图复制…")
         self.native_stack.clicked.connect(self.organize)
         root.addWidget(self.native_stack)
@@ -133,12 +150,24 @@ class Layers(QWidget):
             self.direct.setChecked(False)
         self.vector.setChecked(False)
 
+    def apply_marks(self):
+        from mark_group import apply
+        if self.page and not self.layout_mode:
+            apply(self.page,self.action.currentData())
+
+    def all_marks(self):
+        from mark_group import select
+        if self.page and not self.layout_mode and self.page.active():
+            select(self.page,self.page.marks)
+            self.sync()
+
     def direct_mode(self,on):
         p = self.doc.tabs.currentWidget()
         if not hasattr(p,"native_mode") or p.native_mode==on:
             return
         if on:
             self.vector.setChecked(False)
+        self.group_actions.setVisible(on)
         p.native_mode = on
         p.mark_drag = None
         p.render_key = None
@@ -181,6 +210,7 @@ class Layers(QWidget):
         self.direct.setVisible(not self.native_stack.isHidden())
         with QSignalBlocker(self.direct):
             self.direct.setChecked(getattr(p,"native_mode",False))
+        self.group_actions.setVisible(self.direct.isChecked() and not self.direct.isHidden())
         self.overlay_tools.setVisible(bool(layers))
         self.borrow.setVisible(not self.layout_mode)
         self.vector.setVisible(any(v["kind"]=="svg" and v.get("visible",True) for v in layers))
@@ -249,6 +279,8 @@ class Layers(QWidget):
         from direct_edit import dismiss
         dismiss(p)
         self.note.setProperty("warning",False)
+        if getattr(p,"mark_drag",None):
+            p.cancel_marks()
         keys = [n.data(0,ROLE) for n in self.tree.selectedItems()]
         if self.layout_mode:
             p.notes.clear()

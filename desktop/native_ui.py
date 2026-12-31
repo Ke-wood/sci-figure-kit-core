@@ -119,6 +119,7 @@ class Editor(QDialog):
             self.scope.addItem(name)
             self.scope.addItem("全部组 · 覆盖本层样式与显隐")
             form.addRow("应用到",self.scope)
+        self.placement = {k:v for k,v in spec.items() if k in ("wing","aligned")}
         self.show_layer.setChecked(on)
         form.addRow(self.show_layer)
         self.color = QPushButton(spec.get("ink","自动"))
@@ -138,7 +139,7 @@ class Editor(QDialog):
                 spin.setRange(*LIMITS[k])
                 spin.setValue(spec.get(k,100 if k=="scale" else 0))
                 form.addRow(title,spin)
-            if role=="points" and (copy or panel.fine.method in ("welch","oneway","welch_anova")):
+            if role=="points" and (copy or spec.get("aligned") or panel.fine.method in ("welch","oneway","welch_anova")):
                 self.packing = QComboBox()
                 for value,label in zip(("jitter","swarm","strip","center","right","left"),
                                        ("抖动","蜂群","横排","居中","右侧空心","左侧空心")):
@@ -161,6 +162,7 @@ class Editor(QDialog):
             self.color.setText(c.name())
 
     def reset(self):
+        self.placement.clear()
         self.color.setText("自动")
         if self.packing:
             self.packing.setCurrentIndex(0)
@@ -169,6 +171,7 @@ class Editor(QDialog):
 
     def apply(self):
         spec = {k:s.value() for k,s in self.fields.items() if s.value()!=dict(shift=0,scale=100).get(k,s.minimum())}
+        spec.update(self.placement)
         if self.packing and self.packing.currentIndex():
             spec["packing"] = self.packing.currentData()
         if self.color.text()!="自动":

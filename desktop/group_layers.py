@@ -10,11 +10,13 @@ PRESETS = {"dot":[],"bar":["bar"],"box":["box"],"violin":["density"],"raincloud"
 
 def layers(obj,name):
     kind = obj.get("appearance",{}).get("view")
-    if kind in ("bar","dot"):
-        return obj.get("appearance",{}).get("fine",{}).get("layers",{}).get(name,PRESETS[kind]+["points"])
-    base = PRESETS.get(kind,[]) + ["points"] if kind in ("points","raincloud","box","violin") else (
+    base = PRESETS.get(kind,[]) + ["points"] if kind in ("points","raincloud","box","violin","bar","dot") else (
         PRESETS[obj["style"]]+(["points"] if obj["points"] else []))
-    return obj.get("appearance",{}).get("fine",{}).get("layers",{}).get(name,base)
+    fine = obj.get("appearance",{}).get("fine",{})
+    flags = fine.get("layers",{}).get(name,base)
+    if "density" in flags and "half" not in flags and fine.get("native",{}).get("groups",{}).get(name,{}).get("density",{}).get("wing"):
+        return [*flags,"half"]
+    return flags
 
 
 class Layers(Section):
@@ -132,6 +134,14 @@ class Layers(Section):
             self.panel.note.setText("请先添加其他图层，或直接选择快速组合")
             self.sync()
             return
-        self.panel.fine.set_value("layers",mapping)
+        from copy import deepcopy
+        fine = self.panel.fine
+        native = deepcopy(fine.data.get("native",{}))
+        for name,roles in native.get("groups",{}).items():
+            if not mapping or (name in mapping and "half" not in mapping[name]):
+                roles.get("density",{}).pop("wing",None)
+        if native:
+            fine.data["native"] = native
+        fine.set_value("layers",mapping)
         self.obj = self.panel.doc.book.items[self.panel.doc.current]
         self.sync()

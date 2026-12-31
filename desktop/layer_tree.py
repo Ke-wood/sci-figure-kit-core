@@ -7,7 +7,7 @@ from layout_geometry import ALIGN_MODES,align
 
 ROLE = Qt.ItemDataRole.UserRole
 NAMES = dict(text="文字",title="标题",sig="显著性",legend="图例",axis="坐标轴",
-             point="数据点",error="误差线",group="组",panel="分图",note="独立标注",hybrid="SVG 与图片层")
+             point="数据点",error="误差线",group="组",panel="分图",note="独立标注",hybrid="自定义层 · 上方在前")
 
 
 def start(page,event):
@@ -82,6 +82,21 @@ class Layers(QWidget):
         self.tree.itemSelectionChanged.connect(self.choose)
         self.tree.itemDoubleClicked.connect(lambda *_:self.edit())
         root.addWidget(self.tree)
+        self.overlay_tools = QWidget()
+        actions = QHBoxLayout(self.overlay_tools)
+        actions.setContentsMargins(0,0,0,0)
+        for title,op in (("上移","up"),("下移","down"),("显隐","toggle"),("复制","copy"),("透明度","alpha")):
+            button = QPushButton(title)
+            button.clicked.connect(lambda _,k=op:self.modify(k))
+            actions.addWidget(button)
+        root.addWidget(self.overlay_tools)
+        self.borrow = QPushButton("从项目其他图形复制自定义层…")
+        self.borrow.clicked.connect(lambda:self.modify("borrow"))
+        root.addWidget(self.borrow)
+        self.vector = QPushButton("SVG 直编 · 拖动元素 / 双击改字或颜色")
+        self.vector.setCheckable(True)
+        self.vector.toggled.connect(self.vector_mode)
+        root.addWidget(self.vector)
         row = QHBoxLayout()
         root.addLayout(row)
         self.mode = QComboBox()
@@ -105,12 +120,34 @@ class Layers(QWidget):
 
     def hideEvent(self,event):
         self.timer.stop()
+        self.vector.setChecked(False)
+
+    def vector_mode(self,on):
+        if self.page is not None:
+            self.page.svg_mode = on
+            self.page.svg_drag = None
+
+    def modify(self,op):
+        from overlay_edit import change,safe,borrow
+        p = self.page
+        if p is self.doc.tabs.currentWidget() and not self.layout_mode:
+            safe(p,lambda:borrow(p) if op=="borrow" else change(p,op))
+            self.sync()
 
     def sync(self):
         p = self.doc.tabs.currentWidget()
         if p is None or not (hasattr(p,"chosen") or hasattr(p,"selected")):
             return
         self.layout_mode = hasattr(p,"selected")
+        if self.page is not p:
+            self.vector.setChecked(False)
+        from overlay_edit import stack,ordered
+        layers = [] if self.layout_mode else stack(p)
+        self.overlay_tools.setVisible(bool(layers))
+        self.borrow.setVisible(not self.layout_mode)
+        self.vector.setVisible(any(v["kind"]=="svg" and v.get("visible",True) for v in layers))
+        if self.vector.isHidden():
+            self.vector.setChecked(False)
         if self.layout_mode:
             entries = {("panel",i):f"{i+1}  ·  "+self.doc.book.items[v["graph"]]["name"]
                        for i,v in enumerate(p.item["panels"])}
@@ -123,6 +160,12 @@ class Layers(QWidget):
                 p.panel.ensure_map(p)
             entries = {}
             self.handles = {}
+            for i in reversed(ordered(layers)):
+                layer = layers[i]
+                label = ("● " if layer.get("visible",True) else "○ ")+(layer.get("name") or layer["kind"])
+                ident = ("hybrid",str(i))
+                entries[ident] = label
+                self.handles[ident] = ("hybrid",str(i),[],label)
             for h in p.hits:
                 kind,key,_,text = h
                 ident = (kind,key)
@@ -130,7 +173,7 @@ class Layers(QWidget):
                 entries.setdefault(ident,str(key) if kind in ("point","group") else str(text or key))
             active = {k for k in entries if k[0] in MOVABLE and k[1] in p.chosen}
             active.update(getattr(p,"fixed_selection",set()))
-        signature = (p,entries)
+        signature = (p,tuple(entries.items()))
         with QSignalBlocker(self.tree):
             if self.signature!=signature:
                 self.signature = signature

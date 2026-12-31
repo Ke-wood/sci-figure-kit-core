@@ -15,6 +15,8 @@ class Canvas(QWidget):
         self.panel = None
         self.chosen = set()
         self.fixed_selection = set()
+        self.svg_mode = False
+        self.svg_drag = None
         self.editor = None
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.clear_map()
@@ -23,6 +25,7 @@ class Canvas(QWidget):
         self.setToolTip("双击轴或文字编辑 · Ctrl / Shift 多选后右键批改 · 拖动文字、图例或显著性标注 · Esc 取消")
 
     def clear_map(self):
+        self.svg_drag = None
         from direct_edit import dismiss
         dismiss(self)
         self.guides = (None,None)
@@ -80,6 +83,11 @@ class Canvas(QWidget):
 
     def mouseDoubleClickEvent(self,event):
         if event.button()==Qt.MouseButton.LeftButton and self.active():
+            self.svg_drag = None
+            if self.svg_mode:
+                from overlay_edit import safe,edit_at
+                if safe(self,lambda:edit_at(self,event.position())):
+                    return
             self.drag = self.early_press = None
             self.select_at(event.position())
             event.accept()
@@ -106,6 +114,18 @@ class Canvas(QWidget):
         from direct_edit import dismiss
         dismiss(self)
         self.click_pos = event.position()
+        if self.svg_mode and self.hits:
+            from overlay_edit import locate
+            target = locate(self,event.position())
+            if target:
+                self.click_pos = None
+                self.chosen.clear()
+                self.fixed_selection = {("hybrid",str(target[0]))}
+                self.svg_drag = (target,event.position())
+                self.svg_delta = QPointF()
+                self.setCursor(Qt.CursorShape.ClosedHandCursor)
+                self.update()
+                return
         if not self.hits and self.panel.ensure_map(self):
             self.early_press = event.position()
             return
@@ -139,6 +159,10 @@ class Canvas(QWidget):
         return d
 
     def mouseMoveEvent(self,event):
+        if self.svg_drag:
+            self.svg_delta = event.position()-self.svg_drag[1]
+            self.update()
+            return
         from layer_tree import sweep
         if sweep(self,event):
             return
@@ -155,6 +179,16 @@ class Canvas(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self,event):
+        if self.svg_drag:
+            from overlay_edit import safe,translate
+            target,start = self.svg_drag
+            self.svg_drag = None
+            self.unsetCursor()
+            self.update()
+            delta = event.position()-start
+            if delta.manhattanLength()>=QApplication.startDragDistance():
+                safe(self,lambda:translate(self,target,delta))
+            return
         from layer_tree import sweep
         if sweep(self,event,True):
             return
@@ -209,6 +243,7 @@ class Canvas(QWidget):
         if nudge(self,event):
             return
         if event.key()==Qt.Key.Key_Escape:
+            self.svg_drag = None
             dismiss(self)
             self.click_pos = None
             self.chosen.clear()
@@ -244,6 +279,10 @@ class Canvas(QWidget):
             for h in self.hits:
                 if tuple(h[:2]) in self.fixed_selection:
                     p.drawRoundedRect(self.box(h).adjusted(-2,-2,2,2),3,3)
+        if self.svg_drag:
+            start = self.svg_drag[1]
+            p.drawLine(start,start+self.svg_delta)
+            p.drawEllipse(start+self.svg_delta,4,4)
         for h in self.selected_hits():
             rect = self.union_box(h).adjusted(-3,-3,3,3)
             if self.drag:

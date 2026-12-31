@@ -249,7 +249,10 @@ class LayoutPage(QWidget):
             return
         i = self.hit(event.position())
         if i is None:
-            self.selected.clear()
+            from layer_tree import start
+            start(self,event)
+            if not self.marquee[1]:
+                self.selected.clear()
             self.drag = None
             self.guides = (None,None)
         elif event.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -270,6 +273,9 @@ class LayoutPage(QWidget):
         self.sync()
 
     def mouseMoveEvent(self,event):
+        from layer_tree import sweep
+        if sweep(self,event):
+            return
         if self.notes.start is not None:
             return self.notes.move(event)
         if not self.drag:
@@ -298,6 +304,9 @@ class LayoutPage(QWidget):
         self.update()
 
     def mouseReleaseEvent(self,event):
+        from layer_tree import sweep
+        if sweep(self,event,True):
+            return
         pos = getattr(self,"click_pos",None)
         self.click_pos = None
         if self.notes.start is not None:
@@ -331,6 +340,8 @@ class LayoutPage(QWidget):
             dismiss(self)
             self.notes.clear()
             self.drag = None
+            self.selected.clear()
+            self.sync()
             self.update()
         elif event.key()==Qt.Key.Key_Delete:
             self.doc.layout_tools.safe(self.remove)

@@ -76,6 +76,9 @@ class Viewport(QObject):
         p = self.page
         if not self.layout and p.panel is None:
             return False
+        if getattr(p,"marquee",None) and (kind in (E.FocusOut,E.Hide) or (kind==E.KeyPress and event.key()==K.Key_Escape)):
+            from layer_tree import cancel
+            cancel(p)
         if kind in (E.FocusOut,E.Hide):
             if kind==E.Hide:
                 from direct_edit import dismiss
@@ -146,6 +149,14 @@ class Viewport(QObject):
     def menu(self,pos):
         p = self.page
         menu = QMenu(p)
+        def reveal():
+            doc = p.doc if self.layout else p.panel.doc
+            doc.side.setCurrentIndex(0)
+            host = doc.tabs.window()
+            if hasattr(host,"visibility"):
+                host.visibility[-1].setChecked(True)
+            doc.sections["objects"].expand()
+            doc.side.widget(0).reveal(doc.sections["objects"])
         if self.layout:
             p.notes.clear()
             i = p.hit(pos)
@@ -188,6 +199,7 @@ class Viewport(QObject):
         menu.addAction("放大    Ctrl++",lambda:self.scale(self.zoom*1.25,pos))
         menu.addAction("缩小    Ctrl+−",lambda:self.scale(self.zoom*.8,pos))
         menu.addAction("适应窗口    Ctrl+0",self.fit)
+        menu.addAction("图层树 · 选择与对齐",reveal)
         return menu
 
     def align(self,index):

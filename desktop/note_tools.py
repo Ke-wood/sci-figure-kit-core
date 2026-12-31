@@ -137,19 +137,23 @@ class Notes:
                 x,y,w,h = geometry(self.page.item,n)
                 if abs((pt.x()-x)*h-(pt.y()-y)*w)>1.5*(w*w+h*h)**.5:
                     continue
-            self.page.selected.clear()
-            self.index,self.start = i,pt
-            self.tools.selector.setCurrentIndex(5)
-            self.tools.note_kind.setCurrentIndex(self.tools.note_kind.findData(n["kind"]))
-            for k,obj in self.tools.props.items():
-                if k in n:
-                    if isinstance(obj,QLineEdit):
-                        obj.setText(n[k])
-                    else:
-                        obj.setValue(n[k])
-            self.page.sync()
+            self.select(i,pt)
             return True
         return False
+
+    def select(self,i,pt=None):
+        n = self.data[i]
+        self.page.selected.clear()
+        self.index,self.start = i,pt
+        self.tools.selector.setCurrentIndex(5)
+        self.tools.note_kind.setCurrentIndex(self.tools.note_kind.findData(n["kind"]))
+        for k,obj in self.tools.props.items():
+            if k in n:
+                if isinstance(obj,QLineEdit):
+                    obj.setText(n[k])
+                else:
+                    obj.setValue(n[k])
+        self.page.sync()
 
     def move(self,event):
         a,b = self.start,self.point(event)

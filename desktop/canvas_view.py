@@ -14,6 +14,7 @@ class Canvas(QWidget):
         super().__init__()
         self.panel = None
         self.chosen = set()
+        self.fixed_selection = set()
         self.editor = None
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.clear_map()
@@ -105,6 +106,14 @@ class Canvas(QWidget):
             self.early_press = event.position()
             return
         item = self.hit(event.position())
+        self.fixed_selection.clear()
+        if not item:
+            from layer_tree import start
+            start(self,event)
+            if self.marquee[1]:
+                return
+        elif item[0] not in MOVABLE:
+            self.fixed_selection.add(tuple(item[:2]))
         if item and item[0] in MOVABLE and event.modifiers() & (Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.ShiftModifier):
             self.chosen.symmetric_difference_update({item[1]})
             self.update()
@@ -126,6 +135,9 @@ class Canvas(QWidget):
         return d
 
     def mouseMoveEvent(self,event):
+        from layer_tree import sweep
+        if sweep(self,event):
+            return
         if self.drag:
             item,start,_ = self.drag
             self.drag = item,start,self.aligned(item,event.position()-start,event.modifiers() & Qt.KeyboardModifier.AltModifier)
@@ -139,6 +151,9 @@ class Canvas(QWidget):
                 self.update()
 
     def mouseReleaseEvent(self,event):
+        from layer_tree import sweep
+        if sweep(self,event,True):
+            return
         from direct_edit import graph
         start_pos = getattr(self,"click_pos",None)
         self.click_pos = None
@@ -193,6 +208,7 @@ class Canvas(QWidget):
             dismiss(self)
             self.click_pos = None
             self.chosen.clear()
+            self.fixed_selection.clear()
             self.drag = self.hover = self.pending = self.early_press = None
             self.unsetCursor()
             self.update()
@@ -218,6 +234,10 @@ class Canvas(QWidget):
     def overlay(self,p):
         p.save()
         p.setPen(QPen(QColor("#127b76"),2))
+        if self.fixed_selection:
+            for h in self.hits:
+                if tuple(h[:2]) in self.fixed_selection:
+                    p.drawRoundedRect(self.box(h).adjusted(-2,-2,2,2),3,3)
         for h in self.selected_hits():
             rect = self.union_box(h).adjusted(-3,-3,3,3)
             if self.drag:

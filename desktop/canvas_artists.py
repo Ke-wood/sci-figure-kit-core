@@ -173,6 +173,12 @@ def write_map(fig,method,prepared,path):
         box = [x/w,1-b/h,(r-x)/w,(b-y)/h]
         if all(math.isfinite(v) for v in box):
             hits.append((kind,key,[round(float(v),7) for v in box],label))
+    for slot,layer,transform in getattr(fig,"overlay_handles",[]):
+        left,right,low,high = layer["extent"]
+        x,y = transform.transform((left,low))
+        a,b = transform.transform((right,high))
+        add("hybrid",str(slot),(min(x,a),min(y,b),max(x,a),max(y,b)),
+            f"{slot+1} · "+(layer.get("name") or layer["kind"].upper()))
     for key in dimensions(method):
         ax = fig.axes[int(key.endswith("2"))]
         x,y,r,b = ax.bbox.extents

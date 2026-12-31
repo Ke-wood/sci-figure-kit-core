@@ -86,6 +86,46 @@ class FineControls(QWidget):
             spin.valueChanged.connect(lambda v,k=key:self.set_value(k,v,k))
             (errors if key in ("width","cap","opacity") else sig).addRow(title,spin)
             self.spins[key] = spin,value
+        self.action(errors,"细线短帽",lambda:self.preset("light"),"粗线长帽",lambda:self.preset("strong"))
+        self.action(errors,"恢复误差样式",lambda:self.preset("error"),"出版预览",self.show_proof)
+        self.action(sig,"紧凑标注",lambda:self.preset("compact"),"舒展标注",lambda:self.preset("open"))
+        self.action(sig,"恢复标注位置",lambda:self.preset("sig"),"出版预览",self.show_proof)
+
+    def show_proof(self):
+        doc = self.panel.doc
+        doc.sections["proof"].expand()
+        doc.side.widget(0).reveal(doc.sections["proof"])
+
+    def preset(self,key):
+        doc = self.panel.doc
+        obj = doc.book.items[doc.current]
+        style = deepcopy(obj.get("appearance",{}))
+        if not style:
+            from graph_style import resolve
+            style = deepcopy(resolve(obj,doc.book.items[obj["source"]].get("plan",{})))
+        fine = style.setdefault("fine",{})
+        if key in ("light","strong"):
+            if self.forms[2].isRowVisible(self.line):
+                width,cap = (80,2) if key=="light" else (145,5)
+                fine.update(width=width,cap=cap,line="solid")
+            else:
+                fine["opacity"] = 10 if key=="light" else 28
+        elif key=="error":
+            for field in ("width","cap","line","opacity","ink"):
+                fine.pop(field,None)
+        elif key=="sig":
+            for field in ("rise","spacing","offset"):
+                fine.pop(field,None)
+            ids = {h[1] for h in doc.plot.hits if h[0]=="sig"}
+            if "moves" in fine:
+                fine["moves"] = {k:v for k,v in fine["moves"].items() if k not in ids and not k.startswith("sig-")}
+                if not fine["moves"]:
+                    fine.pop("moves")
+        else:
+            fine.update(rise=0 if key=="compact" else 5,offset=0)
+            if self.forms[3].isRowVisible(self.spins["spacing"][0]):
+                fine["spacing"] = 0 if key=="compact" else 6
+        self.panel.apply_change(dict(obj,appearance=style),refresh=True)
 
     def action(self,layout,a,callback,b,reset):
         first,second = QPushButton(a),QPushButton(b)

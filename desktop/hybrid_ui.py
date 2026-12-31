@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QDialog,QFormLayout,QDialogButtonBox,QLineEdit,QC
 from hybrid import validate,import_layer
 
 
-def edit(panel):
+def edit(panel,slot=0):
     layers = deepcopy(panel.fine.data.get("hybrid",[]))
     dialog = QDialog(panel)
     dialog.setWindowTitle("SVG 与自定义图层 · Hybrid Graph")
@@ -119,7 +119,7 @@ def edit(panel):
     add.clicked.connect(add_file)
     remove.clicked.connect(drop)
     vector.clicked.connect(modify)
-    refresh(0 if layers else -1)
+    refresh(min(slot,len(layers)-1))
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
     form.addRow(buttons)
     buttons.rejected.connect(dialog.reject)

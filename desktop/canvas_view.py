@@ -39,6 +39,8 @@ class Canvas(QWidget):
         super().enterEvent(event)
 
     def frame(self):
+        if getattr(self,"proof_only",False):
+            return QRectF(self.rect())
         return self.viewport_state.frame()
 
     def box(self,hit):
@@ -66,6 +68,8 @@ class Canvas(QWidget):
         for item in reversed(self.hits):
             kind,key,(a,b,w,h),label = item
             if a-pad<=x<=a+w+pad and b-dy<=y<=b+h+dy:
+                if kind=="hybrid" and w*h>.20 and min((x-a)/pad,(a+w-x)/pad,(y-b)/dy,(b+h-y)/dy)>1:
+                    continue
                 if kind in MOVABLE:
                     return item
                 score = ((x-a-w/2)/pad)**2+((y-b-h/2)/dy)**2 if kind=="point" else (
@@ -232,6 +236,8 @@ class Canvas(QWidget):
         return [h for h in self.hits if h[0] in MOVABLE and h[1] in self.chosen]
 
     def overlay(self,p):
+        if getattr(self,"proof_only",False):
+            return
         p.save()
         p.setPen(QPen(QColor("#127b76"),2))
         if self.fixed_selection:

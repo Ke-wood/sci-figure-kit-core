@@ -472,6 +472,16 @@ class LayoutTools(QWidget,PageSettings):
             self.coords[k] = spin
             form.addRow(name,spin)
         self.buttons(form,[("应用位置与尺寸",self.position)])
+        self.resize_mode = QComboBox()
+        self.resize_mode.addItems(["宽高一致","仅同宽","仅同高","按宽度等比缩放","按高度等比缩放"])
+        form.addRow("批量尺寸",self.resize_mode)
+        self.buttons(form,[("按选区首张匹配",self.match_size)])
+        self.axis_info = QLabel()
+        self.axis_info.setWordWrap(True)
+        self.axis_info.setTextFormat(Qt.TextFormat.PlainText)
+        form.addRow(self.axis_info)
+        self.buttons(form,[("共用 X…",lambda:self.edit_axis("x")),("共用 Y…",lambda:self.edit_axis("y"))])
+        self.buttons(form,[("选中同 X 轴",lambda:self.peers("x")),("选中同 Y 轴",lambda:self.peers("y"))])
         self.hide()
 
     def buttons(self,form,items):
@@ -501,6 +511,42 @@ class LayoutTools(QWidget,PageSettings):
             self.page.selected = {len(arranged)-1}
             self.page.change(panels=arranged)
 
+    def match_size(self):
+        ids = sorted(self.page.selected)
+        if len(ids)<2:
+            raise ValueError("请先选择至少两张分图")
+        panels = deepcopy(self.page.item["panels"])
+        first = panels[ids[0]]
+        mode = self.resize_mode.currentIndex()
+        for i in ids[1:]:
+            p = panels[i]
+            if mode in (3,4):
+                axis = "w" if mode==3 else "h"
+                ratio = first[axis]/p[axis]
+                p.update(w=p["w"]*ratio,h=p["h"]*ratio)
+            else:
+                if mode!=2:
+                    p["w"] = first["w"]
+                if mode!=1:
+                    p["h"] = first["h"]
+        self.page.change(panels=panels)
+
+    def axis_sets(self,axis):
+        item = self.page.item
+        cfg = item["uniform"]
+        if axis=="y" and cfg.get("share_y"):
+            return [set(range(len(item["panels"])))]
+        return [{i for i,p in enumerate(item["panels"]) if p["graph"] in g["graphs"]}
+                for g in cfg.get("axis_groups",[]) if g["axis"]==axis]
+
+    def peers(self,axis):
+        page = self.page
+        groups = [s for s in self.axis_sets(axis) if s & page.selected]
+        if not groups:
+            raise ValueError("请先选中属于该共轴组的分图")
+        page.selected = set.union(*groups)
+        page.sync()
+
     def position(self):
         if len(self.page.selected)==1:
             panels = deepcopy(self.page.item["panels"])
@@ -510,6 +556,9 @@ class LayoutTools(QWidget,PageSettings):
     def bind(self,page):
         self.page = page
         self.load_settings()
+        links = [axis.upper()+" 轴  "+"、".join(chr(65+i) if page.item["labels"] else str(i+1)
+                 for i in sorted(group)) for axis in ("x","y") for group in self.axis_sets(axis)]
+        self.axis_info.setText("共轴组  "+"   /   ".join(links) if links else "当前各分图坐标轴独立")
         prior = self.graphs.currentData()
         self.graphs.clear()
         for uid,obj in self.doc.book.items.items():

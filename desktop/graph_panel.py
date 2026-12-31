@@ -235,6 +235,9 @@ class GraphPanel(QWidget):
 
     def inspect(self,item):
         kind,key,_,_ = item
+        if kind=="hybrid":
+            from hybrid_ui import edit
+            return edit(self,int(key))
         doc = self.doc
         host = self.window()
         if hasattr(host,"visibility"):
@@ -412,7 +415,12 @@ class GraphPanel(QWidget):
                                 start,end = pending
                                 if isinstance(end,str) and end=="click":
                                     from direct_edit import graph
-                                    graph(page,page.hit(start),start)
+                                    target = page.hit(start)
+                                    if target:
+                                        from canvas_view import MOVABLE
+                                        page.chosen = {target[1]} if target[0] in MOVABLE else set()
+                                        page.fixed_selection = set() if page.chosen else {tuple(target[:2])}
+                                    graph(page,target,start)
                                 elif end is None:
                                     page.select_at(start)
                                 else:

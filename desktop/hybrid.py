@@ -56,6 +56,7 @@ def validate(layers):
 
 def paint(fig,layers):
     validate(layers)
+    fig.overlay_handles = []
     for slot,layer in enumerate(layers):
         if not layer.get("visible",True):
             continue
@@ -71,6 +72,8 @@ def paint(fig,layers):
         color = layer.get("color","#204862")
         # Overlays must not move a fitted axis or alter a saved statistical result.
         limits = ax.get_xlim(),ax.get_ylim()
+        if kind in ("svg","image"):
+            fig.overlay_handles.append((slot,layer,kw["transform"]))
         if kind=="text":
             ax.text(x,y,layer["text"],fontsize=layer.get("size",9),color=color,parse_math=False,**kw)
         elif kind=="points":

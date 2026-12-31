@@ -7,7 +7,7 @@ from layout_geometry import ALIGN_MODES,align
 
 ROLE = Qt.ItemDataRole.UserRole
 NAMES = dict(text="文字",title="标题",sig="显著性",legend="图例",axis="坐标轴",
-             point="数据点",error="误差线",group="组",panel="分图",note="独立标注")
+             point="数据点",error="误差线",group="组",panel="分图",note="独立标注",hybrid="SVG 与图片层")
 
 
 def start(page,event):

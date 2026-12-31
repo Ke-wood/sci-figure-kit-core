@@ -78,8 +78,11 @@ def organize(doc,layout):
     doc.replicate_button.clicked.connect(lambda:doc.table.safe(doc.table.replicates_dialog))
     from layer_tree import Layers
     doc.layer_tree = Layers(doc)
+    from live_proof import Proof
+    doc.live_proof = Proof(doc)
     groups = [
         ("objects","图层树 · 选择与对齐",(doc.layer_tree,)),
+        ("proof","实时出版预览",(doc.live_proof,)),
         ("table","数据表与选区",(tools,switches,doc.linked_status,doc.sheet_hint,doc.selection_info,cleanup,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
@@ -100,6 +103,7 @@ def organize(doc,layout):
         layout.addWidget(section)
     doc.sections["links"].expand(False)
     doc.sections["objects"].expand(False)
+    doc.sections["proof"].expand(False)
     doc.sections["stats"].expand(False)
 
 
@@ -107,6 +111,7 @@ def show_sections(doc,kind,advanced=False):
     visible = {"links"}
     if kind in ("graph","layout"):
         visible.add("objects")
+        visible.add("proof")
     if kind=="table":
         visible.add("table")
         doc.linked_status.update_state()

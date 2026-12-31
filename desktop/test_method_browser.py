@@ -1,5 +1,6 @@
 from tempfile import TemporaryDirectory
 import unittest
+from time import monotonic
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from studio import Studio,QApplication
@@ -35,7 +36,10 @@ class Browser(unittest.TestCase):
         d.error.setCurrentText("SEM")
         d.unit.setText("sample")
         d.confirm.setChecked(True)
-        QTest.qWait(350)
+        deadline = monotonic()+3
+        while d.check_timer.isActive() and monotonic()<deadline:
+            QTest.qWait(20)
+        self.assertFalse(d.check_timer.isActive())
         self.assertIn("输入预检通过",d.feedback.text())
         self.assertIn("SEM",d.feedback.text())
         d.name.setText(d.source.currentText())

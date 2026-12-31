@@ -70,7 +70,8 @@ class Analyze(QDialog):
         self.book = doc.book
         self.uid = uid
         source = doc.book.lineage(doc.current)[0]
-        form = QFormLayout(self)
+        import method_browser
+        form = method_browser.scaffold(self)
         self.source = QComboBox()
         for key,item in self.book.items.items():
             if item["kind"]=="table" and item.get("layout")!="SampleInfo":
@@ -121,8 +122,12 @@ class Analyze(QDialog):
         form.addRow("结果名称",self.name)
         self.make_graph = QCheckBox("同时创建关联图形")
         form.addRow(self.make_graph)
+        form.addRow(self.profile)
+        form.addRow(self.bar_title)
+        for bar in self.bars:
+            form.addRow(bar)
         self.run = QPushButton("运行分析")
-        form.addRow(self.run)
+        self.right.addWidget(self.run)
         self.run.clicked.connect(self.accept)
         self.source.currentIndexChanged.connect(self.update_source)
         self.method.currentIndexChanged.connect(self.update_method)
@@ -147,6 +152,8 @@ class Analyze(QDialog):
             self.view.setCurrentIndex(self.view.findData(plan.get("view","points")))
             self.theme.setCurrentIndex(self.theme.findData(plan.get("theme","color")))
 
+        method_browser.install(self)
+
     def describe_view(self):
         note = "空心菱形为均值，误差线为 95% t CI。"
         if self.view.currentData() in ("box","raincloud"):
@@ -156,6 +163,8 @@ class Analyze(QDialog):
         self.figure_note.setText(note)
 
     def show_fields(self):
+        from method_browser import schedule
+        schedule(self)
         from model_fields import ROLES
         roles = ROLES[self.method.currentData()]
         first,second,*other = self.variables
@@ -223,17 +232,19 @@ class Analyze(QDialog):
         self.update_method()
 
     def update_method(self):
+        from method_browser import schedule
+        schedule(self)
         key = self.method.currentData()
         if not key:
             return
         self.variables = None
         self.model_options = None
-        self.layout().setRowVisible(self.model_button,key in ADVANCED)
+        self.form.setRowVisible(self.model_button,key in ADVANCED)
         self.model_button.setEnabled(False)
-        self.layout().setRowVisible(self.fields,key in MODEL_SCRIPTS)
+        self.form.setRowVisible(self.fields,key in MODEL_SCRIPTS)
         basic = key=="describe"
         note = METHODS[key][2]
-        self.layout().setRowVisible(self.design_button,key in EXPRESSION)
+        self.form.setRowVisible(self.design_button,key in EXPRESSION)
         if key in EXPRESSION and self.design:
             from sample_design import formula
             note += "\n"+self.book.items[self.design["sheet"]]["name"]+" · "+formula(self.design["weights"])
@@ -246,7 +257,7 @@ class Analyze(QDialog):
                 note += "  请点击 Design / Contrast 关联 SampleInfo，或使用两组 Group:Sample 列名。"
         self.notes.setText(note)
         for widget in (self.view,self.theme,self.figure_note):
-            self.layout().setRowVisible(widget,key in GROUP_EFFECTS)
+            self.form.setRowVisible(widget,key in GROUP_EFFECTS)
         self.describe_view()
         self.make_graph.setChecked(not self.make_graph.isEnabled() or key in TEMPLATES)
         self.make_graph.setVisible(not self.uid)
@@ -255,8 +266,8 @@ class Analyze(QDialog):
                             ["QL F-test"] if key=="edger" else ["Source bounds"] if key=="intervals" else ["Branch support"] if key=="cluster" else
                             ["95% CI"] if key in ("fit","dose")+TEMPLATES else ["SD","SEM","95% CI"])
         self.annotation.setEnabled(key in COMPARE)
-        self.layout().setRowVisible(self.annotation,key in COMPARE)
-        self.layout().setRowVisible(self.unit,key!="intervals")
+        self.form.setRowVisible(self.annotation,key in COMPARE)
+        self.form.setRowVisible(self.unit,key!="intervals")
         self.annotation.setCurrentIndex(0)
         self.unit.setEnabled(not basic and key!="intervals")
         self.confirm.setChecked(False)
@@ -283,6 +294,28 @@ class Analyze(QDialog):
                 i += 1
             self.name.setText(f"{base} {i}")
 
+    def build_plan(self,preview=False):
+        key = self.method.currentData()
+        error = self.error.currentText()
+        unit = "原表区间" if key=="intervals" else self.unit.text().strip()
+        if not preview and key=="intervals" and not self.confirm.isChecked():
+            raise ValueError("请核对来源表的量纲和区间定义")
+        if not preview and (not unit or not self.confirm.isChecked()):
+            raise ValueError("请填写实验单位并确认设计")
+        plan = dict(method=key,unit=unit or 'preview',annotation=self.annotation.currentData(),
+                    interval=error)
+        if key in GROUP_EFFECTS:
+            plan.update(view=self.view.currentData(),theme=self.theme.currentData())
+        if key in EXPRESSION and self.design:
+            plan["design"] = self.design
+        if key in MODEL_SCRIPTS:
+            if not self.variables:
+                raise ValueError("先点击 Model variables 选择变量")
+            plan["variables"] = self.variables
+            if self.model_options is not None:
+                plan["options"] = self.model_options
+        return plan
+
     def accept(self):
         key = self.method.currentData()
         src = self.source.currentData()
@@ -293,23 +326,7 @@ class Analyze(QDialog):
                 descriptive(table)
                 self.target = self.book.create("analysis",self.name.text(),src,error)
             else:
-                unit = "原表区间" if key=="intervals" else self.unit.text().strip()
-                if key=="intervals" and not self.confirm.isChecked():
-                    raise ValueError("请核对来源表的量纲和区间定义")
-                if not unit or not self.confirm.isChecked():
-                    raise ValueError("请填写实验单位并确认设计")
-                plan = dict(method=key,unit=unit,annotation=self.annotation.currentData(),
-                            interval=error)
-                if key in GROUP_EFFECTS:
-                    plan.update(view=self.view.currentData(),theme=self.theme.currentData())
-                if key in EXPRESSION and self.design:
-                    plan["design"] = self.design
-                if key in MODEL_SCRIPTS:
-                    if not self.variables:
-                        raise ValueError("先点击 Model variables 选择变量")
-                    plan["variables"] = self.variables
-                    if self.model_options is not None:
-                        plan["options"] = self.model_options
+                plan = self.build_plan()
                 prepare_input(table,plan,items=self.book.items)
                 if not python_path().is_file():
                     raise ValueError("未找到 figkit，请检查 SCI_FIG_ROOT 或 SCI_FIG_PYTHON")

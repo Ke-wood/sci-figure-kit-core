@@ -240,7 +240,7 @@ def manage(doc,uid=None):
                 for i in reversed(range(setup.method.count())):
                     if setup.method.itemData(i) not in EXPRESSION:
                         setup.method.removeItem(i)
-                setup.layout().setRowVisible(setup.name,False)
+                setup.form.setRowVisible(setup.name,False)
                 setup.make_graph.hide()
                 setup.run.setText("下一步 · 编辑多个 Contrast")
                 if not setup.exec():

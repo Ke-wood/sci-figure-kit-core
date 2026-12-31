@@ -2,6 +2,7 @@
 from PySide6.QtWidgets import QPushButton,QMenu,QMessageBox
 from methods import binding,prepare_input
 from relations import relatives
+from auto_analysis import eligible
 
 
 def status(doc,key):
@@ -52,6 +53,10 @@ class LinkedStatus(QPushButton):
         states = [status(doc,k) for k in self.keys]
         pending = sum(s not in ("实时","已计算") for s in states)
         self.setText(f"联动   {len(states)} 分析 · {graphs} 图   "+(f"待处理 {pending}" if pending else "已同步"))
+        auto = doc.automatic
+        count = sum(auto.valid(k) for k in self.keys)
+        if count:
+            self.setText(self.text()+f" · 自动 {count}")
         self.setToolTip("\n".join(f"{items[k]['name']} · {s}" for k,s in zip(self.keys,states)))
 
     def populate(self):
@@ -61,17 +66,33 @@ class LinkedStatus(QPushButton):
         for k in self.keys:
             item = doc.book.items[k]
             state = status(doc,k)
+            auto = doc.automatic
+            if k in auto.notes:
+                state += " · "+auto.notes[k]
             name = item["name"].replace("&","&&")
             sub = menu.addMenu(f"{name}   ·   {state}")
             sub.addAction("查看结果",lambda checked=False,key=k:doc.tabs.setCurrentWidget(doc.pages[key]))
-            if state=="待更新" and not binding(item["plan"]):
+            if status(doc,k)=="待更新" and not binding(item["plan"]):
                 sub.addAction("按原参数重算…",lambda checked=False,key=k:recompute(doc,key))
+            if eligible(item,doc.book.items):
+                policy = sub.addMenu("自动重算 · 本次会话")
+                for delay in (0,1,3,10):
+                    label = f"停止编辑 {delay} 秒后" if delay else "手动"
+                    action = policy.addAction(label)
+                    action.setCheckable(True)
+                    action.setChecked(auto.rules.get(k,(0,))[0]==delay)
+                    action.triggered.connect(lambda checked=False,key=k,s=delay:self.set_delay(key,s))
             if "plan" in item and doc.pages[k].job is None:
                 sub.addAction("核对参数…",lambda checked=False,key=k:self.review(key))
             for child in doc.book.children(k):
                 if doc.book.items[child]["kind"]=="graph":
                     label = doc.book.items[child]["name"].replace("&","&&")
                     sub.addAction("Graph · "+label,lambda checked=False,key=child:doc.tabs.setCurrentWidget(doc.pages[key]))
+
+    def set_delay(self,key,delay):
+        if key in self.doc.book.items:
+            self.doc.automatic.configure(key,delay)
+            self.update_state()
 
     def review(self,key):
         self.doc.tabs.setCurrentWidget(self.doc.pages[key])

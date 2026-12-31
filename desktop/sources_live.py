@@ -115,7 +115,7 @@ class Sources(QObject):
     def blocked(self,uid):
         d=self.doc
         return (d.running() or d.ai_busy or d.live.conflict or
-                QAbstractItemView.state(d.pages[uid])==QAbstractItemView.State.EditingState)
+                QAbstractItemView.state(d.pages[uid].surface())==QAbstractItemView.State.EditingState)
 
     def apply(self,uid,config,state,version):
         d=self.doc

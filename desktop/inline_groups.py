@@ -211,6 +211,7 @@ class Inline(QTableWidget):
     def menu(self,pos):
         m = QMenu(self)
         for title,fn in (("增加重复",self.add_repeat),("分组与重复…",self.grid.replicates_dialog),
+                         ("清洗选区…",self.grid.cleanup),
                          ("复制",lambda:batch(self,"copy")),
                          ("粘贴数据区",self.paste),("填充选区…",lambda:batch(self,"value")),
                          ("向下填充",lambda:batch(self,"down")),("向右填充",lambda:batch(self,"right")),

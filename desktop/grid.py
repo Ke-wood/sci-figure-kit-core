@@ -401,6 +401,12 @@ class Grid(QTableWidget):
         except (ValueError,csv.Error) as exc:
             QMessageBox.warning(self,"表格未更改",str(exc))
 
+    def cleanup(self):
+        from clean_dialog import Cleanup
+        dialog = Cleanup(self)
+        dialog.exec()
+        dialog.deleteLater()
+
     def replicates_dialog(self):
         from replicates import Replicates
         dialog = Replicates(self)
@@ -431,6 +437,7 @@ class Grid(QTableWidget):
         from inline_groups import batch
         menu = QMenu(self)
         menu.addAction("填充选区…",lambda:self.safe(lambda:batch(self,"value")))
+        menu.addAction("清洗选区…",lambda:self.safe(self.cleanup))
         menu.addAction("列管理…",self.columns_dialog)
         for label, fn in [("撤销  Ctrl+Z", self.step),("重做  Ctrl+Y",lambda:self.step(True)),
                           ("复制  Ctrl+C", self.selection),("粘贴  Ctrl+V",self.smart_paste),

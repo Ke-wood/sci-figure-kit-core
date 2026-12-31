@@ -88,6 +88,8 @@ class Pages(QWidget):
     structure = Signal()
 
     def setup_pages(self, layout):
+        from auto_analysis import Automatic
+        self.automatic = Automatic(self)
         self.tabs = ObjectTabs(self)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.currentChanged.connect(self.refresh)
@@ -183,6 +185,7 @@ class Pages(QWidget):
         return data
 
     def stop_renderers(self):
+        self.automatic.reset()
         self.graph_panel.stop()
         for page in self.pages.values():
             if isinstance(page,LayoutPage):
@@ -242,6 +245,7 @@ class Pages(QWidget):
         table = self.pages[uid]
         cols,rows = table.state
         self.book.change(uid, rows=rows,layout=table.kind,headers=cols)
+        self.automatic.changed(uid)
         self.update_branch(uid)
 
     def update_selection(self,page):
@@ -462,6 +466,9 @@ class Pages(QWidget):
 
     def report_changed(self,uid,page):
         if self.pages.get(uid) is page:
+            if page.job is not None:
+                self.automatic.queue.pop(uid,None)
+                self.automatic.notes.pop(uid,None)
             if page.snapshot:
                 self.mark()
             self.redraw(self.book.affected(uid))

@@ -79,6 +79,29 @@ def check(host,out):
     assert doc.book.items[graph]["source"]==uid
     grid.step()
     assert grid.state[1][0]==["10","15"] and not report.snapshot
+    from clean_dialog import Cleanup
+    doc.inline_button.click()
+    t = grid.inline
+    doc.linked_status.populate()
+    policy = next(a.menu() for a in doc.linked_status.menu().actions()[0].menu().actions() if a.menu())
+    policy.actions()[1].trigger()
+    assert doc.automatic.rules[uid][0]==1
+    t.write(0,3,[[" ２２,５ "]])
+    t.setCurrentCell(0,3)
+    dialog = Cleanup(grid)
+    dialog.widths.setChecked(True)
+    dialog.decimal.setChecked(True)
+    dialog.grab().save(str(out/"cleanup.png"))
+    dialog.apply()
+    assert grid.state[1][0]==["10","22.5"]
+    assert not report.snapshot and uid in doc.automatic.queue
+    end = monotonic()+100
+    while (doc.automatic.queue or report.job is not None) and monotonic()<end:
+        QTest.qWait(80)
+    assert report.snapshot and report.tables["Comparisons"]!=old,report.message.text()
+    assert not doc.pages[graph].external.isNull()
+    host.grab().save(str(out/"automatic.png"))
+    print("PASS selected cleanup, delayed automatic Welch and graph",flush=True)
     print("PASS simulated clipboard, Welch recomputation, graph invalidation, undo",flush=True)
 
 

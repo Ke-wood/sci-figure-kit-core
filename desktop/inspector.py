@@ -73,9 +73,11 @@ def organize(doc,layout):
     doc.group_switches = switches
     from linked_status import LinkedStatus
     doc.linked_status = LinkedStatus(doc)
+    cleanup = QPushButton("清洗选区…")
+    cleanup.clicked.connect(lambda:doc.table.safe(doc.table.cleanup))
     doc.replicate_button.clicked.connect(lambda:doc.table.safe(doc.table.replicates_dialog))
     groups = [
-        ("table","数据表与选区",(tools,switches,doc.linked_status,doc.sheet_hint,doc.selection_info,doc.preview_button,doc.sample_button)),
+        ("table","数据表与选区",(tools,switches,doc.linked_status,doc.sheet_hint,doc.selection_info,cleanup,doc.preview_button,doc.sample_button)),
         ("links","来源与关联",(doc.path_label,doc.related,doc.new_child,doc.variant,doc.manager_button,doc.extract_button)),
         ("stats","分析设置",(doc.method_label,doc.error,doc.method_note,
                              doc.rerun,doc.qc_button,doc.pathway_button,doc.adjust_button,doc.correct)),

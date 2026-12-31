@@ -18,6 +18,12 @@ def entries(panel):
         for role,title in LABELS.items():
             if role!="sig":
                 yield role+":"+name,("● " if visible(flags,role) else "○ ")+name+" · "+title
+    for i,item in enumerate(native.get("extra",[])):
+        if item["group"] in section.names:
+            yield f"copy{i}:"+item["group"],("○ " if item.get("hidden") else "● ")+item["group"]+" · "+LABELS[item["role"]]+f" 副本 {i+1}"
+    for key,label in getattr(panel.doc.plot,"comparisons",{}).items():
+        off = native.get("sig",{}).get("hidden") or native.get("comparisons",{}).get(key,{}).get("hidden")
+        yield "comparison:"+key,("○ " if off else "● ")+label
     if section.has_sig:
         show = not native.get("sig",{}).get("hidden")
         if panel.fine.method in ("games","tukey"):
@@ -25,13 +31,30 @@ def entries(panel):
         yield "sig:",("● " if show else "○ ")+"显著性 · 已有比较"
 
 
+def publish(panel,fine):
+    obj = panel.doc.book.items[panel.doc.current]
+    style = deepcopy(obj.get("appearance") or panel.layers.obj["appearance"])
+    validate(fine.get("native",{}))
+    style["fine"] = fine
+    panel.apply_change(dict(obj,appearance=style),refresh=True)
+
+
 def commit(panel,role,names,on,spec):
     section = panel.layers
-    obj = panel.doc.book.items[panel.doc.current]
-    style = deepcopy(obj.get("appearance") or section.obj["appearance"])
-    fine = style["fine"] = deepcopy(panel.fine.data)
+    fine = deepcopy(panel.fine.data)
     native = fine.setdefault("native",{})
-    if role=="sig":
+    if role.startswith("copy"):
+        item = native["extra"][int(role[4:])]
+        item.update(style=spec,hidden=not on)
+    elif role=="comparison":
+        config = native.setdefault("comparisons",{})
+        if not on:
+            spec = dict(spec,hidden=True)
+        if spec:
+            config[names[0]] = spec
+        else:
+            config.pop(names[0],None)
+    elif role=="sig":
         if panel.fine.method in ("games","tukey"):
             fine["posthoc"] = on
         elif not on:
@@ -57,7 +80,7 @@ def commit(panel,role,names,on,spec):
     validate(native)
     if not native:
         fine.pop("native")
-    panel.apply_change(dict(obj,appearance=style),refresh=True)
+    publish(panel,fine)
 
 
 class Editor(QDialog):
@@ -66,12 +89,26 @@ class Editor(QDialog):
         self.panel = panel
         role,name = key.split(":",1)
         self.role,self.name = role,name
-        self.setWindowTitle("原生图层 · "+LABELS[role])
+        copy = role.startswith("copy")
+        pair = role=="comparison"
+        if copy:
+            item = panel.fine.data["native"]["extra"][int(role[4:])]
+            role = item["role"]
+        self.setWindowTitle("原生图层 · "+("单条比较" if pair else LABELS[role])+(" · 副本" if copy else ""))
         form = QFormLayout(self)
         fine = panel.fine.data
         native = fine.get("native",{})
         self.show_layer = QCheckBox("显示图层")
-        if role=="sig":
+        self.scope = None
+        if copy:
+            spec = item["style"]
+            on = not item.get("hidden")
+            form.addRow(QLabel(name+" · 复用本组观测和统计结果"))
+        elif pair:
+            spec = native.get("comparisons",{}).get(name,{})
+            on = not spec.get("hidden")
+            form.addRow(QLabel(panel.doc.plot.comparisons[name]+" · 受整体显隐控制"))
+        elif role=="sig":
             spec = native.get("sig",{})
             on = not spec.get("hidden") and (panel.fine.method not in ("games","tukey") or fine.get("posthoc",False))
             form.addRow(QLabel("仅显示已保存的比较，沿用原校正与显著性规则。"))
@@ -95,7 +132,7 @@ class Editor(QDialog):
             spin.setValue(spec.get(k,spin.minimum()))
             form.addRow(title,spin)
         self.packing = None
-        if role!="sig" and panel.fine.method in ("welch","oneway","welch_anova"):
+        if copy or (role not in ("comparison","sig") and panel.fine.method in ("welch","oneway","welch_anova")):
             for k,title in (("shift","横移 · 组距 %"),("scale","宽度或大小 %")):
                 spin = self.fields[k] = QSpinBox()
                 spin.setRange(*LIMITS[k])
@@ -136,7 +173,7 @@ class Editor(QDialog):
             spec["packing"] = self.packing.currentData()
         if self.color.text()!="自动":
             spec["ink"] = self.color.text()
-        names = self.panel.layers.names if self.role!="sig" and self.scope.currentIndex() else [self.name]
+        names = self.panel.layers.names if self.scope is not None and self.scope.currentIndex() else [self.name]
         try:
             commit(self.panel,self.role,names,self.show_layer.isChecked(),spec)
         except ValueError as exc:

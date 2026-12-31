@@ -93,6 +93,9 @@ class Layers(QWidget):
         self.borrow = QPushButton("从项目其他图形复制自定义层…")
         self.borrow.clicked.connect(lambda:self.modify("borrow"))
         root.addWidget(self.borrow)
+        self.native_stack = QPushButton("原生图层 · 添加副本 / 拖拽排序 / 跨图复制…")
+        self.native_stack.clicked.connect(self.organize)
+        root.addWidget(self.native_stack)
         self.vector = QPushButton("SVG 直编 · 拖动元素 / 双击改字或颜色")
         self.vector.setCheckable(True)
         self.vector.toggled.connect(self.vector_mode)
@@ -127,6 +130,13 @@ class Layers(QWidget):
             self.page.svg_mode = on
             self.page.svg_drag = None
 
+    def organize(self):
+        from native_stack import Stack
+        self.sync()
+        if not self.layout_mode and self.page is self.doc.tabs.currentWidget():
+            Stack(self.page.panel).exec()
+            self.sync()
+
     def modify(self,op):
         from overlay_edit import change,safe,borrow
         p = self.page
@@ -143,6 +153,7 @@ class Layers(QWidget):
             self.vector.setChecked(False)
         from overlay_edit import stack,ordered
         layers = [] if self.layout_mode else stack(p)
+        self.native_stack.setVisible(not self.layout_mode and bool(getattr(getattr(p.panel,"layers",None),"names",[])))
         self.overlay_tools.setVisible(bool(layers))
         self.borrow.setVisible(not self.layout_mode)
         self.vector.setVisible(any(v["kind"]=="svg" and v.get("visible",True) for v in layers))

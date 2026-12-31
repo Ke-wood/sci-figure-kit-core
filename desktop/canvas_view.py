@@ -30,6 +30,7 @@ class Canvas(QWidget):
         dismiss(self)
         self.guides = (None,None)
         self.hits = []
+        self.comparisons = {}
         self.drag = self.pending = self.hover = self.early_press = None
         self.unsetCursor()
 

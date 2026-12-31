@@ -61,9 +61,16 @@ def figure(folder,style):
         args = (data,stats,None,stats["ylabel"],style["view"],style["theme"])
         overrides = style.get("fine",{}).get("colors")
         layers = style.get("fine",{}).get("layers")
-        if layers:
-            return group["plot"](*args,group_colors=overrides,layers=layers)
-        return group["plot"](*args,group_colors=overrides) if overrides else group["plot"](*args)
+        fig = group["plot"](*args,group_colors=overrides,layers=layers)
+        extra = style.get("fine",{}).get("native",{}).get("extra",[])
+        if extra:
+            from native_render import duplicate,repeated_error
+            values = [[g["group"],data[g["group"]],g["mean"],[g["low"],g["high"]]] for g in stats["groups"]]
+            duplicate(fig.axes[0],style,values,group["THEMES"][style["theme"]])
+            if any(repeated_error(extra,n) for n in data):
+                shown = [repeated_error(extra,n) or "no_error" not in (layers or {}).get(n,[]) for n in data]
+                fig.axes[0].set_title("A    Custom layers   /   Mean (95% t CI)"+("" if all(shown) else " where shown"),loc="left")
+        return fig
     if method=="intervals":
         intervals = template("interval_plot.py")
         rows = intervals["load"]((folder/"data.csv").read_bytes())
@@ -89,7 +96,7 @@ def figure(folder,style):
         return result
     draw = None
     fine = style.get("fine",{})
-    if method in INDEPENDENT and (fine.get("layers") or fine.get("native",{}).get("groups")):
+    if method in INDEPENDENT and (fine.get("layers") or fine.get("native",{}).get("groups") or fine.get("native",{}).get("extra")):
         from native_render import grouped
         draw = grouped(style,template("series_plot.py")["draw"])
     return from_snapshot(request,audit,folder,style["view"] if style["view"] in ("dot","bar") else None,
@@ -277,6 +284,8 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
             if fine.get("hybrid"):
                 from hybrid import paint
                 paint(fig,fine["hybrid"])
+            from native_render import bind_pairs
+            pairs = bind_pairs(fig,method)
             prepared = prepare(fig,method,dict(style.get("fine",{}),_matrix_view=style["view"]))
             if method in INDEPENDENT+GROUP_EFFECTS:
                 from native_render import finish
@@ -295,6 +304,7 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                     if not output:
                         return warning
                 else:
+                    (folder/"pairs.json").write_text(json.dumps(pairs),"utf8")
                     write_map(fig,method,prepared,folder/"hits.json")
                     if not preview():
                         return

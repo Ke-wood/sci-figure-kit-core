@@ -113,6 +113,58 @@ def run(host,out):
     for token in (b"sfk-axis-1-density",b"sfk-axis-1-box",b"sig-label-",b"#992955",b"#468abb"):
         assert token in svg,token
     (out/"figure.svg").write_bytes(svg)
+    from native_stack import Stack,KEY
+    from PySide6.QtCore import QModelIndex
+    assert len(d.plot.comparisons)==3
+    pair = next(iter(d.plot.comparisons))
+    set_layer("comparison:"+pair,"#216893",95,False)
+    settle(d)
+    assert len({h[1] for h in d.plot.hits if h[0]=="sig"})==2
+    assert pair in d.plot.comparisons
+    set_layer("comparison:"+pair,"#216893",95)
+    stack = Stack(panel)
+    stack.group.setCurrentText("Control")
+    stack.list.setCurrentRow(next(i for i in range(stack.list.count()) if stack.list.item(i).data(KEY)=="error"))
+    stack.duplicate()
+    assert stack.list.model().moveRow(QModelIndex(),0,QModelIndex(),2)
+    assert stack.extra[0]["style"]["z"]==stack.list.count()-1
+    stack.apply()
+    editor = Editor(panel,"copy0:Control")
+    editor.fields["shift"].setValue(-22)
+    editor.color.setText("#a93344")
+    editor.apply()
+    settle(d)
+    assert any(h[1]=="copy0:Control" for h in d.plot.hits)
+    assert len({h[1] for h in d.plot.hits if h[0]=="sig"})==3
+    original = d.book.items[a]["appearance"]["fine"]
+    d.tabs.setCurrentWidget(report)
+    b = d.linked_graph(uid,True)
+    d.tabs.setCurrentWidget(d.pages[b])
+    stack = Stack(panel)
+    stack.group.setCurrentText("High")
+    stack.sources.setCurrentIndex(next(i for i in range(stack.sources.count()) if tuple(stack.sources.itemData(i))==(a,"Control")))
+    stack.borrow()
+    stack.apply()
+    settle(d)
+    assert d.book.items[a]["appearance"]["fine"]==original
+    target = (Path(d.plot.rendered.name)/"out.svg").read_bytes()
+    (out/"copies.svg").write_bytes(target)
+    nodes = {n.get("id"):n for n in ET.fromstring(target).iter() if n.get("id")}
+    def bounds(copy):
+        return next(n.find("{*}path").get("d").split() for k,n in nodes.items()
+                    if k.startswith("sfk-axis-1-error-") and "-group-3" in k and ("-copy-" in k)==copy and n.find("{*}path") is not None)
+    x,y = bounds(True),bounds(False)
+    assert x[1]!=y[1] and x[2::3]==y[2::3]
+    assert not any("-copy-" in k and "-group-1" in k for k in nodes)
+    panel.travel("undo")
+    assert not panel.fine.data.get("native",{}).get("extra")
+    panel.travel("redo")
+    settle(d)
+    stack = Stack(panel)
+    stack.group.setCurrentText("High")
+    assert stack.grab().save(str(out/"stack.png"))
+    stack.reject()
+    print("PASS single comparison, layer order, duplicate editing, cross-group target bounds, undo/redo")
     assert report.snapshot["sha256"]==saved
     write_project(out/"project",d.data(),None)
     assert read_project(out/"project")[0]==d.data()

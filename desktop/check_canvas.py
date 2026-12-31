@@ -69,7 +69,7 @@ def run(w,data,capture):
         w.grab().save(capture)
     svg = Path(plot.rendered.name,"out.svg").read_bytes()
     assert b"#e99b4a" in svg and b"#85412c" in svg
-    for kind,key in (("title","title"),("sig","sig-pair-0"),("text","0:y")):
+    for kind,key in (("title","title"),("sig",next(h[1] for h in plot.hits if h[1].startswith("sig-pair-"))),("text","0:y")):
         hits = lambda: next(plot.box(h).center() for h in plot.hits if h[1]==key)
         before = hits()
         delta = QPoint(20,12)

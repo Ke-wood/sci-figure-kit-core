@@ -113,7 +113,8 @@ def prepare(fig,method,fine):
         for j,t in enumerate(ax.texts):
             gid = t.get_gid() or ""
             if gid.startswith("sig-"):
-                add(t,"sig",gid,None)
+                key = getattr(fig,"sf_bindings",{}).get(gid,(gid,))[0]
+                add(t,"sig",key,None)
             elif method!="factorial":
                 add(t,"text",f"{i}:note:{j}",None)
     legends = [ax.get_legend() for ax in fig.axes]+list(fig.legends)
@@ -121,7 +122,8 @@ def prepare(fig,method,fine):
         if legend is not None and legend.get_visible():
             targets.append((legend,"legend",f"legend:{i}","图例"))
     for i,(t,kind,key,label) in enumerate(targets):
-        spec = fine.get("labels",{}).get(key,{})
+        labels = fine.get("labels",{})
+        spec = labels.get(key,labels.get(t.get_gid(),{}) if kind=="sig" else {})
         if "text" in spec and kind=="text":
             t.set_parse_math(False)
             t.set_text(spec["text"])
@@ -137,9 +139,10 @@ def prepare(fig,method,fine):
         fig.canvas.draw()
         fig.set_layout_engine("none")
         for t,kind,key,_ in targets:
-            if key not in moves:
+            move = moves.get(key,moves.get(t.get_gid()) if kind=="sig" else None)
+            if not move:
                 continue
-            dx,dy = moves[key]
+            dx,dy = move
             if kind=="legend":
                 bounds = t.get_window_extent().transformed(fig.transFigure.inverted())
                 t.set_in_layout(False)
@@ -157,7 +160,7 @@ def prepare(fig,method,fine):
                 t.set_clip_on(False)
             if key.startswith("sig-label-"):
                 for line in t.axes.lines:
-                    if line.get_gid()==key.replace("label","bracket"):
+                    if line.get_gid()==t.get_gid().replace("label","bracket"):
                         line.set_transform(line.get_transform()+shift)
                         line.set_clip_on(False)
     return targets,dots
@@ -218,7 +221,9 @@ def write_map(fig,method,prepared,path):
             if gid.startswith("ci-"):
                 add("error","",line.get_window_extent(renderer).extents)
             if gid.startswith("sig-bracket-") and line.get_visible():
-                add("sig",gid.replace("bracket","label"),line.get_window_extent(renderer).extents,"显著性括号")
+                target = gid.replace("bracket","label")
+                key = getattr(fig,"sf_bindings",{}).get(target,(target,))[0]
+                add("sig",key,line.get_window_extent(renderer).extents,"显著性括号")
     from native_render import hit_boxes
     for role,name,bounds in hit_boxes(fig):
         add("native",role+":"+name,bounds,name)

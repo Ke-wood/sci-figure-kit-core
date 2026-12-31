@@ -7,12 +7,23 @@ from composition import default_group
 from graph_style import COLORS
 
 
+def duplicate(ax,style,groups,palette):
+    extra = style.get("fine",{}).get("native",{}).get("extra",[])
+    if not extra:
+        return
+    from graph_worker import template
+    for i,g in enumerate(groups):
+        color = style["fine"].get("colors",{}).get(g[0],palette[i%len(palette)])
+        template("series_plot.py")["copies"](ax,g,extra,i,1,color,0,i)
+
+
 def grouped(style,draw):
     import numpy as np
     fine = style["fine"]
     palette = COLORS[style["theme"]]
     def render(ax,stats,raw,x,y,kind,desc):
         ax.figure.native_groups = True
+        targets = []
         errors = []
         means = []
         for i,row in enumerate(stats.itertuples(index=False)):
@@ -20,6 +31,7 @@ def grouped(style,draw):
             values = raw.loc[raw[x]==name,y].tolist()
             if not values or len(values)!=row.n:
                 raise ValueError("原始观测与统计结果的样本量不一致")
+            targets.append([name,values,row.mean,[row.lower,row.upper]])
             color = fine.get("colors",{}).get(name,palette[0])
             active = fine.get("layers",{}).get(name,["points"]+(["bar"] if kind=="bar" else []))
             overrides = fine.get("native",{}).get("groups",{}).get(name,{})
@@ -48,12 +60,20 @@ def grouped(style,draw):
             draw(ax,[name,values,row.mean,[row.lower,row.upper]],group,active,i,1,color,0,i)
             errors.append("no_error" not in active)
             means.append("no_center" not in active or "bar" in active)
+        duplicate(ax,style,targets,palette[:1])
+        extra = fine.get("native",{}).get("extra",[])
+        for idx,g in enumerate(targets):
+            errors[idx] |= repeated_error(extra,g[0])
         if getattr(ax.figure,"omitted_density",False):
             ax.figure.supxlabel("Density omitted for n < 5 or zero variance",fontsize=8)
         if not any(errors):
             return "Mean" if any(means) else ""
         return desc if all(errors) else "Error bars where shown · "+desc
     return render
+
+
+def repeated_error(extra,name):
+    return any(t["group"]==name and t["role"]=="error" and not t.get("hidden") for t in extra)
 
 
 def paint(artist,role,spec):
@@ -95,6 +115,8 @@ def hit_boxes(fig):
             role = getattr(a,"sf_role",None)
             if not role or not hasattr(a,"group_name") or not a.get_visible():
                 continue
+            if hasattr(a,"sf_copy"):
+                role = "copy"+str(a.sf_copy)
             if isinstance(a,PathCollection):
                 for x,y in a.get_offset_transform().transform(a.get_offsets()):
                     if ax.bbox.contains(x,y):
@@ -106,20 +128,39 @@ def hit_boxes(fig):
                 yield role,a.group_name,a.get_window_extent().extents
 
 
+def bind_pairs(fig,method):
+    import hashlib,json
+    pairs = {}
+    for gid,names in getattr(fig,"sf_pairs",{}).items():
+        raw = json.dumps([method,*sorted(names)],ensure_ascii=False).encode()
+        key = gid.rsplit("-",1)[0]+"-"+hashlib.sha256(raw).hexdigest()[:32]
+        pairs[gid] = (key," ↔ ".join(names))
+    fig.sf_bindings = pairs
+    return pairs
+
+
 def finish(fig,fine,title):
     native = fine.get("native",{})
     sig = native.get("sig",{})
-    hidden = False
+    hidden = shown = False
     for ax in fig.axes:
         for t in [*ax.lines,*ax.texts]:
             if (t.get_gid() or "").startswith("sig-"):
-                if sig.get("hidden"):
+                gid = t.get_gid().replace("bracket","label")
+                key = getattr(fig,"sf_bindings",{}).get(gid,(gid,))[0]
+                specific = native.get("comparisons",{}).get(key,{})
+                if sig.get("hidden") or specific.get("hidden"):
                     t.set_visible(False)
                     hidden = True
-                paint(t,"sig",sig)
+                else:
+                    shown = True
+                paint(t,"sig",{**sig,**specific})
     if hidden and fig._suptitle is not None and not title:
         if fig._suptitle.get_text().startswith("Holm "):
-            fig._suptitle.set_visible(False)
+            if shown:
+                fig._suptitle.set_text("Selected Holm P < 0.05")
+            else:
+                fig._suptitle.set_visible(False)
     for ax in [*fig.axes,*(c for a in fig.axes for c in a.child_axes)]:
         for item in ax.containers:
             if isinstance(item,ErrorbarContainer):
@@ -134,4 +175,6 @@ def finish(fig,fine,title):
                              "density" if isinstance(a,PolyCollection) else
                              "bar" if isinstance(a,Rectangle) else "center")
             spec = native.get("groups",{}).get(a.group_name,{}).get(a.sf_role,{})
+            if hasattr(a,"sf_copy"):
+                spec = native["extra"][a.sf_copy]["style"]
             paint(a,a.sf_role,spec)

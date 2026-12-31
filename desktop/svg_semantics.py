@@ -15,6 +15,8 @@ def mark(fig):
             idx = seen[role] = seen.get(role,0)+1
             group = getattr(artist,"sf_group",None)
             suffix = "" if group is None else "-group-"+str(group+1)
+            if hasattr(artist,"sf_copy"):
+                suffix += "-copy-"+str(artist.sf_copy+1)
             artist.set_gid(f"sfk-axis-{i+1}-{role}-{idx}{suffix}")
         for artist in ax.get_children():
             if hasattr(artist,"sf_role"):

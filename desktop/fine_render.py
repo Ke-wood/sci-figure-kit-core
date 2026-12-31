@@ -75,6 +75,7 @@ def annotations(fig,f,audit):
         ax = fig.axes[1]
         for i,pair in enumerate(audit["template_result"]["pairs"]):
             p = pair["p_adjusted"]
+            fig.__dict__.setdefault("sf_pairs",{})[f"sig-pair-{i}"] = (pair["left"],pair["right"])
             ax.annotate(f"adj. p = {p:.3g}",(.5,i),xycoords=("axes fraction","data"),
                         xytext=(f.get("offset",0),5+f.get("rise",0)),textcoords="offset points",
                         ha="center",va="bottom",fontsize=7,annotation_clip=True,gid=f"sig-pair-{i}",

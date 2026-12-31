@@ -81,6 +81,10 @@ def inspect_render(fig,folder,style,audit):
     hints = print_checks(300,min(sizes,default=None),min(widths,default=spec.get("stroke_pt")))
     if fine.get("native",{}).get("sig",{}).get("hidden"):
         hints.append("显著性标注已隐藏，请核对统计说明")
+    if any(t["role"]=="points" and not t.get("hidden") for t in fine.get("native",{}).get("extra",[])):
+        hints.append("散点副本使用相同观测，请勿重复计算样本量")
+    if any(t.get("hidden") for t in fine.get("native",{}).get("comparisons",{}).values()):
+        hints.append("部分比较标注设置为隐藏，请在图注中说明筛选规则")
     if collision:
         hints.append("图内说明与刻度或其他文字可能重叠，请调整版面")
     result = audit.get("template_result",{})

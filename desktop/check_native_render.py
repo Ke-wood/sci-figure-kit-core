@@ -28,6 +28,17 @@ def check(fig):
 
 
 def run(folder):
+    from native_render import bind_pairs
+    from types import SimpleNamespace
+    def identities(pairs,method="welch"):
+        obj = SimpleNamespace(sf_pairs={f"sig-label-{i}":p for i,p in enumerate(pairs)})
+        return [v[0] for v in bind_pairs(obj,method).values()]
+    old = identities([("A","B"),("A","C")])
+    assert identities([("C","A")])==[old[1]]
+    assert identities([("C","A"),("B","A")])==old[::-1]
+    assert old[0] not in identities([("A","B")],"tukey")
+    assert identities([])==[]
+    print("PASS comparison identity on reorder, removal, return and method change")
     mod = template("group_effects.py")
     for pooled in (True,False):
         result = mod["analyze"](data,pooled)

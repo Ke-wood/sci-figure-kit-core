@@ -70,6 +70,8 @@ def annotate(ax, stats, df, opt, comparisons=None):
         raise ValueError("超过 5 条显著比较，请改用字母标注")
     for i,(a,b,p) in enumerate(sorted(sig,key=lambda ab:ab[1]-ab[0])):
         h = top+step*.32+i*step*1.65
+        if opt.get("design")=="independent":
+            ax.figure.__dict__.setdefault("sf_pairs",{})[f"sig-label-{i}"] = (labels[a],labels[b])
         ax.plot([a,a,b,b],[h-step*.24,h,h,h-step*.24],lw=.65,color="#333333",gid=f"sig-bracket-{i}")
         ax.text((a+b)/2,h+step*.08,"<0.001" if p<.001 else ("<0.05" if p>=.0495 else f"{p:.3f}"),ha="center",va="bottom",fontsize=7,bbox=backdrop,gid=f"sig-label-{i}")
     ax.set_ylim(bottom,top+step*(.32+1.65*len(sig)))

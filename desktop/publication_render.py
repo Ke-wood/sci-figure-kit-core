@@ -133,6 +133,10 @@ def descriptive(data,style,distribution=None):
             from matplotlib.lines import Line2D
             handles.append(Line2D([],[],marker="o",ls="",color=color,label=name))
         labels.append(f"{name}\n(n = {len(values)})")
+    if fine.get("native",{}).get("extra"):
+        from native_render import duplicate,repeated_error
+        duplicate(ax,style,data["groups"],palette)
+        errors = [flag or repeated_error(fine["native"]["extra"],g[0]) for flag,g in zip(errors,data["groups"])]
     if handles:
         ax.legend(handles=handles,frameon=False)
     if omitted:

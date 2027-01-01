@@ -267,6 +267,11 @@ def render(folder,style,preview=None,*,panel_mm=None,output="",numbered=False,cr
                 cfg = fine["press"]
                 palette = PROFILES.get(cfg["profile"]) if style["theme"]!="mono" else None
                 template("journal_render.py")["arrange"](fig,cfg,palette,fine)
+            if probe=="compare":
+                if len(fig.axes)!=1 or "y" not in numeric(fig.axes[0]):
+                    raise ValueError("统一比较仅支持单个线性 Y 轴")
+                ax = fig.axes[0]
+                return ([t.get_text() for t in ax.get_xticklabels()],numeric(ax)["y"])
             if probe=="xy":
                 return numeric(fig.axes[0])
             if linked:

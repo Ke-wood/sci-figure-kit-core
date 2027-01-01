@@ -20,7 +20,13 @@ class Compare(QDialog):
                            "QScrollArea{border:none;background:white}")
         main = QVBoxLayout(self)
         tools = QHBoxLayout()
-        tools.addWidget(QLabel("同一数据来源 · 联动缩放与滚动 · 请留意各图轴范围"))
+        self.caption = QLabel("独立轴范围 · 双击局部放大")
+        self.caption.setTextFormat(Qt.TextFormat.PlainText)
+        self.caption.setWordWrap(True)
+        tools.addWidget(self.caption)
+        self.common = QPushButton("统一 Y 轴")
+        self.common.setCheckable(True)
+        tools.addWidget(self.common)
         tools.addStretch()
         self.zoom = QSlider(Qt.Orientation.Horizontal)
         self.zoom.setRange(100,350)
@@ -53,6 +59,9 @@ class Compare(QDialog):
             area.setAlignment(Qt.AlignmentFlag.AlignCenter)
             view = QLabel()
             area.setWidget(view)
+            view.setCursor(Qt.CursorShape.CrossCursor)
+            view.setToolTip("双击以此处为中心放大，再次双击恢复")
+            view.installEventFilter(self)
             col.addWidget(area,1)
             self.panes.append((area,view,pix))
             for axis,bar in enumerate([area.horizontalScrollBar(),area.verticalScrollBar()]):
@@ -66,9 +75,30 @@ class Compare(QDialog):
             note.setToolTip(target+"\n"+"\n".join(hints))
             note.setWordWrap(True)
             col.addWidget(note)
+        from compare_axes import Shared
+        self.shared = Shared(self)
+        self.common.toggled.connect(self.shared.toggle)
         self.zoom.valueChanged.connect(self.scale)
         bounds = self.screen().availableGeometry()
         self.resize(min(bounds.width()-60,1180),min(bounds.height()-80,670 if len(self.panes)==2 else 850))
+
+    def eventFilter(self,view,event):
+        from PySide6.QtCore import QEvent
+        if event.type()==QEvent.Type.MouseButtonDblClick and event.button()==Qt.MouseButton.LeftButton:
+            x,y = event.position().x()/max(1,view.width()),event.position().y()/max(1,view.height())
+            if self.zoom.value()>100:
+                self.zoom.setValue(100)
+            else:
+                self.zoom.setValue(260)
+                def center():
+                    self.syncing = True
+                    for area,label,_ in self.panes:
+                        area.horizontalScrollBar().setValue(round(x*label.width()-area.viewport().width()/2))
+                        area.verticalScrollBar().setValue(round(y*label.height()-area.viewport().height()/2))
+                    self.syncing = False
+                QTimer.singleShot(0,self,center)
+            return True
+        return super().eventFilter(view,event)
 
     def scroll(self,axis,bar):
         if self.syncing or not bar.maximum():

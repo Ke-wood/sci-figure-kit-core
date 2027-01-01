@@ -199,6 +199,8 @@ class Studio(QMainWindow):
             if shortcut:
                 action.setShortcut(shortcut)
                 self.addAction(action)
+        from table_import import choose_table
+        self.files.addAction("导入 Excel / CSV / TSV 副本…",lambda:choose_table(self))
         from svg_ui import open_vector
         self.files.addAction("编辑独立 SVG 副本…",lambda:open_vector(self))
         self.roots = {}

@@ -74,9 +74,12 @@ class ObjectTabs(QTabWidget):
             if i!=index:
                 self.dismiss(i)
 
+    def binding(self,key,default):
+        return getattr(self.window(),"bindings",{}).get(key,default)
+
     def populate(self,menu):
         menu.clear()
-        menu.addAction("重新打开关闭的标签    Ctrl+Shift+T",self.reopen).setEnabled(bool(self.history))
+        menu.addAction("重新打开关闭的标签    "+self.binding("reopen","Ctrl+Shift+T"),self.reopen).setEnabled(bool(self.history))
         menu.addSeparator()
         for i in range(self.count()):
             page = self.widget(i)
@@ -94,7 +97,7 @@ class ObjectTabs(QTabWidget):
         menu.addAction("重命名    F2",lambda:self.doc.manage("rename"))
         menu.addAction("复制对象",lambda:self.doc.manage("copy"))
         menu.addSeparator()
-        menu.addAction("关闭标签    Ctrl+W",lambda:self.dismiss(index))
+        menu.addAction("关闭标签    "+self.binding("close","Ctrl+W"),lambda:self.dismiss(index))
         menu.addAction("关闭其他标签",lambda:self.isolate(index))
         menu.addAction("重新打开关闭的标签",self.reopen).setEnabled(bool(self.history))
         menu.exec(self.tabBar().mapToGlobal(pos))

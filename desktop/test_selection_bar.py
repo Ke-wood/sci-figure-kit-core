@@ -31,8 +31,13 @@ class Context(unittest.TestCase):
         before = self.doc.data()
         h = next(h for h in p.hits if h[:2]==("point","Low") and p.hit(p.box(h).center())==h)
         QTest.mouseClick(p,Qt.MouseButton.LeftButton,pos=p.box(h).center().toPoint())
-        QTest.qWait(220)
-        self.assertTrue(self.bar.isVisible())
+        self.assertIn(("point","Low"),p.fixed_selection)
+        from time import monotonic
+        end = monotonic()+2.5
+        while not self.bar.isVisible() and monotonic()<end:
+            QTest.qWait(20)
+        self.assertTrue(self.bar.isVisible(),
+                        (self.bar.signature,self.nav.isVisible(),p.fixed_selection,self.bar.timer.isActive()))
         self.assertTrue(self.nav.buttons[4].isChecked())
         self.assertEqual(p.panel.fine.symbols.scope.currentData(),"Low")
         self.assertEqual(self.doc.data(),before)

@@ -314,6 +314,8 @@ class Studio(QMainWindow):
         restore(self)
         from shape_dock import LibraryDock
         self.shape_dock = LibraryDock(self,extra)
+        from workspace_controls import install
+        install(self)
 
     def dialog(self, cls):
         window = cls(self)
@@ -344,12 +346,8 @@ class Studio(QMainWindow):
 
     def key_help(self):
         QMessageBox.information(self,"工作台快捷键",
-            "项目与标签\n"
-            "Ctrl+K   查找命令或对象     F11   专注画布 / 恢复分栏\n"
-            "Ctrl+P   查找项目对象     Ctrl+Shift+P   查找项目\n"
-            "Ctrl+Alt+1 / 2 / 3   切换工作区、项目、右侧栏\n"
-            "Ctrl+PgUp / PgDn   上一张或下一张已打开的标签\n"
-            "Ctrl+W   收起标签     Ctrl+Shift+T   重新打开\n"
+            "工作台 · 可在工具中自定义\n"+
+            "\n".join(f"{value}    {self.labels[key]}" for key,value in self.bindings.items())+"\n"
             "F2   在项目树重命名对象\n\n"
             "图形与 Layout · 先点击画布\n"
             "滚轮或 Ctrl 加减号   缩放     Ctrl+0   适应窗口\n"
@@ -371,13 +369,16 @@ class Studio(QMainWindow):
             action.setToolTip(action.text()+f"    Ctrl+Alt+{i+1}")
             action.setShortcut(f"Ctrl+Alt+{i+1}")
         self.split.splitterMoved.connect(self.remember_widths)
+        self.nav_shortcuts = []
         for key,fn in (("Ctrl+P",lambda:self.focus_search(1)),
                        ("Ctrl+Shift+P",lambda:self.focus_search(0)),
                        ("Ctrl+PgUp",lambda:self.active.tabs.cycle(-1)),
                        ("Ctrl+PgDown",lambda:self.active.tabs.cycle(1)),
                        ("Ctrl+W",lambda:self.active.tabs.dismiss(self.active.tabs.currentIndex())),
                        ("Ctrl+Shift+T",lambda:self.active.tabs.reopen())):
-            QShortcut(key,self).activated.connect(fn)
+            shortcut = QShortcut(key,self)
+            shortcut.activated.connect(fn)
+            self.nav_shortcuts.append(shortcut)
         rename = QShortcut("F2",self.objects)
         rename.setContext(Qt.ShortcutContext.WidgetShortcut)
         rename.activated.connect(lambda:self.active.manage("rename"))
@@ -504,6 +505,9 @@ class Studio(QMainWindow):
             self.handle(load)
 
     def watch(self, doc):
+        if hasattr(self,"compact"):
+            from workspace_controls import tabs
+            tabs(self,doc)
         doc.default_error = self.options.value("error","SD")
         doc.structure.connect(lambda: self.rebuild_nav(doc))
         doc.tabs.currentChanged.connect(lambda index: self.select_nav(index) if doc is self.active else None)

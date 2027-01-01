@@ -153,6 +153,7 @@ def install(host,bar,extra):
     bar.addWidget(more)
     host.source_status()
     query = bar.addAction(icon("search"),"查找",lambda:launch(host))
+    host.query_action = query
     query.setShortcut("Ctrl+K")
     query.setToolTip("查找命令与项目对象    Ctrl+K")
     ai = bar.addAction(icon("assistant"),"AI 助手",host.show_ai)

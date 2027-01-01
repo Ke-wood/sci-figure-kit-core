@@ -30,6 +30,11 @@ class Inspector(QScrollArea):
 
     def bind(self,kind):
         panel = self.doc.graph_panel
+        if kind in ("graph","layout"):
+            page = self.doc.pages.get(self.doc.current)
+            if page is not None and not getattr(page,"context_watched",False):
+                page.installEventFilter(self.context)
+                page.context_watched = True
         if self.uid!=self.doc.current:
             self.uid = self.doc.current
             self.highlight(None)

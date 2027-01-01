@@ -1,5 +1,5 @@
 """Selection-aware inspector actions. Never change focus or interrupt a drag."""
-from PySide6.QtCore import Qt,QTimer
+from PySide6.QtCore import Qt,QTimer,QEvent
 from PySide6.QtWidgets import (QWidget,QHBoxLayout,QLabel,QToolButton,QPushButton,
                                QApplication,QMenu,QSizePolicy)
 from canvas_view import MOVABLE
@@ -65,6 +65,11 @@ class SelectionBar(QWidget):
         self.hide()
         self.timer = QTimer(self,interval=100)
         self.timer.timeout.connect(self.sync)
+
+    def eventFilter(self,page,event):
+        if event.type() in (QEvent.Type.MouseButtonRelease,QEvent.Type.KeyRelease):
+            QTimer.singleShot(0,self,self.sync)
+        return False
 
     def sync(self,force=False):
         doc,nav = self.doc,self.nav

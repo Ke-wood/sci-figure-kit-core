@@ -23,6 +23,15 @@ def pick(d):
     panel.choice.setCurrentIndex(0)
     if dest and not d.apply.isVisible():
         d.grab().save(str(dest/"Picker.png"))
+    if key.startswith(("personal/","mod/")):
+        d.origin.setCurrentIndex(d.origin.findData(key.split("/")[0]))
+        assert all(b.isHidden()==(not k.startswith(key.split("/")[0]+"/")) for k,b in zip(d.items,d.cards))
+        QApplication.processEvents()
+        first = next(b for b in d.cards if not b.isHidden())
+        assert first.isVisible() and first.y()<40,first.geometry()
+        if dest:
+            d.grab().save(str(dest/(key.split("/")[0]+".png")))
+        d.origin.setCurrentIndex(0)
     d.search.setText("no-matching-chart-123")
     assert panel.preview.source is None
     assert d.index is None and not d.create.isEnabled() and not d.apply.isEnabled()
@@ -90,6 +99,24 @@ if __name__=="__main__":
             doc.plot.external.save(str(dest/"Layers.png"))
             write_project(dest/"project",doc.data(),None)
             assert read_project(dest/"project")[0]
+        from shape_library import capture,Shapes
+        from shape_catalog import ShapeCatalog
+        folder = doc.styles.library.directory
+        saved_graph = doc.book.items[doc.current]
+        Shapes(folder).save("Columns",capture(saved_graph,["Control"]))
+        ShapeCatalog(folder).save("Columns",dict(category="Grouped",favorite=True))
+        with patch.object(Picker,"exec",pick):
+            key = "personal/Columns"
+            open_picker(doc)
+            settle(doc)
+            applied = doc.book.items[doc.current]["appearance"]["fine"]["layers"]
+            assert all(v==saved["Control"] for v in applied.values()) and len(applied)==3
+            key = "mod/sci-figure/bars"
+            open_picker(doc)
+            settle(doc)
+            assert doc.book.items[doc.current]["extensions"][-1]["id"]=="sci-figure/bars"
+            assert doc.book.lineage(doc.current)[0]==table
+        print("OK built-in, personal, Mod filtering, trace and linked creation")
         if len(sys.argv)>2:
             doc.populate(read_project(Path(sys.argv[2]))[0])
             source = next(k for k,o in doc.book.items.items() if o["kind"]=="analysis")

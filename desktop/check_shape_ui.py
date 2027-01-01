@@ -21,6 +21,28 @@ def verify(d,out,origin,wait,verify_svg):
     dialog.title.setText("Raincloud + box")
     dialog.run("save")
     assert dialog.list.count()==1,dialog.note.text()
+    from PySide6.QtWidgets import QInputDialog,QFileDialog
+    m = dialog.manager
+    m.action("star")
+    with patch.object(QInputDialog,"getText",return_value=("Distributions",True)):
+        m.action("category")
+    m.starred.setChecked(True)
+    m.search.setText("missing")
+    assert dialog.list.currentIndex()==-1 and not dialog.apply.isEnabled()
+    m.search.setText("distrib rain")
+    assert dialog.list.currentIndex()==0
+    path = str(out/"shape.json")
+    with patch.object(QFileDialog,"getSaveFileName",return_value=(path,"")):
+        m.action("export")
+    assert Path(path).exists(),dialog.note.text()
+    with patch.object(QFileDialog,"getOpenFileName",return_value=(path,"")),patch.object(
+            QInputDialog,"getText",return_value=("Round trip",True)):
+        m.action("import")
+    assert dialog.list.count()==2 and dialog.list.currentText()=="Round trip",dialog.note.text()
+    assert m.meta["Round trip"]=={"category":"Distributions","favorite":True}
+    with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+        dialog.run("remove")
+    assert dialog.list.count()==1 and "Round trip" not in m.meta
     dialog.target.setCurrentText("Low")
     dialog.run("reuse")
     assert dialog.result(),dialog.note.text()

@@ -25,7 +25,8 @@ class Templates(QDialog):
         self.left = QVBoxLayout()
         box.addLayout(self.left,2)
         self.tiles = Tiles()
-        self.left.addWidget(self.tiles,1)
+        from shape_manager import Manager
+        self.manager = Manager(self)
         right = QVBoxLayout()
         box.addLayout(right,3)
         self.image = Image()
@@ -48,7 +49,7 @@ class Templates(QDialog):
         self.title.setPlaceholderText("输入新图型名称")
         form.addRow("名称",self.title)
         row = QHBoxLayout()
-        for op,label in [("save","收藏当前组合"),("rename","改名"),("remove","移除收藏")]:
+        for op,label in [("save","保存当前组合"),("rename","改名"),("remove","移除图型")]:
             b = QPushButton(label)
             b.clicked.connect(lambda _,action=op:self.run(action))
             row.addWidget(b)
@@ -79,9 +80,10 @@ class Templates(QDialog):
         form.addRow(self.mapping)
         self.note = QLabel("替换所选组的图层、符号和组内编组。保留目标数据、误差定义与显著性结果。")
         self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
         form.addRow(self.note)
         row = QHBoxLayout()
-        for op,label in [("reuse","直接复用当前组"),("apply","套用收藏")]:
+        for op,label in [("reuse","直接复用当前组"),("apply","应用到当前图")]:
             button = QPushButton(label)
             button.clicked.connect(lambda _,action=op:self.run(action))
             if op=="apply":
@@ -160,6 +162,8 @@ class Templates(QDialog):
         else:
             self.describe()
         self.tiles.blockSignals(was)
+        if preserve:
+            self.manager.refresh()
 
     def request(self):
         self.apply.setEnabled(False)
@@ -244,10 +248,14 @@ class Templates(QDialog):
                 return
             if op=="rename":
                 self.library.rename(old,title)
+                if old in self.manager.meta:
+                    self.manager.catalog.rename(old,title)
             if op=="remove":
                 if QMessageBox.question(self,"移除个人图型",f"移除「{old}」？已应用图形保持原样。")!=QMessageBox.StandardButton.Yes:
                     return
                 self.library.remove(old)
+                if old in self.manager.meta:
+                    self.manager.catalog.remove(old)
             items = self.library.list_all()
             self.list.blockSignals(True)
             self.tiles.blockSignals(True)
@@ -258,6 +266,7 @@ class Templates(QDialog):
             self.rebuild()
             self.list.blockSignals(False)
             self.tiles.blockSignals(False)
+            self.manager.refresh(reset=op in ("save","rename"))
             self.title.clear()
             if op!="load":
                 self.note.setText("个人图型库已更新。")

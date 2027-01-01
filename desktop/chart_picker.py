@@ -28,7 +28,7 @@ else:
     from PySide6.QtCore import Qt,QProcess,QTimer,QSize
     from PySide6.QtGui import QPixmap,QIcon
     from PySide6.QtWidgets import (QDialog,QLabel,QVBoxLayout,QHBoxLayout,QGridLayout,QPushButton,
-                                   QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup,QLineEdit)
+                                   QToolButton,QWidget,QScrollArea,QMessageBox,QButtonGroup,QLineEdit,QComboBox)
     from analyze import python_path
     from result_preview import Results,descriptive_tables
     from PySide6.QtWidgets import QSplitter
@@ -53,6 +53,10 @@ else:
             heading.setStyleSheet("font-size:16px;font-weight:600;padding:6px")
             box.addWidget(heading)
             filters = QHBoxLayout()
+            self.origin = QComboBox()
+            for label,key in [("全部来源",""),("内置与当前图","builtin"),("个人图型","personal"),("Mod","mod")]:
+                self.origin.addItem(label,key)
+            filters.addWidget(self.origin)
             self.search = QLineEdit()
             self.search.setClearButtonEnabled(True)
             self.search.setPlaceholderText("查找图型 · 输入名称或英文关键词")
@@ -85,6 +89,7 @@ else:
                 b.setFixedSize(width,int(width*.75))
                 b.setIconSize(QSize(width-18,int(width*.75)-42))
                 b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                b.setToolTip(label+" · "+key)
                 b.setText(label.replace("&","&&"))
                 b.setCheckable(True)
                 b.setEnabled(False)
@@ -97,7 +102,9 @@ else:
             self.cols = cols
             self.group.idClicked.connect(self.choose)
             self.search.textChanged.connect(self.filter_cards)
+            self.origin.currentIndexChanged.connect(lambda:self.filter_cards(self.search.text()))
             scroll.setWidget(holder)
+            self.scroll = scroll
             self.results = Results(tables or {},caption)
             self.split = QSplitter(Qt.Orientation.Horizontal)
             self.split.setChildrenCollapsible(False)
@@ -140,10 +147,14 @@ else:
             for i,(key,b) in enumerate(zip(self.items,self.cards)):
                 self.grid.removeWidget(b)
                 match = all(w in (key+" "+b.text()).casefold() for w in words)
+                source = key.split("/",1)[0] if "/" in key else "builtin"
+                match = match and self.origin.currentData() in ("",source)
                 b.setVisible(match)
                 if match:
                     self.grid.addWidget(b,len(visible)//self.cols,len(visible)%self.cols)
                     visible.append(i)
+            self.grid.activate()
+            self.scroll.verticalScrollBar().setValue(0)
             self.count.setText(f"{len(visible)} / {len(self.cards)}")
             if self.index not in visible:
                 if self.index is not None:
@@ -305,6 +316,15 @@ else:
                         name:active+["no_center","no_error"] for name,*_ in groups}
                 card["data"] = dict(groups=groups,error=error,chart=key,points=points)
             cards.append(card)
+        from shape_choices import candidates
+        issues = []
+        for key,label,card in candidates(doc.styles.library.directory,obj,plan,table,root,
+                                         None if plan else groups,None if plan else error):
+            if key is None:
+                issues.append(label)
+                continue
+            items[key] = label
+            cards.append(card)
         (root/"cards.json").write_text(json.dumps(cards,allow_nan=False),"utf8")
         title = table["name"]+"   /   "+(analysis.get("name") or "描述统计 · Mean ± SD")
         if plan:
@@ -315,14 +335,24 @@ else:
             caption = "Median [Q1, Q3]" if error=="IQR" else "Mean ± "+error
             tables = descriptive_tables(groups,error)
         dlg = Picker(doc.tabs,root,title,items,bool(obj),tables,caption)
+        if issues:
+            dlg.origin.setItemText(0,"全部来源 · "+str(len(issues))+" 项不适用")
+            dlg.origin.setToolTip("\n".join(issues))
         try:
             if not dlg.exec() or dlg.index is None:
                 return
-            if (doc.current!=uid or doc.book is not book or version!=book.versions.get(source or uid)
+            chosen = cards[dlg.index]
+            if chosen.get("mapping"):
+                message = "组数不同，仅应用以下映射，其余组保留原样。自定义映射可在个人图型库完成。\n"+"，".join(chosen["mapping"])
+                if QMessageBox.question(doc.tabs,"确认部分映射",message)!=QMessageBox.StandardButton.Yes:
+                    return
+            if (doc.current!=uid or (obj and obj!=book.items.get(uid)) or doc.book is not book or version!=book.versions.get(source or uid)
                     or (plan and (report.job or not report.snapshot or report.snapshot["sha256"]!=snapshot))):
                 raise ValueError("来源数据已变化，请重新打开图型选择器")
             key = list(items)[dlg.index]
-            fields = dict(appearance=cards[dlg.index]["style"])
+            fields = dict(appearance=chosen["style"])
+            if "extensions" in chosen:
+                fields["extensions"] = chosen["extensions"]
             if not plan:
                 payload = cards[dlg.index]["data"]
                 fields.update(style=payload["chart"],points=payload["points"])

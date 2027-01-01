@@ -234,4 +234,22 @@ def write_map(fig,method,prepared,path):
     for t,kind,key,label in targets:
         if t.get_visible():
             add(kind,key,t.get_window_extent(renderer).extents,label)
+    if method in ("describe","games","tukey","welch","oneway","welch_anova"):
+        ax = fig.axes[0]
+        positions = {}
+        for a in ax.get_children():
+            if hasattr(a,"sf_group") and hasattr(a,"group_name"):
+                positions[a.group_name] = float(ax.transData.transform((a.sf_group,0))[0])
+        if not positions:
+            for tick in ax.get_xticklabels():
+                name = tick.get_text().rsplit("\n(n",1)[0]
+                positions[name] = float(tick.get_transform().transform(tick.get_position())[0])
+        ordered = sorted(positions,key=positions.get)
+        xs = [positions[n] for n in ordered]
+        x,y,r,b = map(float,ax.bbox.extents)
+        edges = [x]+[(l+u)/2 for l,u in zip(xs,xs[1:])]+[r]
+        slots = {n:[edges[i]/w,1-b/h,(edges[i+1]-edges[i])/w,min(1,(b-y+35)/h)]
+                 for i,n in enumerate(ordered) if edges[i]<=xs[i]<=edges[i+1]}
+        if len(set(xs))==len(xs):
+            path.with_name("slots.json").write_text(json.dumps(slots),"utf8")
     path.write_text(json.dumps(hits,ensure_ascii=False,allow_nan=False),"utf8")

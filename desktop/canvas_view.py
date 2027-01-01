@@ -40,6 +40,7 @@ class Canvas(QWidget):
         dismiss(self)
         self.guides = (None,None)
         self.hits = []
+        self.drop_slots = {}
         self.comparisons = {}
         self.marks = {}
         self.mark_drag = None

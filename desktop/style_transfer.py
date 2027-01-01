@@ -104,7 +104,15 @@ class StyleBar(QWidget):
             return
         self.panel.apply_change(dict(doc.book.items[doc.current],appearance=appearance),refresh=True)
 
-    def shapes(self):
+    def shapes(self,window=False):
+        dock = getattr(self.panel.window(),"shape_dock",None)
+        if dock and not window:
+            dock.show()
+            dock.raise_()
+            dock.sync()
+            return
+        if dock:
+            dock.hide()
         if self.panel.layers.names:
             from shape_ui import Templates
             previous = getattr(self,"shape_dialog",None)
@@ -122,7 +130,8 @@ class StyleBar(QWidget):
         menu = self.menu
         menu.clear()
         if self.panel.layers.names:
-            menu.addAction("个人图型与跨组复用…",self.shapes)
+            menu.addAction("停靠个人图型库",lambda:self.shapes())
+            menu.addAction("个人图型与跨组复用 · 独立窗口…",lambda:self.shapes(True))
         menu.addAction("收藏当前样式…",lambda:self.manage("save"))
         menu.addSeparator()
         try:

@@ -412,6 +412,8 @@ class GraphPanel(QWidget):
                         uid,page,key,tmp = self.job
                         if self.doc.pages.get(uid) is page and page.render_key==key:
                             page.hits = json.loads((Path(tmp.name)/"hits.json").read_text("utf8"))
+                            slots = Path(tmp.name)/"slots.json"
+                            page.drop_slots = json.loads(slots.read_text("utf8")) if slots.exists() else {}
                             pairs = Path(tmp.name)/"pairs.json"
                             page.comparisons = dict(json.loads(pairs.read_text("utf8")).values()) if pairs.exists() else {}
                             pending,page.pending = page.pending,None

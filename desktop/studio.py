@@ -301,6 +301,8 @@ class Studio(QMainWindow):
         self.statusBar().showMessage("合成样例   /   使用文件菜单新建项目或另存副本")
         from workspace_session import restore
         restore(self)
+        from shape_dock import LibraryDock
+        self.shape_dock = LibraryDock(self,extra)
 
     def dialog(self, cls):
         window = cls(self)
@@ -749,6 +751,7 @@ class Studio(QMainWindow):
         from workspace_session import save
         self.focus_action.setChecked(False)
         save(self)
+        self.shape_dock.shutdown()
         self.options.setValue("rails/widths",self.rail_sizes)
         for i,action in enumerate(self.visibility):
             self.options.setValue(f"visible{i}",action.isChecked())

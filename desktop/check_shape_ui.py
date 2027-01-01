@@ -91,7 +91,7 @@ def verify(d,out,origin,wait,verify_svg):
             event = Mock()
             event.type.return_value = QEvent.Type.Drop
             event.source.return_value = dialog.tiles
-            assert dialog.worker.eventFilter(d.plot,event)
+            assert dialog.worker.eventFilter(dialog.image,event)
             event.accept.assert_called_once()
             QTest.qWait(25)
             assert d.book.items[graph]==before

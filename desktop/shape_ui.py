@@ -13,20 +13,29 @@ from native_layers import LABELS,visible
 
 
 class Templates(QDialog):
-    def __init__(self,panel):
+    def __init__(self,panel,host=None):
         super().__init__(panel)
         self.panel = panel
+        self.host = host
+        self.docked = host is not None
         self.uid = panel.doc.current
         self.setWindowTitle("个人图型 · 跨组复用")
         self.setMinimumWidth(420)
         self.library = Shapes(panel.doc.styles.library.directory)
         self.names = list(panel.layers.names)
-        box = QHBoxLayout(self)
+        if self.docked:
+            self.setMinimumWidth(265)
+            self.setWindowFlags(Qt.WindowType.Widget)
+        box = QVBoxLayout(self) if self.docked else QHBoxLayout(self)
         self.left = QVBoxLayout()
         box.addLayout(self.left,2)
         self.tiles = Tiles()
         from shape_manager import Manager
         self.manager = Manager(self)
+        self.drag_slot = QComboBox()
+        self.drag_slot.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.drag_slot.setToolTip("拖到画布中单个数据组时使用的来源组")
+        self.left.addWidget(self.drag_slot)
         right = QVBoxLayout()
         box.addLayout(right,3)
         self.image = Image()
@@ -35,8 +44,19 @@ class Templates(QDialog):
         self.feedback.setTextFormat(Qt.TextFormat.PlainText)
         self.feedback.setWordWrap(True)
         right.addWidget(self.feedback)
-        form = QFormLayout()
-        right.addLayout(form)
+        from PySide6.QtWidgets import QWidget
+        self.options = QWidget()
+        form = QFormLayout(self.options)
+        form.setContentsMargins(0,0,0,0)
+        if self.docked:
+            self.tiles.setMinimumHeight(125)
+            self.tiles.setMaximumHeight(360)
+            toggle = QPushButton("保存、命名与自定义映射")
+            toggle.setCheckable(True)
+            toggle.toggled.connect(self.options.setVisible)
+            right.addWidget(toggle)
+            self.options.hide()
+        right.addWidget(self.options)
         self.resize(850,min(790,self.screen().availableGeometry().height()-60))
         self.source,self.target = QComboBox(),QComboBox()
         for combo in (self.source,self.target):
@@ -89,16 +109,25 @@ class Templates(QDialog):
             if op=="apply":
                 self.apply = button
                 button.setEnabled(False)
-            row.addWidget(button)
-        form.addRow(row)
+            if self.docked and op=='reuse':
+                form.addRow(button)
+            else:
+                row.addWidget(button)
+        right.addLayout(row)
         self.key = None
         self.keys = set()
+        self.default_keys = set()
         self.worker = Previews(self)
         self.run("load")
 
     def describe(self):
         self.tiles.setCurrentRow(self.list.currentIndex())
         recipe = self.list.currentData()
+        self.drag_slot.clear()
+        if recipe:
+            for i in range(len(recipe["layers"])):
+                self.drag_slot.addItem(f"拖入单组 · 使用模板组 {i+1}",str(i))
+        self.drag_slot.setVisible(self.drag_slot.count()>1)
         custom = self.target.currentData()==""
         self.mapping.setVisible(custom)
         if custom and recipe:
@@ -134,6 +163,7 @@ class Templates(QDialog):
         return "，".join(f"{t} ← {int(s)+1}" for t,s in self.key[1])
 
     def rebuild(self,preserve=False):
+        self.worker.drop.clear()
         self.worker.epoch += 1
         self.worker.cache.clear()
         self.worker.queue.clear()
@@ -166,6 +196,7 @@ class Templates(QDialog):
             self.manager.refresh()
 
     def request(self):
+        self.worker.drop.clear()
         self.apply.setEnabled(False)
         if self.key and self.key not in self.default_keys:
             self.worker.queue.pop(self.key,None)
@@ -204,6 +235,19 @@ class Templates(QDialog):
             self.image.display(pix)
             self.apply.setEnabled(True)
             self.feedback.setText("拖至画布确认应用 · "+(" · ".join(hints)[:110] or "请复核误差表达与标注"))
+
+    def keyPressEvent(self,event):
+        if self.docked and event.key()==Qt.Key.Key_Escape:
+            self.worker.drop.clear()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def applied(self):
+        if self.docked:
+            self.worker.refresh()
+        else:
+            self.accept()
 
     def run(self,op):
         panel = self.panel
@@ -244,7 +288,7 @@ class Templates(QDialog):
                 else:
                     updated = apply_recipe(panel.fine.data,targets,recipe)
                 publish(panel,updated)
-                self.accept()
+                self.applied()
                 return
             if op=="rename":
                 self.library.rename(old,title)

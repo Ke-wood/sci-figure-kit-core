@@ -51,11 +51,14 @@ class Previews(QObject):
         dialog.image.installEventFilter(self)
         dialog.finished.connect(self.stop)
         self.stamp = self.current()
+        from shape_drop import Drop
+        self.drop = Drop(self)
+        dialog.panel.ensure_map(self.canvas)
 
     def current(self):
         d = self.ui
         doc = d.panel.doc
-        if doc.current!=d.uid or doc.pages.get(d.uid) is not self.canvas or d.names!=d.panel.layers.names:
+        if (d.docked and d.host.active is not doc) or doc.current!=d.uid or doc.pages.get(d.uid) is not self.canvas or d.names!=d.panel.layers.names:
             return None
         obj = doc.book.items[d.uid]
         src = obj["source"]
@@ -68,13 +71,20 @@ class Previews(QObject):
     def refresh(self):
         now = self.current()
         if now is None:
-            self.ui.reject()
+            if not self.ui.docked:
+                self.ui.reject()
         elif self.stamp!=now:
             self.stamp = now
             self.ui.rebuild(preserve=True)
 
     def eventFilter(self,target,event):
-        if event.type() in (QEvent.Type.DragEnter,QEvent.Type.DragMove,QEvent.Type.Drop) and event.source() is self.ui.tiles:
+        if not hasattr(self,"drop") or not self.watch.isActive():
+            return False
+        if target is self.canvas and event.type()==QEvent.Type.Hide:
+            self.drop.clear()
+        if self.drop.event(target,event):
+            return True
+        if target is self.ui.image and event.type() in (QEvent.Type.DragEnter,QEvent.Type.DragMove,QEvent.Type.Drop) and event.source() is self.ui.tiles:
             if (not self.ui.apply.isEnabled() or self.current()!=self.stamp or
                     self.ui.tiles.currentRow()!=self.ui.list.currentIndex()):
                 event.ignore()
@@ -95,10 +105,10 @@ class Previews(QObject):
             d.run("apply")
 
     def start(self):
-        if self.busy or not self.queue or self.current()!=self.stamp:
+        if not self.watch.isActive() or self.busy or not self.queue or self.current()!=self.stamp:
             return
         d = self.ui
-        key = d.key if d.key in self.queue else next(iter(self.queue))
+        key = next((k for k in (self.drop.key,d.key) if k in self.queue),next(iter(self.queue)))
         fine = self.queue.pop(key)
         tmp = TemporaryDirectory()
         self.busy = (key,tmp,self.stamp,fine,self.epoch)
@@ -153,12 +163,22 @@ class Previews(QObject):
                 thumb = pix.scaled(850,620,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
                 self.cache[key] = (thumb,fine,result.get("hints",[]))
                 self.ui.ready(key)
+            if key==self.drop.key:
+                self.drop.show()
         tmp.cleanup()
         self.delay.start(1)
 
     def stop(self,*_):
-        self.canvas.removeEventFilter(self)
-        self.canvas.setAcceptDrops(self.previous)
+        if not self.watch.isActive():
+            return
+        from shiboken6 import isValid
+        if isValid(self.canvas):
+            self.canvas.removeEventFilter(self)
+            self.canvas.setAcceptDrops(self.previous)
+            self.canvas.destroyed.disconnect(self.ui.reject)
+        if isValid(self.drop.ghost):
+            self.drop.clear()
+            self.drop.ghost.deleteLater()
         self.watch.stop()
         self.delay.stop()
         self.timeout.stop()

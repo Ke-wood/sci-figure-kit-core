@@ -28,8 +28,14 @@ def transfer(fine,target,source,name,geometry):
             for k in ("shift","scale","packing"):
                 spec.pop(k,None)
     fine.setdefault("layers",{})[target] = flags
-    native["extra"] = [t for t in native.get("extra",[]) if t["group"]!=target]+[
-        dict(deepcopy(t),group=target) for t in src.get("extra",[]) if t["group"]==name]
+    from native_bundles import membership,editable
+    editable(fine,[k for k in membership(fine) if k.split(":",1)[1]==target])
+    native["extra"] = [t for t in native.get("extra",[]) if t["group"]!=target]
+    for item in src.get("extra",[]):
+        if item["group"]==name:
+            clone = dict(deepcopy(item),group=target)
+            clone.pop("uid",None)
+            native["extra"].append(clone)
     validate(native)
 
 
@@ -112,6 +118,7 @@ class Stack(QDialog):
         if isinstance(key,int):
             item = deepcopy(self.extra[key])
             item.pop("hidden",None)
+            item.pop("uid",None)
         else:
             spec = self.native.get("groups",{}).get(self.name,{}).get(key,{})
             item = dict(group=self.name,role=key,style=deepcopy(spec))

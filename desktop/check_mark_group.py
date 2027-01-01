@@ -40,6 +40,34 @@ def verify_group(host,out,verify_svg,report,rows):
         QTest.mouseRelease(p,left,pos=end)
     def grab(name):
         assert host.grab().scaledToWidth(1100,Qt.TransformationMode.SmoothTransformation).save(str(out/(name+".png")))
+    from bundle_ui import Manager
+    from native_bundles import membership
+    dialog = Manager(p)
+    for op,name in (("create","Joint"),("rename","Control + High"),("lock","")):
+        dialog.name.setText(name)
+        dialog.action(op)
+        settle(d)
+    assert membership(panel.fine.data)[a]["locked"]
+    dialog.reject()
+    select(p,[])
+    QTest.mousePress(p,left,pos=pos)
+    assert set(keys(p))=={a,b} and not p.mark_drag
+    QTest.mouseRelease(p,left,pos=end)
+    tree.sync()
+    grab("locked")
+    write_project(out/"grouped-project",d.data(),None)
+    assert read_project(out/"grouped-project")[0]==d.data()
+    dialog = Manager(p)
+    dialog.action("remove")
+    settle(d)
+    assert not membership(panel.fine.data)
+    for _ in range(4):
+        panel.travel("undo")
+    settle(d)
+    assert d.book.items[d.current]==before
+    dialog.reject()
+    select(p,[a,b])
+    print("PASS bundle membership, rename, locked drag, persistence, ungroup and undo")
     drag(refresh=True)
     assert d.book.items[d.current]==before and not p.mark_drag
     drag(cancel=True)

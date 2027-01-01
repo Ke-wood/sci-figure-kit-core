@@ -25,7 +25,7 @@ def validate(cfg):
                 check(type(v) is bool)
             else:
                 check((role!="sig" or k not in ("scale","shift")) and k in LIMITS and type(v) is int and LIMITS[k][0]<=v<=LIMITS[k][1])
-    check(isinstance(cfg,dict) and set(cfg)<={"groups","sig","extra","comparisons"})
+    check(isinstance(cfg,dict) and set(cfg)<={"groups","sig","extra","comparisons","bundles"})
     comparisons = cfg.get("comparisons",{})
     check(isinstance(comparisons,dict) and len(comparisons)<=100)
     for key,spec in comparisons.items():
@@ -34,11 +34,13 @@ def validate(cfg):
     extra = cfg.get("extra",[])
     check(isinstance(extra,list) and len(extra)<=48)
     for item in extra:
-        check(isinstance(item,dict) and {"group","role","style"}<=set(item)<={"group","role","style","half","hidden"})
+        check(isinstance(item,dict) and {"group","role","style"}<=set(item)<={"group","role","style","half","hidden","uid"})
         check(type(item.get("hidden",False)) is bool and type(item.get("half",False)) is bool)
         check(isinstance(item["group"],str) and isinstance(item["role"],str))
         check(not item.get("half") or item["role"]=="density")
         validate({"groups":{item["group"]:{item["role"]:item["style"]}}})
+    from native_bundles import validate_bundles
+    validate_bundles(cfg)
     groups = cfg.get("groups",{})
     check(isinstance(groups,dict) and len(groups)<=128)
     for name,roles in groups.items():

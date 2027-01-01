@@ -35,6 +35,10 @@ def publish(panel,fine):
     obj = panel.doc.book.items[panel.doc.current]
     style = deepcopy(obj.get("appearance") or panel.layers.obj["appearance"])
     validate(fine.get("native",{}))
+    from native_bundles import guard_positions
+    guard_positions(panel.fine.data,fine)
+    if panel.fine.data.get("native",{}).get("extra")!=fine.get("native",{}).get("extra"):
+        panel.doc.plot.fixed_selection.clear()
     style["fine"] = fine
     panel.apply_change(dict(obj,appearance=style),refresh=True)
 

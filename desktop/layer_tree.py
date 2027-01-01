@@ -116,6 +116,9 @@ class Layers(QWidget):
             group_row.addWidget(button)
         root.addWidget(self.group_actions)
         self.group_actions.hide()
+        self.bundle_button = QPushButton("图层编组 · 命名 / 锁定 / 解组…")
+        self.bundle_button.clicked.connect(self.manage_bundles)
+        root.addWidget(self.bundle_button)
         self.native_stack = QPushButton("原生图层 · 添加副本 / 拖拽排序 / 跨图复制…")
         self.native_stack.clicked.connect(self.organize)
         root.addWidget(self.native_stack)
@@ -149,6 +152,13 @@ class Layers(QWidget):
         if self.page is self.doc.tabs.currentWidget():
             self.direct.setChecked(False)
         self.vector.setChecked(False)
+
+    def manage_bundles(self):
+        from bundle_ui import Manager
+        self.sync()
+        if not self.layout_mode and self.page.active():
+            Manager(self.page).exec()
+            self.sync()
 
     def apply_marks(self):
         from mark_group import apply
@@ -208,6 +218,7 @@ class Layers(QWidget):
         layers = [] if self.layout_mode else stack(p)
         self.native_stack.setVisible(not self.layout_mode and bool(getattr(getattr(p.panel,"layers",None),"names",[])))
         self.direct.setVisible(not self.native_stack.isHidden())
+        self.bundle_button.setVisible(not self.native_stack.isHidden())
         with QSignalBlocker(self.direct):
             self.direct.setChecked(getattr(p,"native_mode",False))
         self.group_actions.setVisible(self.direct.isChecked() and not self.direct.isHidden())
@@ -236,7 +247,12 @@ class Layers(QWidget):
                 self.handles[ident] = ("hybrid",str(i),[],label)
             if getattr(p.panel,"layers",None):
                 from native_ui import entries as native_entries
+                from native_bundles import membership
+                groups = membership(p.panel.fine.data)
                 for key,label in native_entries(p.panel):
+                    if key in groups:
+                        group = groups[key]
+                        label += " · "+("锁定 " if group["locked"] else "")+group["name"]
                     ident = ("native",key)
                     entries[ident] = label
                     self.handles[ident] = ("native",key,[],label)
@@ -292,6 +308,10 @@ class Layers(QWidget):
         else:
             p.chosen = {k for kind,k in keys if kind in MOVABLE}
             p.fixed_selection = {pair for pair in keys if pair[0] not in MOVABLE}
+            if p.native_mode:
+                from native_bundles import expanded
+                items = expanded(p.panel.fine.data,[k for kind,k in keys if kind=="native"])
+                p.fixed_selection.update(("native",k) for k in items if k in p.marks)
             p.update()
 
     def arrange(self):

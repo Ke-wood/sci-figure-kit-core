@@ -14,6 +14,8 @@ def keys(page):
 
 
 def select(page,items):
+    from native_bundles import expanded
+    items = expanded(page.panel.fine.data,items)
     page.fixed_selection = {("native",k) for k in items if k in page.marks}
     page.chosen.clear()
     page.update()
@@ -51,6 +53,8 @@ def settings(fine,key):
 def arranged(fine,items,action):
     if action not in ACTIONS:
         raise ValueError("未知排布方式")
+    from native_bundles import editable
+    editable(fine,items)
     result = deepcopy(fine)
     groups = defaultdict(list)
     for key in items:

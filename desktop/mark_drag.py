@@ -111,7 +111,9 @@ def begin(page,event):
     if not key:
         return False
     if multi and key in current:
-        select(page,[k for k in current if k!=key])
+        from native_bundles import expanded
+        remove = expanded(page.panel.fine.data,[key])
+        select(page,[k for k in current if k not in remove])
         page.click_pos = None
         if len(keys(page))>1:
             menu(page,pos)
@@ -121,6 +123,12 @@ def begin(page,event):
     else:
         select(page,current)
     page.click_pos = page.hover = None
+    from native_bundles import editable
+    try:
+        editable(page.panel.fine.data,keys(page))
+    except ValueError as exc:
+        page.panel.note.setText(str(exc))
+        return True
     role,x,w,series = binding(page.panel.fine.data,key)
     page.mark_drag = dict(key=key,start=pos,edge=edge,role=role,old=(x,w),new=(x,w),
                           series=series,guide=None,box=bounds(page,key),items=keys(page),marks=page.marks)

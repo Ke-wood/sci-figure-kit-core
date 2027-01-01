@@ -49,9 +49,33 @@ def verify(d,out,origin,wait,verify_svg):
     before = deepcopy(d.book.items[graph])
     dialog = Templates(panel)
     assert dialog.list.count()==1,dialog.note.text()
+    dialog.show()
+    wait(lambda:dialog.apply.isEnabled() or "绘制" not in dialog.feedback.text())
+    assert dialog.apply.isEnabled(),dialog.feedback.text()
+    assert not dialog.tiles.item(0).icon().isNull()
+    dialog.target.setCurrentIndex(dialog.target.count()-1)
+    dialog.slots[1].setCurrentIndex(0)
+    wait(lambda:dialog.apply.isEnabled())
+    assert "Drug A" not in dict(dialog.key[1])
+    assert d.book.items[graph]==before
+    dialog.slots[1].setCurrentIndex(1)
+    wait(lambda:dialog.apply.isEnabled())
     assert dialog.grab().save(str(out/"templates.png"))
     with patch("analyze.Report.start",side_effect=AssertionError("unwanted recompute")):
-        dialog.run("apply")
+        with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.No):
+            from PySide6.QtCore import QEvent
+            from unittest.mock import Mock
+            from PySide6.QtTest import QTest
+            event = Mock()
+            event.type.return_value = QEvent.Type.Drop
+            event.source.return_value = dialog.tiles
+            assert dialog.worker.eventFilter(d.plot,event)
+            event.accept.assert_called_once()
+            QTest.qWait(25)
+            assert d.book.items[graph]==before
+        with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+            assert dialog.worker.eventFilter(dialog.image,event)
+            wait(lambda:dialog.result())
         assert dialog.result(),dialog.note.text()
         settle(d)
         assert len(membership(panel.fine.data))==6

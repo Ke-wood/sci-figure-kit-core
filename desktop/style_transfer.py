@@ -107,7 +107,16 @@ class StyleBar(QWidget):
     def shapes(self):
         if self.panel.layers.names:
             from shape_ui import Templates
-            Templates(self.panel).exec()
+            previous = getattr(self,"shape_dialog",None)
+            if previous is not None:
+                previous.close()
+            self.shape_dialog = Templates(self.panel)
+            self.shape_dialog.finished.connect(self.release_shapes)
+            self.shape_dialog.show()
+
+    def release_shapes(self):
+        self.sender().deleteLater()
+        self.shape_dialog = None
 
     def populate(self):
         menu = self.menu

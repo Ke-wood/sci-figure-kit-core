@@ -1,6 +1,12 @@
 """Reusable native graph recipes, kept separate from the publication style library."""
 from PySide6.QtWidgets import (QDialog,QFormLayout,QComboBox,QLabel,QLineEdit,QPushButton,
                                QHBoxLayout,QMessageBox)
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QVBoxLayout,QTableWidget,QHeaderView,QTableWidgetItem
+from result_preview import Image
+from shape_preview import Previews,Tiles
+from shape_library import apply_mapping
 from native_ui import publish
 from shape_library import Shapes,capture,apply_recipe
 from native_layers import LABELS,visible
@@ -15,7 +21,22 @@ class Templates(QDialog):
         self.setMinimumWidth(420)
         self.library = Shapes(panel.doc.styles.library.directory)
         self.names = list(panel.layers.names)
-        form = QFormLayout(self)
+        box = QHBoxLayout(self)
+        self.left = QVBoxLayout()
+        box.addLayout(self.left,2)
+        self.tiles = Tiles()
+        self.left.addWidget(self.tiles,1)
+        right = QVBoxLayout()
+        box.addLayout(right,3)
+        self.image = Image()
+        right.addWidget(self.image,1)
+        self.feedback = QLabel()
+        self.feedback.setTextFormat(Qt.TextFormat.PlainText)
+        self.feedback.setWordWrap(True)
+        right.addWidget(self.feedback)
+        form = QFormLayout()
+        right.addLayout(form)
+        self.resize(850,min(790,self.screen().availableGeometry().height()-60))
         self.source,self.target = QComboBox(),QComboBox()
         for combo in (self.source,self.target):
             combo.addItem("全部数据组 · 按顺序",None)
@@ -32,13 +53,30 @@ class Templates(QDialog):
             b.clicked.connect(lambda _,action=op:self.run(action))
             row.addWidget(b)
         form.addRow(row)
-        self.list = QComboBox()
+        self.list = QComboBox(self)
         self.list.currentIndexChanged.connect(self.describe)
-        form.addRow("个人图型",self.list)
+        self.list.hide()
+        self.tiles.currentRowChanged.connect(self.list.setCurrentIndex)
+        self.target.addItem("自定义映射…","")
+        self.mapping = QTableWidget(len(self.names),2)
+        self.mapping.setHorizontalHeaderLabels(["目标数据组","使用模板组"])
+        self.mapping.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.mapping.setFixedHeight(135)
+        self.mapping.verticalHeader().hide()
+        self.mapping.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.slots = []
+        for i,name in enumerate(self.names):
+            self.mapping.setItem(i,0,QTableWidgetItem(name))
+            combo = QComboBox()
+            combo.currentIndexChanged.connect(self.request)
+            self.mapping.setCellWidget(i,1,combo)
+            self.slots.append(combo)
+        self.target.currentIndexChanged.connect(self.describe)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         form.addRow(self.summary)
         form.addRow("应用到",self.target)
+        form.addRow(self.mapping)
         self.note = QLabel("替换所选组的图层、符号和组内编组。保留目标数据、误差定义与显著性结果。")
         self.note.setWordWrap(True)
         form.addRow(self.note)
@@ -46,12 +84,32 @@ class Templates(QDialog):
         for op,label in [("reuse","直接复用当前组"),("apply","套用收藏")]:
             button = QPushButton(label)
             button.clicked.connect(lambda _,action=op:self.run(action))
+            if op=="apply":
+                self.apply = button
+                button.setEnabled(False)
             row.addWidget(button)
         form.addRow(row)
+        self.key = None
+        self.keys = set()
+        self.worker = Previews(self)
         self.run("load")
 
     def describe(self):
+        self.tiles.setCurrentRow(self.list.currentIndex())
         recipe = self.list.currentData()
+        custom = self.target.currentData()==""
+        self.mapping.setVisible(custom)
+        if custom and recipe:
+            for i,combo in enumerate(self.slots):
+                combo.blockSignals(True)
+                combo.clear()
+                combo.addItem("保留原样",None)
+                for k in range(len(recipe["layers"])):
+                    roles = [label for role,label in LABELS.items() if role!="sig" and visible(recipe["layers"][str(k)],role)]
+                    combo.addItem(f"{k+1} · "+"、".join(roles),str(k))
+                combo.setCurrentIndex(1 if combo.count()==2 else i+1 if i+1<combo.count() else 0)
+                combo.blockSignals(False)
+        self.request()
         if recipe is None:
             self.summary.setText("可先收藏当前组合，也可直接把一个组套用到其他组。")
             return
@@ -60,10 +118,96 @@ class Templates(QDialog):
         roles = [label for role,label in LABELS.items() if role!="sig" and any(visible(f,role) for f in flags.values())]
         self.summary.setText(f"{len(flags)} 组 · {count} 个副本 · "+"、".join(roles))
 
+    def selection(self,recipe):
+        dest = self.target.currentData()
+        if dest=="":
+            return {n:c.currentData() for n,c in zip(self.names,self.slots) if c.currentData() is not None}
+        targets = [dest] if dest else self.names
+        n = len(recipe["layers"])
+        if n not in (1,len(targets)):
+            raise ValueError("组数不同，请选择自定义映射")
+        return {t:str(i%n) for i,t in enumerate(targets)}
+
+    def description(self):
+        return "，".join(f"{t} ← {int(s)+1}" for t,s in self.key[1])
+
+    def rebuild(self,preserve=False):
+        self.worker.epoch += 1
+        self.worker.cache.clear()
+        self.worker.queue.clear()
+        self.keys.clear()
+        self.default_keys = set()
+        was = self.tiles.blockSignals(True)
+        self.tiles.clear()
+        for i in range(self.list.count()):
+            self.tiles.addItem(self.list.itemText(i))
+            recipe = self.list.itemData(i)
+            n = len(recipe["layers"])
+            mapping = {t:str(j%n) for j,t in enumerate(self.names) if n==1 or j<n}
+            key = (self.list.itemText(i),tuple(mapping.items()))
+            self.default_keys.add(key)
+            tile = self.tiles.item(i)
+            tile.setData(Qt.ItemDataRole.UserRole,key)
+            tile.setToolTip("默认映射缩略图 · 选中后拖至画布确认应用")
+            try:
+                self.worker.queue[key] = apply_mapping(self.panel.fine.data,mapping,recipe)
+                self.keys.add(key)
+            except ValueError as exc:
+                tile.setToolTip(str(exc))
+        if preserve:
+            self.tiles.setCurrentRow(self.list.currentIndex())
+            self.request()
+        else:
+            self.describe()
+        self.tiles.blockSignals(was)
+
+    def request(self):
+        self.apply.setEnabled(False)
+        if self.key and self.key not in self.default_keys:
+            self.worker.queue.pop(self.key,None)
+            self.keys.discard(self.key)
+            self.worker.cache.pop(self.key,None)
+        self.image.display(None)
+        self.key = None
+        self.feedback.setText("选择图型，可拖到预览区或主画布确认应用")
+        recipe = self.list.currentData()
+        if recipe is None:
+            return
+        try:
+            mapping = self.selection(recipe)
+            key = (self.list.currentText(),tuple(mapping.items()))
+            self.key = key
+            self.keys.add(key)
+            if key in self.worker.cache:
+                self.ready(key)
+            else:
+                self.worker.queue[key] = apply_mapping(self.panel.fine.data,mapping,recipe)
+                self.feedback.setText("正在用当前数据绘制…")
+        except ValueError as exc:
+            self.feedback.setText(str(exc))
+        self.worker.delay.start()
+
+    def problem(self,key,error):
+        if key==self.key:
+            self.feedback.setText(error)
+
+    def ready(self,key):
+        pix,fine,hints = self.worker.cache[key]
+        tile = self.tiles.item(self.list.findText(key[0]))
+        if tile and tile.data(Qt.ItemDataRole.UserRole)==key:
+            tile.setIcon(QIcon(pix))
+        if key==self.key:
+            self.image.display(pix)
+            self.apply.setEnabled(True)
+            self.feedback.setText("拖至画布确认应用 · "+(" · ".join(hints)[:110] or "请复核误差表达与标注"))
+
     def run(self,op):
         panel = self.panel
-        if panel.doc.current!=self.uid or self.names!=panel.layers.names:
+        if self.worker.current() is None:
             self.reject()
+            return
+        if self.worker.stamp!=self.worker.current():
+            self.worker.refresh()
             return
         title = self.title.text().strip()
         old = self.list.currentText()
@@ -82,12 +226,19 @@ class Templates(QDialog):
                     if recipe is None:
                         raise ValueError("请先选择个人图型")
                 dest = self.target.currentData()
+                if op=="reuse" and dest=="":
+                    raise ValueError("直接复用请选择目标组或全部组")
                 targets = [dest] if dest else self.names
                 if op=="reuse":
                     targets = [n for n in targets if n!=source]
                     if not targets:
                         raise ValueError("请选择不同的目标组")
-                updated = apply_recipe(panel.fine.data,targets,recipe)
+                if op=="apply":
+                    if not self.apply.isEnabled() or self.key not in self.worker.cache:
+                        raise ValueError("请等待有效预览")
+                    updated = self.worker.cache[self.key][1]
+                else:
+                    updated = apply_recipe(panel.fine.data,targets,recipe)
                 publish(panel,updated)
                 self.accept()
                 return
@@ -98,11 +249,15 @@ class Templates(QDialog):
                     return
                 self.library.remove(old)
             items = self.library.list_all()
+            self.list.blockSignals(True)
+            self.tiles.blockSignals(True)
             self.list.clear()
             for label,item in items.items():
                 self.list.addItem(label,item)
             self.list.setCurrentIndex(max(0,self.list.findText(title)))
-            self.describe()
+            self.rebuild()
+            self.list.blockSignals(False)
+            self.tiles.blockSignals(False)
             self.title.clear()
             if op!="load":
                 self.note.setText("个人图型库已更新。")

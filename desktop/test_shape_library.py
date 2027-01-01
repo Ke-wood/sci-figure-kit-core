@@ -44,6 +44,21 @@ class Recipes(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_recipe(locked,["X","Y"],recipe)
 
+    def test_mapping(self):
+        from shape_library import apply_mapping
+        recipe = capture(self.obj,["secret-A","secret-B"])
+        out = apply_mapping({"layers":{"keep":["points"]}},{"X":"1","Y":"0","Z":"0"},recipe)
+        self.assertEqual(out["layers"],{"keep":["points"],"X":["bar"],"Y":["box","points"],"Z":["box","points"]})
+        self.assertEqual(len(membership(out)),4)
+        for bad in ({},{"X":"9"}):
+            with self.assertRaises(ValueError):
+                apply_mapping({},bad,recipe)
+        self.obj["appearance"]["fine"] = manage(self.fine,"create","Pair",["points:secret-A","bar:secret-B"])
+        pair = capture(self.obj,["secret-A","secret-B"])
+        with self.assertRaises(ValueError):
+            apply_mapping({},{"X":"0"},pair)
+        self.assertEqual(len(membership(apply_mapping({},{"X":"1","Y":"0"},pair))),4)
+
     def test_cross_boundary(self):
         target = manage({},"create","M",["box:X","box:Other"])
         before = deepcopy(target)

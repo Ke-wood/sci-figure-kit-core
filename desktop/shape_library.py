@@ -88,9 +88,25 @@ def apply_recipe(fine,targets,recipe):
     n = len(recipe["layers"])
     if not targets or len(set(targets))!=len(targets) or n not in (1,len(targets)):
         raise ValueError("多组模板需要与目标组数一致，单组模板可应用到任意多组")
+    return apply_mapping(fine,{t:str(i%n) for i,t in enumerate(targets)},recipe)
+
+
+def apply_mapping(fine,selection,recipe):
+    """Each target gets one source slot. Pair repeated bundles by occurrence."""
+    check(recipe)
+    if not selection or any(not t or s not in recipe["layers"] for t,s in selection.items()):
+        raise ValueError("请至少选择一个目标组和有效的模板组")
+    targets = list(selection)
+    copies = {}
+    for name,slot in selection.items():
+        copies.setdefault(slot,[]).append(name)
+    source = recipe["native"]
+    for bundle in source.get("bundles",[]):
+        counts = {len(copies.get(k.split(":",1)[1],[])) for k in bundle["members"]}
+        if len(counts)>1:
+            raise ValueError("跨组编组「"+bundle["name"]+"」的各来源组需映射相同次数")
     result = deepcopy(fine)
     dest = result.setdefault("native",{})
-    source = recipe["native"]
     keep = []
     for bundle in dest.get("bundles",[]):
         labels = {k.split(":",1)[1] for k in bundle["members"]}
@@ -100,8 +116,7 @@ def apply_recipe(fine,targets,recipe):
             raise ValueError("请先解锁或解开跨目标的编组「"+bundle["name"]+"」")
     dest["bundles"] = keep
     dest["extra"] = [e for e in dest.get("extra",[]) if e["group"] not in targets]
-    for i,target in enumerate(targets):
-        slot = str(i%n)
+    for target,slot in selection.items():
         flags = result.setdefault("layers",{})[target] = list(recipe["layers"][slot])
         roles = dest.setdefault("groups",{})[target] = deepcopy(source.get("groups",{}).get(slot,{}))
         if slot in recipe["symbols"]:
@@ -123,11 +138,8 @@ def apply_recipe(fine,targets,recipe):
             for spec in roles.values():
                 if spec.keys() & {"scale","shift","packing"}:
                     spec["aligned"] = True
-    if n==1:
-        for name in targets:
-            remap(source,dest,{"0":name})
-    else:
-        remap(source,dest,{str(i):name for i,name in enumerate(targets)})
+    for i in range(max(map(len,copies.values()))):
+        remap(source,dest,{slot:names[i] for slot,names in copies.items() if i<len(names)})
     if not result.get("symbols"):
         result.pop("symbols",None)
     validate_fine(result)

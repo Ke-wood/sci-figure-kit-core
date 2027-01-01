@@ -5,6 +5,45 @@ from matplotlib.patches import Rectangle
 from matplotlib.transforms import Affine2D
 
 
+def pack_side(a,spec):
+    """Choose lanes in display units after styling, within the user's categorical width."""
+    import numpy as np
+    offsets = a.get_offsets().copy()
+    if not len(offsets) or not len(a.get_sizes()):
+        return
+    transform = a.get_offset_transform()
+    origin = a.sf_group
+    span = .31
+    if hasattr(a,"sf_slot"):
+        origin = (min if spec["packing"]=="right" else max)(offsets[:,0])
+        span *= a.sf_slot[1]*spec.get("scale",100)/100
+    xy = transform.transform(offsets)
+    width = abs(transform.transform((origin+span,offsets[0,1]))[0]-
+                transform.transform((origin,offsets[0,1]))[0])
+    diameter = (np.sqrt(max(a.get_sizes()))+max(a.get_linewidths(),default=0)+.35)*a.figure.dpi/72
+    if not np.isfinite(xy).all() or not width or diameter<=0:
+        return
+    # Reuse the first free lane. Compress only when all lanes cannot fit.
+    import heapq
+    busy,free = [],[]
+    count = 0
+    lanes = np.zeros(len(offsets))
+    for i in np.argsort(xy[:,1],kind="stable"):
+        y = xy[i,1]
+        while busy and busy[0][0]<=y:
+            heapq.heappush(free,heapq.heappop(busy)[1])
+        if free:
+            lane = heapq.heappop(free)
+        else:
+            lane = count
+            count += 1
+        heapq.heappush(busy,(y+diameter,lane))
+        lanes[i] = lane
+    direction = 1 if spec["packing"]=="right" else -1
+    offsets[:,0] = origin+direction*span*lanes*min(diameter/width,1/max(1,count-1))
+    a.set_offsets(offsets)
+
+
 def place(a,spec):
     """Legacy group plots have their own default offsets. Transform around the group tick."""
     scale = spec.get("scale",100)/100

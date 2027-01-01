@@ -138,6 +138,24 @@ python -m venv .venv
 - 进程使用独立临时目录，工作台不执行模型返回的命令或脚本。Codex 使用临时只读会话，Claude 关闭内置工具和会话持久化。CLI 自身的认证、网络和日志由对应客户端管理。脱机编辑不依赖 AI。
 - 可选联网验收脚本 check_chat.py 与 check_sidebar.py 会实际向两个服务发送合成测试消息。常规单元测试不发送请求。
 
+## 副本导入与清洗
+
+在文件菜单选「导入 Excel / CSV / TSV 副本…」，选择 .xlsx 工作表或文本文件，核对表格类型、列名和前 100 行。可添加到当前项目或另建项目。导入副本不会回写或监视源文件。含公式或 Excel 错误的区域需先核对原始值。
+
+看到「待清洗」时，框选相关区域，在清洗窗口逐项核对改动。全角字符、空格和小数逗号需结合原表判断，尤其要区分千分位。清洗后核对组名、样本数和实验单位再执行 Analyze。原生组合图的左右排点只改变横向位置，优先保留设定的组宽。点过密时可加宽分图或缩小点径。
+
+### PlantGrowth 端到端验收
+
+在 desktop 目录执行以下命令。$qt 指向安装了 PySide6 和 openpyxl 的工作台 Python，$py 指向 figkit 的统计绘图 Python。reference 和 verified 选用新目录，避免覆盖已有成果。
+
+```powershell
+Rscript --vanilla check_plant_reference.R reference
+& $qt check_plant_project.py verified reference $py
+& $py check_plant_audit.py verified reference
+```
+
+使用 R datasets::PlantGrowth 生成双工作表，在第二张表人为加入 6 处格式问题。自动驱动 Qt，核对清洗、撤销、重做、组均值和 95% t CI、One-way ANOVA、双侧 Welch 检验及 Holm 校正。解析单图、Layout 及重开后的 SVG，反算全部观测值和区间端点。通过本机 CLI 验证临时授权下的画面读取、改标题、版本冲突和撤销，无需调用外部模型。项目中保留原始分析快照，最后的失效测试不保存。
+
 ## Excel、CSV 与 TSV 只读关联
 
 1. 先保存项目，打开“外部数据”，选定要替换的项目表与本机文件。对 .xlsx 选择工作表，对文本选择分隔符和编码。确认首行是否为列名。

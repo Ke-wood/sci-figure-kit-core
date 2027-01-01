@@ -143,6 +143,7 @@ def bind_pairs(fig,method):
 def finish(fig,fine,title):
     native = fine.get("native",{})
     sig = native.get("sig",{})
+    pending = []
     hidden = shown = False
     for ax in fig.axes:
         for t in [*ax.lines,*ax.texts]:
@@ -182,3 +183,12 @@ def finish(fig,fine,title):
                 from native_geometry import place
                 place(a,spec)
             paint(a,a.sf_role,spec)
+            if (isinstance(a,PathCollection) and (hasattr(a,"sf_slot") or spec.get("aligned"))
+                    and spec.get("packing") in ("left","right")):
+                pending.append((a,spec))
+    if pending:
+        from native_geometry import pack_side
+        # Titles and tick labels change the true data area under constrained layout.
+        fig.draw_without_rendering()
+        for artist,spec in pending:
+            pack_side(artist,spec)

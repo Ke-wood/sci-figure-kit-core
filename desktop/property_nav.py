@@ -16,12 +16,25 @@ class Inspector(QScrollArea):
         self.signature = None
         self.uid = None
         self.head.hide()
+        from selection_bar import SelectionBar
+        self.context = SelectionBar(self)
+        self.grid.addWidget(self.context,0,0,1,4)
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        self.context.timer.start()
+
+    def hideEvent(self,event):
+        self.context.timer.stop()
+        super().hideEvent(event)
 
     def bind(self,kind):
         panel = self.doc.graph_panel
         if self.uid!=self.doc.current:
             self.uid = self.doc.current
             self.highlight(None)
+            self.context.signature = None
+            self.context.hide()
         if kind=="graph":
             targets = [("base","外观"),("layers","图层"),("hybrid","SVG")]
             if panel.layers.isHidden():
@@ -52,7 +65,7 @@ class Inspector(QScrollArea):
             b.clicked.connect(lambda _,k=key:self.jump(k))
             if kind=="graph" and isinstance(key,int):
                 b.setToolTip(fine.section.itemText(fine.section.findData(key)))
-            self.grid.addWidget(b,i//columns,i%columns)
+            self.grid.addWidget(b,1+i//columns,i%columns)
             self.buttons[key] = b
         self.head.setVisible(bool(targets))
         self.head.raise_()
@@ -72,14 +85,15 @@ class Inspector(QScrollArea):
         for k,b in self.buttons.items():
             b.setChecked(k==key)
 
-    def jump(self,key):
+    def jump(self,key,automatic=False,scroll=True):
         doc = self.doc
         if key not in self.buttons or doc.book.items[doc.current]["kind"]!=self.kind:
             return
         host = doc.tabs.window()
-        if hasattr(host,"visibility"):
+        if not automatic and hasattr(host,"visibility"):
             host.visibility[-1].setChecked(True)
-        doc.side.setCurrentIndex(0)
+        if not automatic:
+            doc.side.setCurrentIndex(0)
         self.highlight(key)
         panel = doc.graph_panel
         if self.kind=="layout":
@@ -94,7 +108,8 @@ class Inspector(QScrollArea):
             target = getattr(panel,key)
             if key!="hybrid":
                 target.expand()
-        self.reveal(target)
+        if scroll:
+            self.reveal(target)
 
     def reveal(self,target):
         def scroll():

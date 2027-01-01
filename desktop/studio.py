@@ -58,6 +58,16 @@ QToolButton#section {border:0;border-radius:4px;background:#eff3f6;color:#294456
 QToolButton#section:checked {background:#e5f1ee;color:#13655d;}
 QToolButton#section:hover {background:#d4ebe6;}
 QScrollBar:vertical {width:10px;}
+QDockWidget#shapeLibrary::title {padding:7px;background:#e5f1ee;color:#125e54;font-weight:600;}
+QDockWidget#shapeLibrary QScrollArea {border:0;background:#f5f8fa;}
+QDockWidget#shapeLibrary QListWidget {border:1px solid #d8e2e6;border-radius:6px;background:white;}
+QDockWidget#shapeLibrary QListWidget::item {padding:4px;border-bottom:1px solid #edf2f4;}
+QDockWidget#shapeLibrary QListWidget::item:hover {background:#f0f7f6;}
+QDockWidget#shapeLibrary QListWidget::item:selected {background:#dff0ec;color:#115b53;}
+QDockWidget#shapeLibrary QPushButton {padding:4px;}
+QDockWidget#shapeLibrary QPushButton#applyRecipe {background:#146e65;color:white;font-weight:600;}
+QDockWidget#shapeLibrary QPushButton#applyRecipe:disabled {background:#e2e9eb;color:#617480;}
+QDockWidget#shapeLibrary QPushButton#applyRecipe:hover {background:#115850;}
 QMenu::item:selected {background:#deefeb;}
 """ + workbench.STYLE
 
@@ -156,6 +166,7 @@ class Studio(QMainWindow):
         super().__init__()
         self.setWindowTitle("Figure Studio    /    P2.7  ·  科研工作台")
         self.focus_snapshot = None
+        self.restore_shapes = False
         self.resize(1320, 790)
         self.setStyleSheet(STYLE)
         self.prefs = Preferences(state or QStandardPaths.writableLocation(
@@ -379,6 +390,10 @@ class Studio(QMainWindow):
 
     def focus_canvas(self,on):
         if on:
+            dock = getattr(self,"shape_dock",None)
+            self.restore_shapes = bool(dock and not dock.isHidden())
+            if self.restore_shapes:
+                dock.hide()
             self.focus_snapshot = ([a.isChecked() for a in self.visibility],self.split.sizes())
             for action in self.visibility:
                 action.setChecked(False)
@@ -388,6 +403,9 @@ class Studio(QMainWindow):
             for action,state in zip(self.visibility,states):
                 action.setChecked(state)
             self.split.setSizes(sizes)
+            if self.restore_shapes:
+                self.shape_dock.show()
+                self.restore_shapes = False
 
     def focus_search(self,index):
         self.focus_action.setChecked(False)

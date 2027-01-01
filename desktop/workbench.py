@@ -191,7 +191,14 @@ QWidget#workspaceRail QTreeWidget::item:hover {background:#354b62;}
 QWidget#workspaceRail QTreeWidget::item:selected {background:#42617a;color:white;}
 QWidget#browser,QWidget#browser QTreeWidget {background:#f4f7fa;}
 QTreeWidget::item {height:30px;padding:2px;border-radius:5px;}
-QTabBar::tab {padding:9px 10px;background:#edf2f6;border-top:2px solid transparent;}
+QStatusBar {background:#f5f8fa;color:#395164;border-top:1px solid #dce5ea;}
+QStatusBar::item {border:none;}
+QWidget#properties QLineEdit:focus,QWidget#properties QComboBox:focus,
+QWidget#properties QSpinBox:focus,QWidget#properties QDoubleSpinBox:focus,
+QDockWidget#shapeLibrary QLineEdit:focus {border:1px solid #188477;background:#f7fffd;}
+QSplitter::handle:hover,QMainWindow::separator:hover {background:#78b6ae;}
+QToolButton#section:checked {border-left:3px solid #188477;padding-left:6px;}
+QTabBar::tab {padding:7px 10px;background:#edf2f6;border-top:2px solid transparent;}
 QTabBar::tab:hover {background:#e1e9ef;}
 QTabBar::tab:selected {background:white;color:#105c57;border-top:2px solid #198d7f;}
 QWidget#assistant {background:#f7fafb;}

@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt,QProcess,QTimer,QEvent,QObject,QSize
 from PySide6.QtGui import QPixmap,QIcon
 from PySide6.QtWidgets import QListWidget,QAbstractItemView,QMessageBox
 from analyze import python_path
+from shape_cache import Cache,fingerprint
 
 
 class Previews(QObject):
@@ -32,6 +33,11 @@ class Previews(QObject):
         self.epoch = 0
         self.queue = {}
         self.cache = {}
+        if not hasattr(dialog.panel,"shape_thumbs"):
+            dialog.panel.shape_thumbs = Cache()
+        self.thumbs = dialog.panel.shape_thumbs
+        self.hits = 0
+        self.context = None
         self.busy = None
         self.proc = QProcess(self)
         self.proc.readyReadStandardOutput.connect(self.receive)
@@ -40,6 +46,7 @@ class Previews(QObject):
         self.timeout.timeout.connect(self.proc.kill)
         self.delay = QTimer(self,singleShot=True,interval=150)
         self.delay.timeout.connect(self.start)
+        dialog.tiles.verticalScrollBar().valueChanged.connect(lambda:self.delay.start(60))
         self.watch = QTimer(self,interval=350)
         self.watch.timeout.connect(self.refresh)
         self.watch.start()
@@ -104,12 +111,70 @@ class Previews(QObject):
         if key and QMessageBox.question(d,"应用到当前图","应用「"+key[0]+"」？\n"+d.description())==QMessageBox.StandardButton.Yes and key==d.key:
             d.run("apply")
 
+    def pick(self):
+        d = self.ui
+        for key in (self.drop.key,d.key):
+            if key in self.queue:
+                return key
+        rect = d.tiles.viewport().rect().adjusted(0,-260,0,260)
+        for i in range(d.tiles.count()):
+            tile = d.tiles.item(i)
+            if not tile.isHidden() and d.tiles.visualItemRect(tile).intersects(rect):
+                key = tile.data(Qt.ItemDataRole.UserRole)
+                if key in self.queue:
+                    return key
+        return None
+
+    def store(self,key,thumb,fine,hints):
+        self.cache[key] = (thumb,fine,hints)
+        if len(self.cache)>8:
+            oldest = next(k for k in self.cache if k not in (key,self.ui.key,self.drop.key))
+            del self.cache[oldest]
+        self.ui.ready(key)
+        if key==self.drop.key:
+            self.drop.show()
+
+    def digest(self,key):
+        d = self.ui
+        doc = d.panel.doc
+        if self.context is None:
+            obj = doc.book.items[d.uid]
+            src = obj["source"]
+            analysis = doc.book.items[src]
+            data = self.stamp[1] if "plan" in analysis else doc.book.result(src)
+            self.context = fingerprint([obj,analysis,data,d.panel.layers.obj["appearance"],d.panel.fine.data])
+        return fingerprint([self.context,key,d.list.itemData(d.list.findText(key[0]))])
+
     def start(self):
         if not self.watch.isActive() or self.busy or not self.queue or self.current()!=self.stamp:
             return
         d = self.ui
-        key = next((k for k in (self.drop.key,d.key) if k in self.queue),next(iter(self.queue)))
+        key = self.pick()
+        if key is None:
+            return
         fine = self.queue.pop(key)
+        if fine is None:
+            from shape_library import apply_mapping
+            index = d.list.findText(key[0])
+            try:
+                fine = apply_mapping(d.panel.fine.data,dict(key[1]),d.list.itemData(index))
+            except ValueError as exc:
+                d.tiles.item(index).setToolTip(str(exc))
+                d.keys.discard(key)
+                if self.drop.key==key:
+                    self.drop.clear()
+                d.problem(key,str(exc))
+                self.delay.start(1)
+                return
+        self.digest_key = self.digest(key)
+        prior = self.thumbs.get(self.digest_key)
+        if prior is not None:
+            self.hits += 1
+            pix = QPixmap()
+            pix.loadFromData(prior[0],"PNG")
+            self.store(key,pix,fine,prior[1])
+            self.delay.start(1)
+            return
         tmp = TemporaryDirectory()
         self.busy = (key,tmp,self.stamp,fine,self.epoch)
         root = Path(tmp.name)
@@ -159,12 +224,18 @@ class Previews(QObject):
             pix = QPixmap(str(Path(tmp.name)/"preview.png"))
             if "error" in result or pix.isNull():
                 self.ui.problem(key,result.get("error","预览未生成"))
+                if key==self.drop.key:
+                    self.drop.clear()
             else:
-                thumb = pix.scaled(850,620,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
-                self.cache[key] = (thumb,fine,result.get("hints",[]))
-                self.ui.ready(key)
-            if key==self.drop.key:
-                self.drop.show()
+                thumb = pix.scaled(1250,900,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
+                hints = result.get("hints",[])
+                from PySide6.QtCore import QBuffer,QIODevice
+                buffer = QBuffer()
+                if buffer.open(QIODevice.OpenModeFlag.WriteOnly) and thumb.save(buffer,"PNG",75):
+                    data = buffer.data()
+                    self.thumbs.put(self.digest_key,(data,hints),data.size())
+                buffer.close()
+                self.store(key,thumb,fine,hints)
         tmp.cleanup()
         self.delay.start(1)
 
@@ -192,7 +263,7 @@ class Previews(QObject):
 class Tiles(QListWidget):
     def __init__(self):
         super().__init__()
-        self.setIconSize(QSize(155,98))
+        self.setIconSize(QSize(116,76))
         self.setMinimumWidth(220)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragOnly)
         self.setDefaultDropAction(Qt.DropAction.CopyAction)

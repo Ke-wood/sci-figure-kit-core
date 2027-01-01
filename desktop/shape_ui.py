@@ -32,6 +32,19 @@ class Templates(QDialog):
         self.tiles = Tiles()
         from shape_manager import Manager
         self.manager = Manager(self)
+        self.pins = {}
+        compare_row = QHBoxLayout()
+        self.pin = QPushButton("＋ 加入比较")
+        self.pin.clicked.connect(self.pin_current)
+        self.compare = QPushButton("并排比较")
+        self.compare.clicked.connect(self.review)
+        self.clear_pins = QPushButton("清空")
+        self.clear_pins.setToolTip("清空全部比较候选")
+        self.clear_pins.clicked.connect(self.reset_compare)
+        compare_row.addWidget(self.pin)
+        compare_row.addWidget(self.compare)
+        compare_row.addWidget(self.clear_pins)
+        self.left.addLayout(compare_row)
         self.drag_slot = QComboBox()
         self.drag_slot.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.drag_slot.setToolTip("拖到画布中单个数据组时使用的来源组")
@@ -40,6 +53,8 @@ class Templates(QDialog):
         box.addLayout(right,3)
         self.image = Image()
         right.addWidget(self.image,1)
+        if self.docked:
+            self.image.setMaximumHeight(165)
         self.feedback = QLabel()
         self.feedback.setTextFormat(Qt.TextFormat.PlainText)
         self.feedback.setWordWrap(True)
@@ -108,6 +123,7 @@ class Templates(QDialog):
             button.clicked.connect(lambda _,action=op:self.run(action))
             if op=="apply":
                 self.apply = button
+                button.setObjectName('applyRecipe')
                 button.setEnabled(False)
             if self.docked and op=='reuse':
                 form.addRow(button)
@@ -162,7 +178,33 @@ class Templates(QDialog):
     def description(self):
         return "，".join(f"{t} ← {int(s)+1}" for t,s in self.key[1])
 
+    def review(self):
+        from shape_compare import compare
+        compare(self)
+
+    def reset_compare(self):
+        self.pins.clear()
+        self.sync_compare()
+
+    def sync_compare(self):
+        self.clear_pins.setEnabled(bool(self.pins))
+        self.pin.setEnabled(self.key in self.worker.cache and (len(self.pins)<4 or self.key in self.pins))
+        self.pin.setText("移出比较" if self.key in self.pins else "＋ 加入比较")
+        self.compare.setEnabled(len(self.pins)>=2)
+        self.compare.setText(f"并排比较 · {len(self.pins)}/4")
+        self.compare.setToolTip("\n".join(k[0] for k in self.pins) or "选择 2–4 个预览进行比较")
+        self.pin.setToolTip("再次点选相同图型与映射可以移出比较")
+
+    def pin_current(self):
+        if self.key in self.pins:
+            del self.pins[self.key]
+        elif self.key in self.worker.cache and len(self.pins)<4:
+            self.pins[self.key] = self.worker.cache[self.key]
+        self.sync_compare()
+
     def rebuild(self,preserve=False):
+        self.worker.context = None
+        self.pins.clear()
         self.worker.drop.clear()
         self.worker.epoch += 1
         self.worker.cache.clear()
@@ -181,11 +223,8 @@ class Templates(QDialog):
             tile = self.tiles.item(i)
             tile.setData(Qt.ItemDataRole.UserRole,key)
             tile.setToolTip("默认映射缩略图 · 选中后拖至画布确认应用")
-            try:
-                self.worker.queue[key] = apply_mapping(self.panel.fine.data,mapping,recipe)
-                self.keys.add(key)
-            except ValueError as exc:
-                tile.setToolTip(str(exc))
+            self.worker.queue[key] = None
+            self.keys.add(key)
         if preserve:
             self.tiles.setCurrentRow(self.list.currentIndex())
             self.request()
@@ -204,6 +243,7 @@ class Templates(QDialog):
             self.worker.cache.pop(self.key,None)
         self.image.display(None)
         self.key = None
+        self.sync_compare()
         self.feedback.setText("选择图型，可拖到预览区或主画布确认应用")
         recipe = self.list.currentData()
         if recipe is None:
@@ -230,11 +270,18 @@ class Templates(QDialog):
         pix,fine,hints = self.worker.cache[key]
         tile = self.tiles.item(self.list.findText(key[0]))
         if tile and tile.data(Qt.ItemDataRole.UserRole)==key:
-            tile.setIcon(QIcon(pix))
+            tile.setIcon(QIcon(pix.scaled(self.tiles.iconSize()*2,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)))
         if key==self.key:
+            self.sync_compare()
             self.image.display(pix)
             self.apply.setEnabled(True)
-            self.feedback.setText("拖至画布确认应用 · "+(" · ".join(hints)[:110] or "请复核误差表达与标注"))
+            warnings = " · ".join(hints)
+            hidden = [n for n,_ in key[1] if "no_error" in fine["layers"][n]]
+            if hidden:
+                warnings = "主误差线已隐藏 · "+"、".join(hidden)+"  "+warnings
+            self.feedback.setToolTip(warnings)
+            self.feedback.setText(("拖到目标组 · " if self.docked else "拖至画布确认应用 · ")+
+                                  (warnings[:42 if self.docked else 110] or "请复核误差表达与标注"))
 
     def keyPressEvent(self,event):
         if self.docked and event.key()==Qt.Key.Key_Escape:

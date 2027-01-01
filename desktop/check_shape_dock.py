@@ -18,15 +18,42 @@ def run(host,out):
     doc = host.active
     panel = doc.graph_panel
     lib = Shapes(doc.styles.library.directory)
-    for name,flags in [("A · Box",["points","box"]),("B · Bars",["points","bar"]),("C · Cloud",["density","half","points"])]:
+    table = doc.book.lineage(doc.current)[0]
+    rows = [[name,str(base+v)] for name,base in (("Control",9),("Low",14),("High",18))
+            for v in (0,1,1.8,2.1,3.5,4.1,4.5,6.6)]
+    doc.book.change(table,rows=rows)
+    doc.update_branch(table)
+    for name,flags in [("Box + dots",["points","box"]),("Column + dots",["points","bar"]),
+                       ("Half violin",["density","half","points"]),("Violin + box",["density","box","points"])]:
         lib.save(name,dict(layers={"0":flags},native={"groups":{"0":{}}},symbols={}))
     before = deepcopy(doc.book.items[doc.current])
     panel.styles.shapes()
     dock = host.shape_dock
     d = dock.dialog
     assert d and d.docked and d.isVisible()
-    wait(lambda:len(d.worker.cache)==3)
+    wait(lambda:len(d.worker.cache)==4)
     worker = d.worker
+    for i in range(4):
+        d.tiles.setCurrentRow(i)
+        d.pin.click()
+    assert len(d.pins)==4 and d.compare.isEnabled()
+    from shape_compare import Compare
+    def look(window):
+        window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        window.show()
+        QTest.qWait(150)
+        window.scale()
+        assert window.grab().save(str(out/"compare.png"))
+        window.zoom.setValue(245)
+        QTest.qWait(100)
+        bar = window.panes[0][0].horizontalScrollBar()
+        bar.setValue(bar.maximum()//2)
+        assert all(a.horizontalScrollBar().value()>0 for a,_,_ in window.panes)
+        window.reject()
+        return 0
+    with patch.object(Compare,"exec",look):
+        d.review()
+    d.tiles.setCurrentRow(0)
     drop = worker.drop
     drop.hover(d.tiles.item(1))
     assert drop.ghost.isVisible() and doc.book.items[doc.current]==before
@@ -72,6 +99,36 @@ def run(host,out):
     wait(lambda:dock.dialog is not None)
     wait(lambda:dock.dialog.apply.isEnabled())
     assert host.grab().save(str(out/"dock.png"))
+    assert dock.dialog.worker.hits>0
+    host.focus_action.setChecked(True)
+    assert dock.isHidden()
+    host.focus_action.setChecked(False)
+    wait(lambda:dock.dialog and dock.dialog.apply.isEnabled())
+    assert dock.dialog.worker.hits>0
+    d = dock.dialog
+    d.pin.click()
+    d.tiles.setCurrentRow(1)
+    wait(lambda:d.apply.isEnabled())
+    d.pin.click()
+    def choose(window):
+        window.choose(list(d.pins.values())[1][1])
+        return window.result()
+    with patch.object(Compare,"exec",choose):
+        d.review()
+    settle(doc)
+    assert all("bar" in flags for flags in panel.fine.data["layers"].values())
+    panel.travel("undo")
+    assert doc.book.items[old]==before
+    rows = deepcopy(doc.book.items[table]["rows"])
+    rows[0][1] = "31.5"
+    doc.book.change(table,rows=rows)
+    doc.update_branch(table)
+    d.worker.refresh()
+    assert not d.apply.isEnabled() and not d.pins
+    count = d.worker.hits
+    wait(lambda:d.apply.isEnabled())
+    assert d.worker.hits==count
+    print("PASS 4-way compare, linked zoom, adoption, hot cache, invalidation")
     print("PASS dock, hover, leave, cancel, single category, zoom, undo and rebind")
 
 

@@ -77,6 +77,8 @@ class Manager:
             d.tiles.item(i).setHidden(name not in visible)
         if d.list.currentText() not in visible:
             d.tiles.setCurrentRow(next((i for i,n in enumerate(names) if n in visible),-1))
+        if hasattr(d,'worker'):
+            d.worker.delay.start(50)
         if not visible and names:
             d.feedback.setText("没有匹配的图型，请调整筛选条件。")
 

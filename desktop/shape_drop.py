@@ -85,6 +85,8 @@ class Drop:
         key = item.data(Qt.ItemDataRole.UserRole)
         if key in self.d.keys:
             self.key,self.box = key,None
+            if key not in self.w.cache and key not in self.w.queue and not (self.w.busy and self.w.busy[0]==key):
+                self.w.queue[key] = None
             self.notice = "预览 · "+key[0]+" · 默认映射"
             self.show()
 

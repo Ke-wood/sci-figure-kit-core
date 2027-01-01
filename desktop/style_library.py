@@ -74,7 +74,7 @@ def _reject_constant(value):
     raise ValueError(f"invalid constant {value}")
 
 
-def _decode(raw):
+def _decode(raw,validator=_validate_style):
     try:
         data = json.loads(
             raw.decode("utf-8"),
@@ -88,7 +88,7 @@ def _decode(raw):
     for name, style in data.items():
         try:
             _validate_name(name, "样式库中的名称")
-            _validate_style(style)
+            validator(style)
         except ValueError as exc:
             raise ValueError(f"样式库文件内容无效：{exc}") from None
     return data
@@ -108,6 +108,8 @@ def _encode(data):
 
 class StyleLibrary:
     """Persistent mapping of style names to validated graph style dictionaries."""
+
+    validator = staticmethod(_validate_style)
 
     def __init__(self, directory):
         try:
@@ -149,7 +151,7 @@ class StyleLibrary:
             raise
         except OSError:
             raise OSError("无法读取样式库文件") from None
-        return _decode(raw)
+        return _decode(raw,self.validator)
 
     def _lock(self):
         self._ensure_directory()
@@ -178,7 +180,7 @@ class StyleLibrary:
 
     def save(self, name, style):
         _validate_name(name)
-        _validate_style(style)
+        self.validator(style)
         lock = self._lock()
         try:
             data = self._load()

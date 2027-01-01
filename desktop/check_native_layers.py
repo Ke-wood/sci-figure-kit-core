@@ -182,6 +182,8 @@ def run(host,out):
     write_project(out/"project",d.data(),None)
     assert read_project(out/"project")[0]==d.data()
     print("PASS native layers, Welch snapshot, undo/redo, SVG and project")
+    from check_shape_ui import verify
+    verify(d,out,a,wait,verify_svg)
 
 
 if __name__=="__main__":

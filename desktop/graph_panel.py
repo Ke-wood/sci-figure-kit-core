@@ -135,6 +135,11 @@ class GraphPanel(QWidget):
                 short.activated.connect(btn.click)
             plot.has_shortcuts = True
         plot.panel = self
+        identities = tuple((e["group"],e["role"],e.get("uid")) for e in
+                           style.get("fine",{}).get("native",{}).get("extra",[]))
+        if getattr(plot,"copy_ids",identities)!=identities:
+            plot.fixed_selection.clear()
+        plot.copy_ids = identities
         self.fine.bind(style,plan,report,plot)
         groups = self.fine.group
         names = [groups.itemText(i) for i in range(groups.count())]

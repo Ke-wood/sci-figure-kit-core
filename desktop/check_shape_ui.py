@@ -1,0 +1,71 @@
+"""Exercise graph recipes on new observations with a different interval definition."""
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+from PySide6.QtCore import Qt
+from check_styles import settle
+from shape_ui import Templates
+from linked_status import recompute,QMessageBox
+from projects import write_project,read_project
+from native_ui import publish
+from native_bundles import manage,membership
+
+
+def verify(d,out,origin,wait,verify_svg):
+    d.tabs.setCurrentWidget(d.pages[origin])
+    panel = d.graph_panel
+    publish(panel,manage(panel.fine.data,"create","Cloud",["points:Control","density:Control"]))
+    settle(d)
+    dialog = Templates(panel)
+    dialog.source.setCurrentText("Control")
+    dialog.title.setText("Raincloud + box")
+    dialog.run("save")
+    assert dialog.list.count()==1,dialog.note.text()
+    dialog.target.setCurrentText("Low")
+    dialog.run("reuse")
+    assert dialog.result(),dialog.note.text()
+    settle(d)
+    assert "points:Low" in membership(panel.fine.data)
+    stored = deepcopy(d.book.items[origin])
+
+    table = d.book.create("table","Second experiment")
+    rows = [[g,str(m+v)] for g,m in zip(("Baseline","Drug A","Drug B"),(22,42,62))
+            for v in (0,4,1,5,3,6,2,7)]
+    d.book.change(table,rows=rows)
+    d.make_page(table)
+    plan = dict(method="welch",annotation="brackets",unit="sample",interval="SEM")
+    uid = d.book.analysis(table,"Independent SEM",plan)
+    d.make_page(uid)
+    graph = d.linked_graph(uid)
+    d.tabs.setCurrentWidget(d.pages[graph])
+    d.update_branch(uid)
+    d.structure.emit()
+    report = d.pages[uid]
+    with patch.object(QMessageBox,"question",return_value=QMessageBox.StandardButton.Yes):
+        recompute(d,uid)
+    wait(lambda:report.job is None)
+    assert report.snapshot,report.message.text()
+    snapshot = report.snapshot["sha256"]
+    before = deepcopy(d.book.items[graph])
+    dialog = Templates(panel)
+    assert dialog.list.count()==1,dialog.note.text()
+    assert dialog.grab().save(str(out/"templates.png"))
+    with patch("analyze.Report.start",side_effect=AssertionError("unwanted recompute")):
+        dialog.run("apply")
+        assert dialog.result(),dialog.note.text()
+        settle(d)
+        assert len(membership(panel.fine.data))==6
+        panel.travel("undo")
+        assert d.book.items[graph]==before
+        panel.travel("redo")
+        settle(d)
+    svg = (Path(d.plot.rendered.name)/"out.svg").read_bytes()
+    assert b"SEM" in svg and b"Control" not in svg
+    verify_svg(svg,Path(report.tmp.name),rows)
+    assert d.book.items[origin]==stored
+    assert d.book.items[table]["rows"]==rows
+    assert report.snapshot["sha256"]==snapshot
+    (out/"target-sem.svg").write_bytes(svg)
+    write_project(out/"template-project",d.data(),None)
+    assert read_project(out/"template-project")[0]==d.data()
+    print("PASS recipe library, direct reuse, SD to SEM across new data, linked groups and history")

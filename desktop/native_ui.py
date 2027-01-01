@@ -37,8 +37,6 @@ def publish(panel,fine):
     validate(fine.get("native",{}))
     from native_bundles import guard_positions
     guard_positions(panel.fine.data,fine)
-    if panel.fine.data.get("native",{}).get("extra")!=fine.get("native",{}).get("extra"):
-        panel.doc.plot.fixed_selection.clear()
     style["fine"] = fine
     panel.apply_change(dict(obj,appearance=style),refresh=True)
 
@@ -91,6 +89,7 @@ class Editor(QDialog):
     def __init__(self,panel,key):
         super().__init__(panel)
         self.panel = panel
+        self.original = deepcopy(panel.doc.book.items[panel.doc.current])
         role,name = key.split(":",1)
         self.role,self.name = role,name
         copy = role.startswith("copy")
@@ -174,6 +173,9 @@ class Editor(QDialog):
             spin.setValue(dict(shift=0,scale=100).get(k,spin.minimum()))
 
     def apply(self):
+        if self.panel.doc.book.items[self.panel.doc.current]!=self.original:
+            self.note.setText("图形已更新，请重新打开属性。")
+            return
         spec = {k:s.value() for k,s in self.fields.items() if s.value()!=dict(shift=0,scale=100).get(k,s.minimum())}
         spec.update(self.placement)
         if self.packing and self.packing.currentIndex():

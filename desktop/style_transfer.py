@@ -104,9 +104,16 @@ class StyleBar(QWidget):
             return
         self.panel.apply_change(dict(doc.book.items[doc.current],appearance=appearance),refresh=True)
 
+    def shapes(self):
+        if self.panel.layers.names:
+            from shape_ui import Templates
+            Templates(self.panel).exec()
+
     def populate(self):
         menu = self.menu
         menu.clear()
+        if self.panel.layers.names:
+            menu.addAction("个人图型与跨组复用…",self.shapes)
         menu.addAction("收藏当前样式…",lambda:self.manage("save"))
         menu.addSeparator()
         try:
